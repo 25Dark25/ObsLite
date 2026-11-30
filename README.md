@@ -352,7 +352,9 @@ for every language and `site/i18n/<language>.json` holds its texts: each languag
 text, or the build stops. The build writes one page per language (`/es/`, `/de/`…) with its
 `hreflang` links, the FAQ as structured data, and `sitemap.xml`. The main page opens in the language chosen
 before in the menu or, failing that, the first of the browser's languages the site has; search
-engines, which crawl in English, see every page through the `hreflang` links.
+engines, which crawl in English, see every page through the `hreflang` links. After each deploy the
+workflow sends the pages in `sitemap.xml` to [IndexNow](https://www.indexnow.org/) (Bing, Yandex and
+others), so those search engines recrawl them without waiting.
 
 ### How it works
 
