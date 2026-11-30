@@ -1,6 +1,6 @@
 # Obs Lite
 
-> Obs Lite is a free, open-source (MIT) screen recorder for Windows and Linux, made for low-end PCs and old laptops. It records the screen or a window, desktop audio and microphone to H.264 + AAC MP4 with the GPU's hardware encoder (NVIDIA NVENC, Intel Quick Sync, AMD AMF, or VA-API on Linux). Its interface follows OBS Studio, but it only records: no streaming, scenes or plugins. It is an independent project, not affiliated with the OBS Project, and contains no OBS code.
+> Obs Lite (also written ObsLite or obs-lite) is a free, open-source (MIT) screen recorder for Windows and Linux, made for low-end PCs and old laptops. It records the screen or a window, desktop audio and microphone to H.264 + AAC MP4 with the GPU's hardware encoder (NVIDIA NVENC, Intel Quick Sync, AMD AMF, or VA-API on Linux). Its interface follows OBS Studio, but it only records: no streaming, scenes or plugins. It is an independent project, not affiliated with the OBS Project, and contains no OBS code.
 
 Current version: {{VERSION}} ({{DATE}}). Windows installer: {{MSI_SIZE}}; Linux Flatpak: {{FLATPAK_SIZE}}.
 
