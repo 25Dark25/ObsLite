@@ -128,6 +128,9 @@ impl Default for Hotkeys {
     }
 }
 
+/// The volume sliders' top: 1 is 100 % (0 dB) and the gain is the square, so 2 is +12 dB.
+pub const MAX_VOLUME: f32 = 2.0;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -293,7 +296,7 @@ impl Config {
         self.replay_seconds = self.replay_seconds.clamp(5, 600);
         self.fps = self.fps.clamp(1, 240);
         for volume in [&mut self.system_volume, &mut self.mic_volume, &mut self.app_volume] {
-            *volume = volume.clamp(0.0, 1.0);
+            *volume = volume.clamp(0.0, MAX_VOLUME);
         }
         if !self.output_dir.is_absolute() {
             self.output_dir = Self::default().output_dir;
@@ -536,7 +539,7 @@ mod tests {
         let fine = load(serde_json::json!({"replay_seconds": 90, "fps": 30, "mic_volume": 0.5, "output_dir": absolute}).to_string());
         fs::remove_dir_all(&dir).unwrap();
         // A day of video in memory, and recordings wherever obs-lite was started from.
-        assert_eq!((wild.replay_seconds, wild.fps, wild.mic_volume), (600, 1, 1.0));
+        assert_eq!((wild.replay_seconds, wild.fps, wild.mic_volume), (600, 1, MAX_VOLUME));
         assert_eq!(wild.output_dir, Config::default().output_dir);
         assert_eq!((huge.replay_seconds, huge.fps, huge.system_volume), (5, 240, 0.0));
         assert_eq!(huge.output_dir, Config::default().output_dir);
