@@ -57,6 +57,8 @@ pub struct Device {
 pub struct InputShared {
     gain: AtomicU32,
     peak: AtomicU32,
+    peak_l: AtomicU32,
+    peak_r: AtomicU32,
     denoise: AtomicBool,
     stop: AtomicBool,
     buffer: Mutex<VecDeque<f32>>,
@@ -72,6 +74,8 @@ impl InputShared {
         Self {
             gain: AtomicU32::new(gain.to_bits()),
             peak: AtomicU32::new(0),
+            peak_l: AtomicU32::new(0),
+            peak_r: AtomicU32::new(0),
             denoise: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             buffer: Mutex::new(VecDeque::with_capacity(MAX_BUFFERED)),
@@ -93,9 +97,9 @@ impl InputShared {
         f32::from_bits(self.gain.load(Ordering::Relaxed))
     }
 
-    /// Peak amplitude (0..1) of the most recent captured block, before gain.
-    pub fn peak(&self) -> f32 {
-        f32::from_bits(self.peak.load(Ordering::Relaxed))
+    /// Stereo L/R peak amplitudes (0..1) of the most recent captured block, before gain.
+    pub fn stereo_peaks(&self) -> (f32, f32) {
+        (f32::from_bits(self.peak_l.load(Ordering::Relaxed)), f32::from_bits(self.peak_r.load(Ordering::Relaxed)))
     }
 
     pub fn error(&self) -> Option<String> {
@@ -116,12 +120,15 @@ impl InputShared {
             *denoiser = None;
         }
         drop(denoiser);
-        let peak = samples.iter().fold(0f32, |p, s| p.max(s.abs()));
+        let (peak_l, peak_r) = samples.as_chunks::<2>().0.iter().fold((0f32, 0f32), |(pl, pr), &[l, r]| (pl.max(l.abs()), pr.max(r.abs())));
+        let peak = peak_l.max(peak_r);
         let mut buf = self.buffer.lock().unwrap();
         buf.extend(samples);
         let excess = buf.len().saturating_sub(MAX_BUFFERED);
         buf.drain(..excess);
         drop(buf);
+        self.peak_l.store(peak_l.to_bits(), Ordering::Relaxed);
+        self.peak_r.store(peak_r.to_bits(), Ordering::Relaxed);
         let before = f32::from_bits(self.peak.swap(peak.to_bits(), Ordering::Relaxed));
         if wakes(before, peak)
             && let Some(ctx) = &self.repaint
@@ -133,6 +140,8 @@ impl InputShared {
     /// Nothing was captured this time: the meter drops to zero.
     pub(crate) fn silent(&self) {
         self.peak.store(0, Ordering::Relaxed);
+        self.peak_l.store(0, Ordering::Relaxed);
+        self.peak_r.store(0, Ordering::Relaxed);
     }
 }
 

@@ -156,6 +156,10 @@ pub struct App {
     /// The camera stopping by itself has been dealt with (see `camera_ended`).
     camera_ended_shown: bool,
     meters: [f32; 3],
+    meter_db: [[f32; 2]; 3],
+    meter_peak_db: [[f32; 2]; 3],
+    meter_peak_hold: [[f32; 2]; 3],
+    meter_last: Instant,
     /// For audio inputs to wake the UI when they start to make sound.
     ctx: egui::Context,
     /// When the window was last drawn, to tell when it is not shown (see `preview_hidden`).
@@ -235,6 +239,10 @@ impl App {
             preview: None,
             rec: RecState::Idle,
             meters: [0.0; 3],
+            meter_db: [[-60.0; 2]; 3],
+            meter_peak_db: [[-60.0; 2]; 3],
+            meter_peak_hold: [[0.0; 2]; 3],
+            meter_last: Instant::now(),
             ctx: cc.egui_ctx.clone(),
             last_drawn: Instant::now(),
             texture: None,
@@ -1446,6 +1454,8 @@ impl App {
 
     fn mixer_channels(&mut self, ui: &mut egui::Ui) {
         let app_label = self.config.app_audio.clone().unwrap_or_default();
+        let dt = self.meter_last.elapsed().as_secs_f32().clamp(0.0, 0.1);
+        self.meter_last = Instant::now();
         let mut any = false;
         for i in 0..3 {
             let c = &mut self.config;
@@ -1457,28 +1467,73 @@ impl App {
             // Disabled devices are not shown, as in OBS.
             let Some(input) = input else {
                 self.meters[i] = 0.0;
+                self.meter_db[i] = [-60.0; 2];
+                self.meter_peak_db[i] = [-60.0; 2];
+                self.meter_peak_hold[i] = [0.0; 2];
                 continue;
             };
             any = true;
-            let peak = input.shared.peak() * channel_gain(*volume, *muted);
-            // Fast attack, slow release.
-            self.meters[i] = if peak > self.meters[i] { peak } else { self.meters[i] * 0.85 };
-            let db = 20.0 * self.meters[i].max(1e-6).log10();
+            let gain = channel_gain(*volume, *muted);
+            let (pl, pr) = input.shared.stereo_peaks();
+            let stereo_peaks = [pl * gain, pr * gain];
+            // OBS-style smooth exponential ballistics (magnitude integration) + peak hold per channel.
+            const ATTACK_TAU: f32 = 0.045;
+            const RELEASE_TAU: f32 = 0.25;
+            const PEAK_FALLOFF_DB_PER_SEC: f32 = 23.53;
+            let mut active_db = -60.0f32;
+            for (ch, &peak) in stereo_peaks.iter().enumerate() {
+                let target_db = (20.0 * peak.max(1e-6).log10()).clamp(-60.0, 0.0);
+                let tau = if target_db >= self.meter_db[i][ch] { ATTACK_TAU } else { RELEASE_TAU };
+                let alpha = 1.0 - (-dt / tau).exp();
+                self.meter_db[i][ch] = (self.meter_db[i][ch] + (target_db - self.meter_db[i][ch]) * alpha).clamp(-60.0, 0.0);
+                if self.meter_db[i][ch] < -59.9 && target_db <= -60.0 {
+                    self.meter_db[i][ch] = -60.0;
+                }
+                if target_db >= self.meter_peak_db[i][ch] {
+                    self.meter_peak_db[i][ch] = target_db;
+                    self.meter_peak_hold[i][ch] = 1.5;
+                } else if self.meter_peak_hold[i][ch] > 0.0 {
+                    self.meter_peak_hold[i][ch] = (self.meter_peak_hold[i][ch] - dt).max(0.0);
+                } else {
+                    self.meter_peak_db[i][ch] =
+                        (self.meter_peak_db[i][ch] - PEAK_FALLOFF_DB_PER_SEC * dt).max(self.meter_db[i][ch]).max(-60.0);
+                }
+                active_db = active_db.max(self.meter_db[i][ch]).max(self.meter_peak_db[i][ch]);
+            }
+            self.meters[i] = if active_db <= -60.0 { 0.0 } else { 10.0f32.powf(active_db / 20.0) };
+
+            let vol_gain = channel_gain(*volume, false);
+            let vol_db_text = if vol_gain <= 1e-6 {
+                "-inf dB".to_owned()
+            } else {
+                format!("{:.1} dB", 20.0 * vol_gain.log10())
+            };
 
             ui.horizontal(|ui| {
                 ui.label(label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let text = if db <= -60.0 { "-inf dB".to_owned() } else { format!("{db:.1} dB") };
-                    ui.label(RichText::new(text).monospace().small().color(TEXT_MUTED));
+                    ui.label(RichText::new(vol_db_text).monospace().small().color(TEXT_MUTED));
                     if let Some(e) = input.shared.error() {
                         ui.label(RichText::new("Error").small().color(RED)).on_hover_text(e);
                     }
                 });
             });
-            meter(ui, db);
+            meter(ui, self.meter_db[i], self.meter_peak_db[i], *muted);
             ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(60.0);
-                let changed = ui.add(Slider::new(volume, 0.0..=1.0).show_value(false)).changed();
+                let changed = ui
+                    .scope(|ui| {
+                        let fill = if *muted { GREY3 } else { PRIMARY_LIGHT };
+                        ui.visuals_mut().selection.bg_fill = fill;
+                        ui.visuals_mut().widgets.inactive.bg_fill = GREY7;
+                        ui.visuals_mut().widgets.hovered.bg_fill = GREY6;
+                        ui.visuals_mut().widgets.active.bg_fill = GREY6;
+                        ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(0xE8, 0xEA, 0xF0));
+                        ui.visuals_mut().widgets.hovered.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+                        ui.visuals_mut().widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+                        ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(60.0);
+                        ui.add(Slider::new(volume, 0.0..=1.0).show_value(false).trailing_fill(true)).changed()
+                    })
+                    .inner;
                 let tip = if *muted { tr!("Quitar silencio", "Unmute") } else { tr!("Silenciar", "Mute") };
                 let toggled = mute_button(ui, *muted).on_hover_text(tip).clicked();
                 if toggled {
@@ -2211,30 +2266,61 @@ fn group_title(ui: &mut egui::Ui, title: &str) {
     ui.add_space(4.0);
 }
 
-/// OBS-style volume meter: dim colour zones, lit up to the current level, with a dB scale.
-fn meter(ui: &mut egui::Ui, db: f32) {
+/// OBS-style stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
+fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool) {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 18.0), Sense::hover());
-    let bar = Rect::from_min_size(rect.min, vec2(width, 7.0));
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+    let bars_top = rect.top();
+    let bar_h = 4.0;
+    let gap = 1.0;
+    let bars_bottom = bars_top + bar_h * 2.0 + gap;
     let painter = ui.painter();
-    let x_of = |db: f32| bar.left() + bar.width() * ((db + 60.0) / 60.0).clamp(0.0, 1.0);
-    let level = x_of(db);
-    for (from, to, dim, lit) in [(-60.0, -20.0, GREEN_DIM, GREEN), (-20.0, -9.0, YELLOW_DIM, YELLOW), (-9.0, 0.0, RED_DIM, RED)] {
-        let zone = Rect::from_x_y_ranges(x_of(from)..=x_of(to), bar.y_range());
-        painter.rect_filled(zone, 0.0, dim);
-        if level > zone.left() {
-            painter.rect_filled(Rect::from_x_y_ranges(zone.left()..=level.min(zone.right()), bar.y_range()), 0.0, lit);
+    let x_of = |db: f32| rect.left() + width * ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+    let zones = if muted {
+        [
+            (-60.0, -20.0, GREY6, GREY4),
+            (-20.0, -9.0, GREY4, GREY3),
+            (-9.0, 0.0, GREY6, GREY4),
+        ]
+    } else {
+        [
+            (-60.0, -20.0, GREEN_DIM, GREEN),
+            (-20.0, -9.0, YELLOW_DIM, YELLOW),
+            (-9.0, 0.0, RED_DIM, RED),
+        ]
+    };
+    for ch in 0..2 {
+        let y0 = bars_top + ch as f32 * (bar_h + gap);
+        let bar = Rect::from_min_size(pos2(rect.left(), y0), vec2(width, bar_h));
+        let level = x_of(db[ch]);
+        for (from, to, dim, lit) in zones {
+            let zone = Rect::from_x_y_ranges(x_of(from)..=x_of(to), bar.y_range());
+            painter.rect_filled(zone, 0.0, dim);
+            if level > zone.left() {
+                painter.rect_filled(Rect::from_x_y_ranges(zone.left()..=level.min(zone.right()), bar.y_range()), 0.0, lit);
+            }
+        }
+        if !muted && peak_db[ch] > -60.0 {
+            let px = x_of(peak_db[ch]).clamp(bar.left() + 1.0, bar.right() - 1.0);
+            let peak_color = if peak_db[ch] >= -9.0 {
+                RED
+            } else if peak_db[ch] >= -20.0 {
+                YELLOW
+            } else {
+                GREEN
+            };
+            painter.line_segment([pos2(px, bar.top()), pos2(px, bar.bottom())], Stroke::new(2.0, peak_color));
         }
     }
     for tick in [-60, -50, -40, -30, -20, -10, 0] {
         let x = x_of(tick as f32);
-        painter.line_segment([pos2(x, bar.bottom() + 1.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.0, GREY1));
+        painter.line_segment([pos2(x, bars_bottom + 1.0), pos2(x, bars_bottom + 3.0)], Stroke::new(1.0, GREY1));
         let align = match tick {
             -60 => Align2::LEFT_TOP,
             0 => Align2::RIGHT_TOP,
             _ => Align2::CENTER_TOP,
         };
-        painter.text(pos2(x, bar.bottom() + 3.0), align, tick.to_string(), FontId::proportional(9.0), TEXT_MUTED);
+        painter.text(pos2(x, bars_bottom + 3.0), align, tick.to_string(), FontId::proportional(9.0), TEXT_MUTED);
     }
 }
 
@@ -2283,22 +2369,46 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, size: f32, enabled: bool, checked:
 
 /// Speaker button that turns red with a cross when muted.
 fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
-    let response = ui.add(Button::new("").min_size(vec2(28.0, 22.0)).fill(if muted { RED_DIM } else { GREY4 }));
-    let c = response.rect.center() - vec2(3.0, 0.0);
-    let color = if muted { RED } else { Color32::WHITE };
+    let response = ui.add(
+        Button::new("")
+            .min_size(vec2(28.0, 22.0))
+            .corner_radius(CornerRadius::same(4))
+            .fill(if muted { RED_DIM } else { GREY4 }),
+    );
+    let c = response.rect.center() - vec2(2.5, 0.0);
+    let color = if muted { RED } else { Color32::from_rgb(0xE8, 0xEA, 0xF0) };
     let painter = ui.painter();
-    painter.rect_filled(Rect::from_min_max(c + vec2(-6.0, -3.0), c + vec2(-3.0, 3.0)), 0.0, color);
-    let cone = vec![c + vec2(-3.0, -3.0), c + vec2(2.0, -7.0), c + vec2(2.0, 7.0), c + vec2(-3.0, 3.0)];
+
+    // Rounded speaker base + tapered cone.
+    painter.rect_filled(Rect::from_min_max(c + vec2(-6.5, -2.8), c + vec2(-2.8, 2.8)), CornerRadius::same(1), color);
+    let cone = vec![
+        c + vec2(-3.2, -2.8),
+        c + vec2(1.4, -6.2),
+        c + vec2(2.0, -5.8),
+        c + vec2(2.0, 5.8),
+        c + vec2(1.4, 6.2),
+        c + vec2(-3.2, 2.8),
+    ];
     painter.add(egui::Shape::convex_polygon(cone, color, Stroke::NONE));
-    let stroke = Stroke::new(1.5, color);
+
     if muted {
-        painter.line_segment([c + vec2(5.0, -3.0), c + vec2(11.0, 3.0)], stroke);
-        painter.line_segment([c + vec2(11.0, -3.0), c + vec2(5.0, 3.0)], stroke);
+        let stroke = Stroke::new(1.8, color);
+        painter.line_segment([c + vec2(5.0, -3.0), c + vec2(10.5, 3.0)], stroke);
+        painter.line_segment([c + vec2(10.5, -3.0), c + vec2(5.0, 3.0)], stroke);
     } else {
-        painter.line_segment([c + vec2(5.0, -3.0), c + vec2(7.0, 0.0)], stroke);
-        painter.line_segment([c + vec2(7.0, 0.0), c + vec2(5.0, 3.0)], stroke);
-        painter.line_segment([c + vec2(8.0, -6.0), c + vec2(11.0, 0.0)], stroke);
-        painter.line_segment([c + vec2(11.0, 0.0), c + vec2(8.0, 6.0)], stroke);
+        let stroke = Stroke::new(1.5, color);
+        let arc_origin = c + vec2(2.2, 0.0);
+        for (radius, max_angle) in [(3.6f32, 0.72f32), (6.6f32, 0.82f32)] {
+            const STEPS: usize = 12;
+            let pts: Vec<egui::Pos2> = (0..=STEPS)
+                .map(|i| {
+                    let t = i as f32 / STEPS as f32;
+                    let a = -max_angle + 2.0 * max_angle * t;
+                    arc_origin + vec2(a.cos() * radius, a.sin() * radius)
+                })
+                .collect();
+            painter.add(egui::Shape::line(pts, stroke));
+        }
     }
     response
 }
@@ -2552,6 +2662,10 @@ mod tests {
             settings_checked: Instant::now(),
             camera_ended_shown: false,
             meters: [0.0; 3],
+            meter_db: [[-60.0; 2]; 3],
+            meter_peak_db: [[-60.0; 2]; 3],
+            meter_peak_hold: [[0.0; 2]; 3],
+            meter_last: Instant::now(),
             ctx: egui::Context::default(),
             last_drawn: Instant::now(),
             texture: None,

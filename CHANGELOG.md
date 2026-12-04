@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Audio Mixer looks more like OBS Studio's: each channel has a stereo meter (left and right)
+  that moves smoothly and holds its peaks for a moment, and the level next to it shows the volume
+  set with the slider instead of the sound's level. Thanks to @moongetsu.
+
 ## [0.9.4] - 2026-12-04
 
 ### Added
