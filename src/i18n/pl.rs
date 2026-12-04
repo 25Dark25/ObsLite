@@ -210,4 +210,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Export Settings…", "Eksportuj ustawienia…"),
     ("Settings exported to '{}'", "Ustawienia wyeksportowano do „{}”"),
     ("Could not export the settings: {}", "Nie można wyeksportować ustawień: {}"),
+    ("Notifications", "Powiadomienia"),
+    ("Show notifications", "Pokazuj powiadomienia"),
 ];

@@ -137,6 +137,8 @@ pub struct Config {
     pub hide_from_capture: bool,
     /// Minimizing hides the window; the tray icon brings it back.
     pub minimize_to_tray: bool,
+    /// A desktop notification when a recording, a replay or a screenshot has been saved.
+    pub notifications: bool,
     /// Ask GitHub for a newer release at start-up.
     pub check_updates: bool,
     /// Release whose start-up dialog the user asked not to see again.
@@ -182,6 +184,7 @@ impl Default for Config {
             language: None,
             hide_from_capture: true,
             minimize_to_tray: false,
+            notifications: false,
             check_updates: true,
             skipped_version: None,
             output_dir: dirs::video_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from(".")),
