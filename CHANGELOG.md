@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Long window titles in the *+* menu no longer take two or three lines (the full title shows on
   hover), and a long source name in the Sources list ends in "…" instead of being cut off.
+- A muted channel's meter is grey and easy to see again; part of it took the panel's colour and
+  almost disappeared.
 
 ## [0.9.4] - 2026-12-04
 

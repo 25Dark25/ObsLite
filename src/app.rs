@@ -2369,9 +2369,9 @@ fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool) {
     let x_of = |db: f32| rect.left() + width * ((db + 60.0) / 60.0).clamp(0.0, 1.0);
     let zones = if muted {
         [
-            (-60.0, -20.0, GREY6, GREY4),
-            (-20.0, -9.0, GREY4, GREY3),
-            (-9.0, 0.0, GREY6, GREY4),
+            (-60.0, -20.0, GREY4, GREY1),
+            (-20.0, -9.0, GREY4, GREY1),
+            (-9.0, 0.0, GREY4, GREY1),
         ]
     } else {
         [
