@@ -97,11 +97,6 @@ impl InputShared {
         f32::from_bits(self.gain.load(Ordering::Relaxed))
     }
 
-    /// Peak amplitude (0..1) of the most recent captured block, before gain.
-    pub fn peak(&self) -> f32 {
-        f32::from_bits(self.peak.load(Ordering::Relaxed))
-    }
-
     /// Stereo L/R peak amplitudes (0..1) of the most recent captured block, before gain.
     pub fn stereo_peaks(&self) -> (f32, f32) {
         (f32::from_bits(self.peak_l.load(Ordering::Relaxed)), f32::from_bits(self.peak_r.load(Ordering::Relaxed)))
@@ -125,7 +120,7 @@ impl InputShared {
             *denoiser = None;
         }
         drop(denoiser);
-        let (peak_l, peak_r) = samples.chunks_exact(2).fold((0f32, 0f32), |(pl, pr), ch| (pl.max(ch[0].abs()), pr.max(ch[1].abs())));
+        let (peak_l, peak_r) = samples.as_chunks::<2>().0.iter().fold((0f32, 0f32), |(pl, pr), &[l, r]| (pl.max(l.abs()), pr.max(r.abs())));
         let peak = peak_l.max(peak_r);
         let mut buf = self.buffer.lock().unwrap();
         buf.extend(samples);

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Align2, Button, Color32, ComboBox, CornerRadius, FontId, Layout, Margin, Rect, RichText, Sense,
-    Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+    Slider, Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
 
 use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
@@ -1474,8 +1474,8 @@ impl App {
             const RELEASE_TAU: f32 = 0.25;
             const PEAK_FALLOFF_DB_PER_SEC: f32 = 23.53;
             let mut active_db = -60.0f32;
-            for ch in 0..2 {
-                let target_db = (20.0 * stereo_peaks[ch].max(1e-6).log10()).clamp(-60.0, 0.0);
+            for (ch, &peak) in stereo_peaks.iter().enumerate() {
+                let target_db = (20.0 * peak.max(1e-6).log10()).clamp(-60.0, 0.0);
                 let tau = if target_db >= self.meter_db[i][ch] { ATTACK_TAU } else { RELEASE_TAU };
                 let alpha = 1.0 - (-dt / tau).exp();
                 self.meter_db[i][ch] = (self.meter_db[i][ch] + (target_db - self.meter_db[i][ch]) * alpha).clamp(-60.0, 0.0);
@@ -1494,9 +1494,6 @@ impl App {
                 active_db = active_db.max(self.meter_db[i][ch]).max(self.meter_peak_db[i][ch]);
             }
             self.meters[i] = if active_db <= -60.0 { 0.0 } else { 10.0f32.powf(active_db / 20.0) };
-            if active_db > -60.0 {
-                ui.ctx().request_repaint();
-            }
 
             let vol_gain = channel_gain(*volume, false);
             let vol_db_text = if vol_gain <= 1e-6 {
@@ -1516,8 +1513,20 @@ impl App {
             });
             meter(ui, self.meter_db[i], self.meter_peak_db[i], *muted);
             ui.horizontal(|ui| {
-                let slider_w = (ui.available_width() - 36.0).max(60.0);
-                let changed = volume_slider(ui, volume, *muted, slider_w).changed();
+                let changed = ui
+                    .scope(|ui| {
+                        let fill = if *muted { GREY3 } else { PRIMARY_LIGHT };
+                        ui.visuals_mut().selection.bg_fill = fill;
+                        ui.visuals_mut().widgets.inactive.bg_fill = GREY7;
+                        ui.visuals_mut().widgets.hovered.bg_fill = GREY6;
+                        ui.visuals_mut().widgets.active.bg_fill = GREY6;
+                        ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(0xE8, 0xEA, 0xF0));
+                        ui.visuals_mut().widgets.hovered.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+                        ui.visuals_mut().widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+                        ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(60.0);
+                        ui.add(Slider::new(volume, 0.0..=1.0).show_value(false).trailing_fill(true)).changed()
+                    })
+                    .inner;
                 let tip = if *muted { tr!("Quitar silencio", "Unmute") } else { tr!("Silenciar", "Mute") };
                 let toggled = mute_button(ui, *muted).on_hover_text(tip).clicked();
                 if toggled {
@@ -2094,11 +2103,11 @@ fn preview_hidden(visible: Option<bool>, since_drawn: Duration) -> bool {
     visible == Some(false) || since_drawn > Duration::from_secs(3)
 }
 
-/// How soon to draw again. Meters move at 60 fps while there is sound, and the timer while
+/// How soon to draw again. Meters move at 15 fps while there is sound, and the timer while
 /// recording; a silent, idle window only needs the CPU figure, once a second (an input that
 /// starts to make sound wakes it at once, and the preview and camera wake it for new pictures).
 fn repaint_interval(active: bool, meters: &[f32]) -> Duration {
-    if active || meters.iter().any(|m| *m > METER_FLOOR) { Duration::from_millis(16) } else { Duration::from_secs(1) }
+    if active || meters.iter().any(|m| *m > METER_FLOOR) { Duration::from_millis(66) } else { Duration::from_secs(1) }
 }
 
 /// A file in `dir` named after the current time (after `prefix`): never one that exists or was
@@ -2132,9 +2141,9 @@ fn typed_output_dir(typed: PathBuf, previous: &Path) -> PathBuf {
     if typed.is_absolute() { typed } else { previous.to_owned() }
 }
 
-/// Slider position (0..1) to linear gain; cubic curve matching OBS Studio.
+/// Slider position (0..1) to linear gain; squared for a more natural loudness curve.
 fn channel_gain(volume: f32, muted: bool) -> f32 {
-    if muted { 0.0 } else { volume * volume * volume }
+    if muted { 0.0 } else { volume * volume }
 }
 
 /// `id` if it is one of `devices`.
@@ -2303,58 +2312,6 @@ fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool) {
         };
         painter.text(pos2(x, bars_bottom + 3.0), align, tick.to_string(), FontId::proportional(9.0), TEXT_MUTED);
     }
-}
-
-/// OBS-style volume slider: blue active track, subtle tick marks, and white pill handle.
-fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -> egui::Response {
-    let height = 22.0;
-    let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
-    let thumb_w = 10.0;
-    let thumb_h = 16.0;
-    let pad = thumb_w * 0.5;
-    let track_left = rect.left() + pad;
-    let track_right = rect.right() - pad;
-    let track_w = (track_right - track_left).max(1.0);
-    let cy = rect.center().y;
-
-    if response.dragged() || response.clicked() {
-        if let Some(pos) = response.interact_pointer_pos() {
-            let new_val = ((pos.x - track_left) / track_w).clamp(0.0, 1.0);
-            if (new_val - *volume).abs() > f32::EPSILON {
-                *volume = new_val;
-                response.mark_changed();
-            }
-        }
-    }
-
-    let painter = ui.painter();
-    let track_h = 4.0;
-    let track = Rect::from_min_max(pos2(track_left, cy - track_h * 0.5), pos2(track_right, cy + track_h * 0.5));
-    painter.rect_filled(track, CornerRadius::same(2), GREY7);
-
-    // Subtle OBS-style tick marks along the slider track.
-    for i in 1..10 {
-        let tx = track_left + track_w * (i as f32 / 10.0);
-        painter.line_segment([pos2(tx, cy - 5.0), pos2(tx, cy + 5.0)], Stroke::new(1.0, GREY3));
-    }
-
-    let val = volume.clamp(0.0, 1.0);
-    let thumb_x = track_left + track_w * val;
-    let fill_color = if muted { GREY3 } else { PRIMARY_LIGHT };
-    if thumb_x > track_left {
-        let active = Rect::from_min_max(track.min, pos2(thumb_x, track.max.y));
-        painter.rect_filled(active, CornerRadius::same(2), fill_color);
-    }
-
-    let thumb_color = if response.dragged() || response.hovered() {
-        Color32::WHITE
-    } else {
-        Color32::from_rgb(0xE8, 0xEA, 0xF0)
-    };
-    let thumb = Rect::from_center_size(pos2(thumb_x, cy), vec2(thumb_w, thumb_h));
-    painter.rect_filled(thumb, CornerRadius::same(4), thumb_color);
-
-    response
 }
 
 #[derive(Clone, Copy)]
@@ -3230,7 +3187,7 @@ mod tests {
 
     #[test]
     fn a_silent_idle_window_repaints_rarely() {
-        let fast = Duration::from_millis(16);
+        let fast = Duration::from_millis(66);
         assert_eq!(repaint_interval(false, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
         assert_eq!(repaint_interval(false, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
         assert_eq!(repaint_interval(false, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
@@ -3245,9 +3202,9 @@ mod tests {
     }
 
     #[test]
-    fn volume_uses_a_cubic_curve() {
+    fn volume_uses_a_squared_curve() {
         assert_eq!(channel_gain(1.0, false), 1.0);
-        assert_eq!(channel_gain(0.5, false), 0.125);
+        assert_eq!(channel_gain(0.5, false), 0.25);
         assert_eq!(channel_gain(0.0, false), 0.0);
     }
 
