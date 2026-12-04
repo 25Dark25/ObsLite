@@ -166,6 +166,9 @@ pub struct App {
     last_drawn: Instant,
     texture: Option<TextureHandle>,
     texture_seq: Option<u64>,
+    /// The selected window was closed: until when a new one of the same name is looked for, and
+    /// when next.
+    window_gone: Option<(Instant, Instant)>,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
     region_drag: Option<(egui::Pos2, egui::Pos2)>,
@@ -247,6 +250,7 @@ impl App {
             last_drawn: Instant::now(),
             texture: None,
             texture_seq: None,
+            window_gone: None,
             picking_region: false,
             region_drag: None,
             camera_drag: None,
@@ -495,6 +499,14 @@ impl App {
         if self.active_session().is_some() {
             return;
         }
+        #[cfg(windows)]
+        if let Some(SourceId::Window(w)) = self.selected
+            && !capture::window_open(w)
+            && !self.follow_window(ctx)
+        {
+            return;
+        }
+        self.window_gone = None;
         let Some(source) = self.selected else { return };
         let opts = SessionOptions {
             source,
@@ -509,17 +521,37 @@ impl App {
         }
     }
 
-    /// The selected window was closed. A game switching between full screen and a window can
-    /// close its window and open a new one with the same name: that one is captured instead.
-    fn reopen_window(&mut self, ctx: &egui::Context) -> bool {
-        let Some(old @ SourceId::Window(_)) = self.selected else { return false };
-        let Some(label) = self.selected_source().map(|s| s.label.clone()) else { return false };
+    /// The selected window was closed. A game switching between full screen and a window closes
+    /// its window and opens a new one with the same name, maybe a moment later: that one is
+    /// selected instead. It is looked for every 250 ms for 2 s; then the source is lost.
+    #[cfg(windows)]
+    fn follow_window(&mut self, ctx: &egui::Context) -> bool {
+        // Only a window that was not there before: not another one already open with that name.
+        let known: Vec<SourceId> = self.sources.iter().map(|s| s.id).collect();
         self.refresh_source_list();
-        let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && s.id != old && s.label == label);
-        let Some(new) = new.map(|s| s.id) else { return false };
-        self.selected = Some(new);
-        self.restart_preview(ctx);
-        true
+        let label = self.config.source_label.as_deref();
+        let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && !known.contains(&s.id) && Some(s.label.as_str()) == label);
+        if let Some(new) = new {
+            self.selected = Some(new.id);
+            return true;
+        }
+        let now = Instant::now();
+        let (until, next) = self.window_gone.get_or_insert((now + Duration::from_secs(2), now));
+        if now < *until {
+            *next = now + Duration::from_millis(250);
+            ctx.request_repaint_after(Duration::from_millis(250));
+        } else {
+            self.window_gone = None;
+            // A message shown meanwhile, such as where the recording of that window went, stays.
+            let shown = self.status.take().filter(|s| !s.error);
+            self.source_lost(
+                tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
+            );
+            if shown.is_some() {
+                self.status = shown;
+            }
+        }
+        false
     }
 
     /// The selected source cannot be captured (e.g. its window was closed): stop showing
@@ -997,11 +1029,16 @@ impl App {
                 None if matches!(self.selected, Some(SourceId::Window(w)) if capture::window_open(w)) => self.source_lost(
                     tr!("Windows dejó de capturar esta ventana. Usa Captura de pantalla.", "Windows stopped capturing this window. Use Display Capture instead.").into(),
                 ),
-                None if self.reopen_window(ctx) => {}
+                // Its window was closed: a new one of the same name is looked for.
+                #[cfg(windows)]
+                None if matches!(self.selected, Some(SourceId::Window(_))) => self.restart_preview(ctx),
                 None => self.source_lost(
                     tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
                 ),
             }
+        }
+        if self.window_gone.is_some_and(|(_, next)| Instant::now() >= next) && self.preview.is_none() {
+            self.restart_preview(ctx);
         }
         self.camera_ended();
         self.cpu.update();
@@ -2722,6 +2759,7 @@ mod tests {
             last_drawn: Instant::now(),
             texture: None,
             texture_seq: None,
+            window_gone: None,
             picking_region: false,
             region_drag: None,
             camera_drag: None,
@@ -2943,7 +2981,18 @@ mod tests {
         let status = app.status.as_ref().expect("status");
         assert!(status.text.starts_with("Grabación guardada"), "status: {}", status.text);
         assert_eq!(status.file.as_deref(), Some(std::path::Path::new("rec.mp4")));
+        // A new window of the same name is looked for a moment (a game switching to full screen
+        // opens one), then the closed window is no longer the source.
+        #[cfg(windows)]
+        {
+            assert!(app.window_gone.is_some(), "a new window is not looked for");
+            let now = Instant::now();
+            app.window_gone = Some((now, now));
+            app.restart_preview(&ctx);
+        }
         assert!(app.selected.is_none(), "the closed window is still shown as the source");
+        let status = app.status.as_ref().expect("status");
+        assert!(status.text.starts_with("Grabación guardada"), "status: {}", status.text);
     }
 
     #[test]

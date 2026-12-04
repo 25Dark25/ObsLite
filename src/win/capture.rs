@@ -216,6 +216,9 @@ impl Sink {
         {
             self.last_preview = Some(Instant::now());
             let _ = self.update_preview(device, context, texture, desc);
+        } else if shared.preview_hidden.load(Ordering::Relaxed) {
+            // Nothing draws the preview meanwhile: its copy is not kept.
+            self.staging = None;
         }
         Ok(())
     }

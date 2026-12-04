@@ -123,7 +123,7 @@ cargo test --locked
 | `win::sys::explorer_is_started_from_the_windows_folder_with_the_path_in_quotes` | Windows only: Explorer is started by its full path in the Windows folder, and paths are given to it in quotes, so a comma in a folder name does not cut it. |
 | `win::sys::sha256_matches_the_standard_test_vector` | Windows only: SHA-256 from Windows' own cryptography gives the standard result for "abc". |
 | `win::sys::the_installer_is_not_run_from_a_path_cmd_would_change` | Windows only: a path with `%` or a quote is refused rather than given to cmd, and `cmd.exe` and `msiexec.exe` are taken from the system folder. |
-| `app::saved_message_survives_a_source_that_is_gone` | When the recorded window is closed, the "saved" message and file link stay, and the source is deselected. |
+| `app::saved_message_survives_a_source_that_is_gone` | When the recorded window is closed, the "saved" message and file link stay; on Windows a new window of the same name is looked for a moment (a game switching to full screen opens one), then the source is deselected and the message still stays. |
 | `app::desktop_audio_leaves_out_the_application_captured_on_its_own` | With an application captured on its own, desktop audio leaves it out; not with no application, nor with a chosen output device. |
 | `app::a_new_release_opens_the_dialog_unless_skipped` | A newer release opens the update dialog unless the user chose not to be reminded of that version; the status-bar link shows either way. |
 | `app::update_dialog_buttons_stay_inside_it_in_every_language` | In every language, with and without *Update now* and after a long download error, nothing in the update dialog starts left of its title or ends beyond its maximum width (440 points): the buttons fit and long texts wrap; *Update now* is drawn only when the release has an installer for this copy, and not after a failure. |
@@ -841,9 +841,10 @@ full-screen game was a small OpenGL program that goes full screen the way Minecr
 | *Hide from capture* | On: the Obs Lite window is not in a recording of the screen. Off: it is, with its own preview in it |
 | CPU, self-test 8 s 1080p60 with `preview`, 3 runs each alternating with `main` | 1.56–1.72 s of CPU against 1.27–1.95 s: the same within run-to-run noise |
 | CPU with the window open on the screen preview, 30 s, 3 runs each alternating with `main` | 0.20–0.23 % against 0.24–0.28 % of 16 threads (duplication is asked for at most 5 pictures a second for the preview); working set 151–158 MB against 153–159 MB |
-| Executable | 7,774,720 bytes against 7,753,216 for `main` (+21 KB) |
+| Window Capture following a new window | A window "FollowTest" closed and another with the same title opened half a second later (as a game switching to full screen does): the preview went on with the new window. Not by hand: the same search after a recording of such a window stops (`app::saved_message_survives_a_source_that_is_gone` covers the waiting and the message) |
+| Executable | 7,777,280 bytes against 7,753,216 for `main` (+24 KB) |
 
 Not verified: Windows 10 itself (the reporter's system; OBS Studio's Display Capture uses the same
 duplication there by default), the real Minecraft, a rotated screen and a laptop running Obs Lite on
 its second GPU (both fall back to Windows Graphics Capture, as before), and a window closed and
-reopened by a game (Window Capture then follows the new window of the same name).
+reopened by a real game.

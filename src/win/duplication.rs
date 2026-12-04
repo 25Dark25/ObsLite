@@ -9,7 +9,7 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, HMODULE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_RESOURCE_MISC_GDI_COMPATIBLE,
@@ -18,10 +18,11 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED};
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1,
+    CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED,
+    DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1,
     IDXGIOutput1, IDXGIOutputDuplication, IDXGISurface1,
 };
-use windows::Win32::Graphics::Gdi::{DeleteObject, HMONITOR};
+use windows::Win32::Graphics::Gdi::{DeleteObject, GetMonitorInfoW, HMONITOR, MONITORINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, GetCursorInfo, GetIconInfo, HCURSOR, HICON, ICONINFO,
 };
@@ -106,12 +107,34 @@ impl Drop for Duplication {
 struct Output {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
+    /// Held while the pointer is drawn: other threads use the same context.
+    lock: ID3D11Multithread,
     output: IDXGIOutput1,
+    monitor: HMONITOR,
     /// Where the monitor is on the desktop, to place the mouse pointer.
     origin: (i32, i32),
 }
 
 impl Output {
+    /// Duplicates the screen again after Windows took it away (a new display mode, the secure
+    /// desktop of a UAC prompt). The screen may have moved on the desktop meanwhile.
+    fn duplicate_again(&mut self) -> windows::core::Result<IDXGIOutputDuplication> {
+        unsafe {
+            let desc = self.output.GetDesc()?;
+            if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
+                return Err(windows::core::Error::new(E_FAIL, "the screen was rotated"));
+            }
+            self.origin = (desc.DesktopCoordinates.left, desc.DesktopCoordinates.top);
+            self.output.DuplicateOutput(&self.device)
+        }
+    }
+
+    /// Whether the screen is still connected.
+    fn connected(&self) -> bool {
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        unsafe { GetMonitorInfoW(self.monitor, &mut info) }.as_bool()
+    }
+
     fn open(monitor: HMONITOR) -> windows::core::Result<(Self, IDXGIOutputDuplication)> {
         unsafe {
             let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
@@ -134,11 +157,12 @@ impl Output {
                     let (device, context): (ID3D11Device, ID3D11DeviceContext) =
                         (device.expect("D3D11CreateDevice returned no device"), context.expect("D3D11CreateDevice returned no context"));
                     // The encoder and the screenshot use the device from other threads.
-                    let _ = context.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+                    let lock: ID3D11Multithread = context.cast()?;
+                    let _ = lock.SetMultithreadProtected(true);
                     let output: IDXGIOutput1 = output.cast()?;
                     let duplication = output.DuplicateOutput(&device)?;
                     let origin = (desc.DesktopCoordinates.left, desc.DesktopCoordinates.top);
-                    return Ok((Self { device, context, output, origin }, duplication));
+                    return Ok((Self { device, context, lock, output, monitor, origin }, duplication));
                 }
             }
             Err(windows::core::Error::new(DXGI_ERROR_NOT_FOUND, "screen not found"))
@@ -148,7 +172,7 @@ impl Output {
 
 /// Hands on new pictures until `stop`, at most `fps` a second.
 fn run(
-    (output, duplication): (Output, IDXGIOutputDuplication),
+    (mut output, duplication): (Output, IDXGIOutputDuplication),
     fps: u32,
     cursor: bool,
     stop: &AtomicBool,
@@ -156,6 +180,8 @@ fn run(
 ) -> Result<(), String> {
     let interval = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
     let mut duplication = Some(duplication);
+    // A new duplication's first picture can come before the desktop is in it (black).
+    let mut have_image = false;
     let mut picture: Option<Com<ID3D11Texture2D>> = None;
     let mut pointer = Pointer::default();
     let mut next = Instant::now();
@@ -168,9 +194,16 @@ fn run(
         // Lost when the screen changes mode (a game going full screen), or the secure desktop
         // (a UAC prompt) is shown: duplicated again once Windows allows it.
         let Some(dup) = duplication.as_ref() else {
-            duplication = unsafe { output.output.DuplicateOutput(&output.device) }.ok();
-            if duplication.is_none() {
-                next = now + Duration::from_millis(250);
+            // Unplugged: the capture ends, as a closed window's does.
+            if !output.connected() {
+                return Ok(());
+            }
+            match output.duplicate_again() {
+                Ok(d) => (duplication, have_image) = (Some(d), false),
+                Err(e) if [E_ACCESSDENIED, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_SESSION_DISCONNECTED].contains(&e.code()) => {
+                    next = now + Duration::from_millis(250);
+                }
+                Err(e) => return Err(e.to_string()),
             }
             continue;
         };
@@ -186,11 +219,13 @@ fn run(
             Err(e) => return Err(e.to_string()),
         }
         let acquired = Instant::now();
-        // Only the pointer moved, and it is not drawn: nothing new to show.
-        if info.LastPresentTime == 0 && !cursor {
+        // Only the pointer moved, and it is not drawn (or there is no desktop picture yet):
+        // nothing new to show.
+        if info.LastPresentTime == 0 && !(cursor && have_image) {
             let _ = unsafe { dup.ReleaseFrame() };
             continue;
         }
+        have_image = true;
         let copied = resource.ok_or_else(|| "no picture".into()).and_then(|r| copy(&output, &r.cast()?, &mut picture));
         // Held as short as possible: Windows waits for it to draw the next desktop picture.
         let _ = unsafe { dup.ReleaseFrame() };
@@ -198,7 +233,7 @@ fn run(
         let picture = &picture.as_ref().expect("set by copy").0;
         if cursor {
             // A pointer that cannot be drawn leaves the picture without it.
-            let _ = pointer.draw(picture, output.origin);
+            let _ = pointer.draw(picture, &output);
         }
         on_frame(&output.device, &output.context, picture).map_err(|e| e.to_string())?;
         // Steady steps while the screen keeps changing; after a still moment, a step from now.
@@ -242,7 +277,7 @@ struct Pointer {
 }
 
 impl Pointer {
-    fn draw(&mut self, picture: &ID3D11Texture2D, origin: (i32, i32)) -> windows::core::Result<()> {
+    fn draw(&mut self, picture: &ID3D11Texture2D, output: &Output) -> windows::core::Result<()> {
         let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
         unsafe { GetCursorInfo(&mut info)? };
         if info.flags.0 & CURSOR_SHOWING.0 == 0 || info.hCursor.is_invalid() {
@@ -262,12 +297,22 @@ impl Pointer {
                 hot
             }
         };
-        let (x, y) = (info.ptScreenPos.x - origin.0 - hot.0, info.ptScreenPos.y - origin.1 - hot.1);
+        let (x, y) = (info.ptScreenPos.x - output.origin.0 - hot.0, info.ptScreenPos.y - output.origin.1 - hot.1);
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { picture.GetDesc(&mut desc) };
+        // On another screen: no need to draw (pointers are at most 256 pixels).
+        if x >= desc.Width as i32 || y >= desc.Height as i32 || x + 256 <= 0 || y + 256 <= 0 {
+            return Ok(());
+        }
         let surface: IDXGISurface1 = picture.cast()?;
         unsafe {
-            let dc = surface.GetDC(false)?;
-            let drawn = DrawIconEx(dc, x, y, HICON(info.hCursor.0), 0, 0, 0, None, DI_NORMAL);
-            surface.ReleaseDC(None)?;
+            // No other thread may use the context until the GDI drawing is handed back.
+            output.lock.Enter();
+            let drawn = surface.GetDC(false).and_then(|dc| {
+                let drawn = DrawIconEx(dc, x, y, HICON(info.hCursor.0), 0, 0, 0, None, DI_NORMAL);
+                surface.ReleaseDC(None).and(drawn)
+            });
+            output.lock.Leave();
             drawn
         }
     }

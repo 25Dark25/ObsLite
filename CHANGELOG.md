@@ -31,8 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (DXGI Desktop Duplication); it uses the previous way only where that cannot start, and the CPU
   use stays the same or lower (#146).
 - Window Capture follows a game that closes its window and opens a new one with the same name
-  (when switching between full screen and a window); a window that Windows stops capturing while
-  it is still open now says so, and suggests Display Capture.
+  (when switching between full screen and a window) instead of losing the source; a recording
+  of it still stops and is saved. A window that Windows stops capturing while it is still open
+  now says so, and suggests Display Capture.
 
 ## [0.9.4] - 2026-12-04
 
