@@ -2173,6 +2173,9 @@ fn typed_output_dir(typed: PathBuf, previous: &Path) -> PathBuf {
     if typed.is_absolute() { typed } else { previous.to_owned() }
 }
 
+/// The volume sliders' handle, a little smaller than egui's (9.6 at this height).
+const VOLUME_HANDLE_RADIUS: f32 = 7.0;
+
 /// A mixer volume slider: 100 % in the middle, up to +12 dB for a quiet source, with a mark at
 /// 100 %. Drawn here rather than with egui's slider, which jumps to any click: this one moves only
 /// when dragged by its handle, so a stray click changes nothing, and a double click goes back to
@@ -2182,7 +2185,7 @@ fn volume_slider(ui: &mut egui::Ui, volume: &mut f32) -> bool {
     let old = *volume;
     let size = vec2(ui.spacing().slider_width, ui.spacing().interact_size.y);
     let (rect, mut response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-    let radius = rect.height() / 2.5; // as egui's handle
+    let radius = VOLUME_HANDLE_RADIUS;
     let track = rect.left() + radius..=rect.right() - radius;
 
     // Where the handle was taken, from its center, kept for the drag; none if taken beside it.
@@ -2221,7 +2224,7 @@ fn volume_slider(ui: &mut egui::Ui, volume: &mut f32) -> bool {
         let widgets = &ui.visuals().widgets;
         let y = rect.center().y;
         // The mark first, so it shows above and below the rail and the handle covers it.
-        painter.line_segment([pos2(rect.center().x, y - 8.0), pos2(rect.center().x, y + 8.0)], Stroke::new(1.5, TEXT_MUTED));
+        painter.line_segment([pos2(rect.center().x, y - radius), pos2(rect.center().x, y + radius)], Stroke::new(1.5, TEXT_MUTED));
         let rail_radius = ui.spacing().slider_rail_height / 2.0;
         let rail = Rect::from_min_max(pos2(rect.left(), y - rail_radius), pos2(rect.right(), y + rail_radius));
         painter.rect_filled(rail, widgets.inactive.corner_radius, widgets.inactive.bg_fill);
@@ -3349,7 +3352,7 @@ mod tests {
         frame(vec![egui::Event::PointerMoved(handle + vec2(20.0, 0.0))], &mut volume);
         frame(vec![egui::Event::PointerMoved(handle + vec2(50.0, 0.0))], &mut volume);
         frame(vec![button(handle + vec2(50.0, 0.0), false)], &mut volume);
-        let track = rect.width() - 2.0 * rect.height() / 2.5;
+        let track = rect.width() - 2.0 * VOLUME_HANDLE_RADIUS;
         let dragged = 1.0 + 50.0 / track * MAX_VOLUME;
         assert!((volume - dragged).abs() < 0.01, "dragged to {volume}, expected {dragged}");
 
