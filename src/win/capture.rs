@@ -1,8 +1,10 @@
-//! Screen and window capture: Windows Graphics Capture, and Desktop Duplication for screens.
+//! Screen and window capture: Windows Graphics Capture, and Desktop Duplication for screens and
+//! for a window that fills its screen while Windows Graphics Capture sends nothing.
 
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
@@ -13,9 +15,20 @@ use windows_capture::settings::{
     ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings, MinimumUpdateIntervalSettings,
     SecondaryWindowSettings, Settings,
 };
-use windows::Win32::Foundation::{HWND, LPARAM, TRUE};
-use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW, IsWindow};
+use windows::System::DispatcherQueueController;
+use windows::Win32::Foundation::{E_INVALIDARG, HWND, LPARAM, POINT, RECT, TRUE, WPARAM};
+use windows::Win32::Graphics::Dxgi::DXGI_ERROR_UNSUPPORTED;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, EnumChildWindows, GA_ROOT, GetAncestor, GetClassNameW, GetMessageW, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, PostThreadMessageW, SetTimer,
+    TranslateMessage, WM_QUIT, WM_TIMER, WindowFromPoint,
+};
+use windows_capture::d3d11::create_d3d_device;
+use windows_future::AsyncActionCompletedHandler;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
     D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
@@ -23,7 +36,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::core::{BOOL, Interface};
 use windows_capture::window::Window;
 
-use super::duplication::Duplication;
+use super::duplication::{Duplication, OnFrame, Screen};
 use super::encoder::{Com, Encoder, EncoderSettings, Outputs};
 use crate::media::Clock;
 use crate::capture::{
@@ -160,6 +173,280 @@ impl GraphicsCaptureApiHandler for Handler {
     }
 }
 
+/// Window Capture, on a thread and a graphics device of its own: Windows Graphics Capture of the
+/// window, and of the screen the window fills while it fills it. Windows Graphics Capture shows a
+/// game in exclusive full screen (an OpenGL game such as Minecraft Java) as one frozen picture,
+/// and while it runs, a duplication of that screen keeps being taken away; so it is stopped
+/// meanwhile. Both use the same device, so a recording goes on through the same encoder.
+struct WindowCapture {
+    stop: Arc<AtomicBool>,
+    /// The thread's id, to wake its message loop.
+    thread_id: u32,
+    thread: Option<JoinHandle<Result<(), String>>>,
+}
+
+/// What a window capture needs besides the window.
+struct WindowOptions {
+    fps: u32,
+    cursor: bool,
+    interval: MinimumUpdateIntervalSettings,
+}
+
+impl WindowCapture {
+    fn start(window: isize, options: WindowOptions, flags: Flags) -> Result<Self, String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (started, is_started) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("window-capture".into())
+            .spawn({
+                let stop = stop.clone();
+                move || capture_window(HWND(window as *mut _), &options, Sink::new(flags), &stop, started)
+            })
+            .map_err(|e| e.to_string())?;
+        match is_started.recv() {
+            Ok(thread_id) => Ok(Self { stop, thread_id, thread: Some(thread) }),
+            Err(_) => match thread.join() {
+                Ok(Err(e)) => Err(e),
+                // The window closed first: the capture has ended, as when it closes later.
+                Ok(Ok(())) => Ok(Self { stop, thread_id: 0, thread: None }),
+                Err(_) => Err("window capture crashed".into()),
+            },
+        }
+    }
+
+    fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// Stops the thread and returns the error it ended with, if any.
+    fn stop(mut self) -> Result<(), String> {
+        self.end()
+    }
+
+    fn end(&mut self) -> Result<(), String> {
+        self.stop.store(true, Ordering::Release);
+        let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM::default(), LPARAM::default()) };
+        match self.thread.take() {
+            Some(t) => t.join().unwrap_or_else(|_| Err("window capture crashed".into())),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for WindowCapture {
+    fn drop(&mut self) {
+        let _ = self.end();
+    }
+}
+
+/// A screen that could not be duplicated on the window capture's device, and until when it is
+/// not tried again (never, if this graphics card cannot duplicate it).
+type NoDuplication = Option<(isize, Option<Instant>)>;
+
+/// The window capture's thread. Sends its id on `started` once capturing.
+fn capture_window(window: HWND, options: &WindowOptions, sink: Sink, stop: &AtomicBool, started: mpsc::Sender<u32>) -> Result<(), String> {
+    super::sys::init_com();
+    // Windows Graphics Capture hands its pictures over through this thread's dispatcher queue.
+    let queue = DispatcherQueueOptions {
+        dwSize: size_of::<DispatcherQueueOptions>() as u32,
+        threadType: DQTYPE_THREAD_CURRENT,
+        apartmentType: DQTAT_COM_NONE,
+    };
+    let controller = unsafe { CreateDispatcherQueueController(queue) }.map_err(|e| e.to_string())?;
+    let (device, context) = create_d3d_device().map_err(|e| e.to_string())?;
+    // The encoder, the screenshot and the window use the device from other threads.
+    let _ = unsafe { context.cast::<ID3D11Multithread>().map_err(|e| e.to_string())?.SetMultithreadProtected(true) };
+    let thread_id = unsafe { GetCurrentThreadId() };
+    let handler = Arc::new(parking_lot::Mutex::new(Handler(sink)));
+    let mut on_frame: OnFrame = Box::new({
+        let handler = handler.clone();
+        move |device: &_, context: &_, texture: &_| handler.lock().0.frame(device, context, texture)
+    });
+    // Looks four times a second whether the window fills its screen.
+    let timer = unsafe { SetTimer(None, 0, 250, None) };
+    let mut started = Some(started);
+    let mut no_duplication: NoDuplication = None;
+    let result = loop {
+        if stop.load(Ordering::Acquire) {
+            break Ok(());
+        }
+        if let Some(monitor) = fills_screen(window).filter(|&m| may_duplicate(no_duplication, m)) {
+            match Screen::open_on(monitor, &device) {
+                Ok(screen) => {
+                    if let Some(s) = started.take() {
+                        let _ = s.send(thread_id);
+                    }
+                    // Until the window no longer fills it (Alt+Tab, a window again) or it closes.
+                    let ran = screen.run(options.fps, options.cursor, stop, &mut || fills_screen(window) == Some(monitor), &mut on_frame);
+                    if let Err(e) = ran {
+                        break Err(e);
+                    }
+                    continue;
+                }
+                // Another graphics card's screen (a laptop with two), a rotated one: not again.
+                // Anything else (the screen changing mode) is tried again in a moment.
+                Err(e) => {
+                    let never = e.code() == E_INVALIDARG || e.code() == DXGI_ERROR_UNSUPPORTED;
+                    no_duplication = Some((monitor, (!never).then(|| Instant::now() + Duration::from_secs(2))));
+                }
+            }
+        }
+        if !window_open(window.0 as isize) {
+            handler.lock().0.ended();
+            break Ok(());
+        }
+        let failed = Arc::new(parking_lot::Mutex::new(None));
+        let capture = match capture_with_border(window, options, &device, &context, &handler, thread_id, &failed) {
+            Ok(c) => c,
+            Err(e) => break Err(e),
+        };
+        if let Some(s) = started.take() {
+            let _ = s.send(thread_id);
+        }
+        let fills = pump(|| fills_screen(window).is_some_and(|m| may_duplicate(no_duplication, m)));
+        // Set when the window closed or a picture could not be used.
+        let ended = capture.halt_handle().load(Ordering::Relaxed);
+        capture.stop_capture();
+        if let Some(e) = failed.lock().take() {
+            break Err(e.to_string());
+        }
+        if ended && !fills {
+            break Ok(());
+        }
+    };
+    unsafe {
+        let _ = KillTimer(None, timer);
+    }
+    shut_down(&controller);
+    result
+}
+
+/// Whether a duplication of `monitor` may be tried.
+fn may_duplicate(no_duplication: NoDuplication, monitor: isize) -> bool {
+    match no_duplication {
+        Some((m, until)) if m == monitor => until.is_some_and(|t| Instant::now() >= t),
+        _ => true,
+    }
+}
+
+/// Starts Windows Graphics Capture of `window` on `device`, without the yellow border where that
+/// can be asked for (Windows 11).
+fn capture_with_border(
+    window: HWND,
+    options: &WindowOptions,
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    handler: &Arc<parking_lot::Mutex<Handler>>,
+    thread_id: u32,
+    failed: &Arc<parking_lot::Mutex<Option<BoxError>>>,
+) -> Result<GraphicsCaptureApi, String> {
+    let cursor = if options.cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::WithoutCursor };
+    let start = |border| -> Result<GraphicsCaptureApi, String> {
+        let item = Window::from_raw_hwnd(window.0).try_into().map_err(|e: windows::core::Error| e.to_string())?;
+        let mut capture = GraphicsCaptureApi::new(
+            device.clone(),
+            context.clone(),
+            item,
+            handler.clone(),
+            cursor,
+            border,
+            SecondaryWindowSettings::Default,
+            options.interval,
+            DirtyRegionSettings::Default,
+            ColorFormat::Bgra8,
+            thread_id,
+            failed.clone(),
+        )
+        .map_err(|e| e.to_string())?;
+        capture.start_capture().map_err(|e| e.to_string())?;
+        Ok(capture)
+    };
+    start(DrawBorderSettings::WithoutBorder).or_else(|_| start(DrawBorderSettings::Default))
+}
+
+/// Handles the thread's messages until it is told to quit (false: the window closed, a picture
+/// could not be used, or the capture is stopped) or, looking on the timer, `fills` says yes (true).
+fn pump(fills: impl Fn() -> bool) -> bool {
+    let mut message = MSG::default();
+    loop {
+        match unsafe { GetMessageW(&mut message, None, 0, 0) }.0 {
+            -1 | 0 => return false,
+            _ if message.message == WM_TIMER && message.hwnd.is_invalid() => {
+                if fills() {
+                    return true;
+                }
+            }
+            _ => unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            },
+        }
+    }
+}
+
+/// Ends the dispatcher queue: it runs what it still has, on this thread, then quits.
+fn shut_down(controller: &DispatcherQueueController) {
+    let mut message = MSG::default();
+    // A quit already asked for would end the wait below at once.
+    while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {}
+    let Ok(done) = controller.ShutdownQueueAsync() else { return };
+    let quit = AsyncActionCompletedHandler::new(|_, _| {
+        unsafe { PostQuitMessage(0) };
+        Ok(())
+    });
+    if done.SetCompleted(&quit).is_ok() {
+        while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
+            unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+    }
+}
+
+/// How far a window that fills its screen may reach past its edges: a maximized window's
+/// invisible borders, not into another screen.
+const EDGE: i32 = 32;
+
+/// The screen `window` fills, if it covers all of it (and no more) and shows on top there, as a
+/// game in full screen does: a picture of that screen is then a picture of the window.
+fn fills_screen(window: HWND) -> Option<isize> {
+    unsafe {
+        if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+            return None;
+        }
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if monitor.is_invalid() || !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let mut rect = RECT::default();
+        GetWindowRect(window, &mut rect).ok()?;
+        let m = info.rcMonitor;
+        let covers = rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom;
+        let within = rect.left >= m.left - EDGE && rect.top >= m.top - EDGE && rect.right <= m.right + EDGE && rect.bottom <= m.bottom + EDGE;
+        if !covers || !within {
+            return None;
+        }
+        // Another window on top (not one of the game's own) would be in the picture: looked for
+        // in the middle and near the corners.
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        let (w, h) = (m.right - m.left, m.bottom - m.top);
+        for (x, y) in [(4, 4), (1, 1), (7, 1), (1, 7), (7, 7)] {
+            let top = GetAncestor(WindowFromPoint(POINT { x: m.left + w * x / 8, y: m.top + h * y / 8 }), GA_ROOT);
+            if top != window {
+                let mut other = 0;
+                GetWindowThreadProcessId(top, Some(&mut other));
+                if top.is_invalid() || other != pid {
+                    return None;
+                }
+            }
+        }
+        Some(monitor.0 as isize)
+    }
+}
+
 impl Sink {
     fn new(flags: Flags) -> Self {
         Self { flags, last_preview: None, region: None, staging: None }
@@ -288,6 +575,8 @@ enum Control {
     Wgc(CaptureControl<Handler, BoxError>),
     /// Desktop Duplication: screens, also with a game in exclusive full screen.
     Duplication(Duplication),
+    /// Window Capture.
+    Window(WindowCapture),
 }
 
 impl Control {
@@ -295,6 +584,7 @@ impl Control {
         match self {
             Self::Wgc(c) => c.is_finished(),
             Self::Duplication(d) => d.is_finished(),
+            Self::Window(w) => w.is_finished(),
         }
     }
 
@@ -304,6 +594,7 @@ impl Control {
             Self::Wgc(c) if c.is_finished() => c.wait().map_err(|e| e.to_string()),
             Self::Wgc(c) => c.stop().map_err(|e| e.to_string()),
             Self::Duplication(d) => d.stop(),
+            Self::Window(w) => w.stop(),
         }
     }
 }
@@ -342,6 +633,11 @@ impl Session {
             if let Ok(d) = Duplication::start(monitor, opts.fps, opts.cursor, on_frame, on_end) {
                 return Ok(Self { control: Some(Control::Duplication(d)), shared });
             }
+        }
+        if let SourceId::Window(window) = opts.source {
+            let options = WindowOptions { fps: opts.fps, cursor: opts.cursor, interval: update_interval(opts.fps) };
+            let capture = WindowCapture::start(window, options, flags(&opts, &shared))?;
+            return Ok(Self { control: Some(Control::Window(capture)), shared });
         }
         let control = match start_with_border(&opts, &shared, DrawBorderSettings::WithoutBorder) {
             Ok(c) => c,
@@ -449,43 +745,35 @@ fn flags(opts: &SessionOptions, shared: &Arc<Shared>) -> Flags {
     }
 }
 
+/// Windows Graphics Capture of a screen that cannot be duplicated.
 fn start_with_border(
     opts: &SessionOptions,
     shared: &Arc<Shared>,
     border: DrawBorderSettings,
 ) -> Result<CaptureControl<Handler, BoxError>, String> {
-    let flags = flags(opts, shared);
+    let SourceId::Monitor(monitor) = opts.source else { unreachable!("windows are captured by WindowCapture") };
     let cursor = if opts.cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::WithoutCursor };
-    // Asking for fewer frames saves work, but only Windows 11 24H2 and later can: elsewhere the
-    // capture would not start at all.
-    let interval = if min_interval_supported() {
-        MinimumUpdateIntervalSettings::Custom(Duration::from_secs_f64(1.0 / opts.fps.max(1) as f64))
+    Handler::start_free_threaded(Settings::new(
+        Monitor::from_raw_hmonitor(monitor as *mut _),
+        cursor,
+        border,
+        SecondaryWindowSettings::Default,
+        update_interval(opts.fps),
+        DirtyRegionSettings::Default,
+        ColorFormat::Bgra8,
+        flags(opts, shared),
+    ))
+    .map_err(|e| e.to_string())
+}
+
+/// Asking for fewer frames saves work, but only Windows 11 24H2 and later can: elsewhere the
+/// capture would not start at all.
+fn update_interval(fps: u32) -> MinimumUpdateIntervalSettings {
+    if min_interval_supported() {
+        MinimumUpdateIntervalSettings::Custom(Duration::from_secs_f64(1.0 / fps.max(1) as f64))
     } else {
         MinimumUpdateIntervalSettings::Default
-    };
-    let result = match opts.source {
-        SourceId::Monitor(h) => Handler::start_free_threaded(Settings::new(
-            Monitor::from_raw_hmonitor(h as *mut _),
-            cursor,
-            border,
-            SecondaryWindowSettings::Default,
-            interval,
-            DirtyRegionSettings::Default,
-            ColorFormat::Bgra8,
-            flags,
-        )),
-        SourceId::Window(h) => Handler::start_free_threaded(Settings::new(
-            Window::from_raw_hwnd(h as *mut _),
-            cursor,
-            border,
-            SecondaryWindowSettings::Default,
-            interval,
-            DirtyRegionSettings::Default,
-            ColorFormat::Bgra8,
-            flags,
-        )),
-    };
-    result.map_err(|e| e.to_string())
+    }
 }
 
 /// A child window, as (class, process id, executable).
@@ -542,6 +830,89 @@ mod tests {
         // A frame whose app is not shown (suspended) has nothing to capture.
         assert_eq!(app_process(10, "ApplicationFrameHost.exe".into(), &children[..1]), None);
         assert_eq!(app_process(30, "spotify.exe".into(), &[]), Some((30, "spotify.exe".into())));
+    }
+
+    #[test]
+    fn a_window_fills_its_screen_only_covering_it_on_top() {
+        // Its screen is duplicated instead of the window only then: what else shows there would
+        // be in the recording. Skipped where no window can show on top (a session with no desktop).
+        // A full-screen window flashes for a moment.
+        use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SW_HIDE, SW_MINIMIZE, SW_RESTORE, ShowWindow, WINDOW_STYLE, WS_EX_TOOLWINDOW,
+            WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        };
+        use windows::core::w;
+        unsafe {
+            let monitor = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            assert!(GetMonitorInfoW(monitor, &mut info).as_bool());
+            let m = info.rcMonitor;
+            // SS_NOTIFY: a static control is otherwise passed through when looking what is at a point.
+            let style = WS_POPUP | WS_VISIBLE | WINDOW_STYLE(0x100);
+            let popup = |x, y, w, h| CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, w!("STATIC"), w!("fills_screen test"), style, x, y, w, h, None, None, None, None);
+            let Ok(full) = popup(m.left, m.top, m.right - m.left, m.bottom - m.top) else {
+                return eprintln!("skipped, no window can be made here");
+            };
+            let middle = POINT { x: (m.left + m.right) / 2, y: (m.top + m.bottom) / 2 };
+            if GetAncestor(WindowFromPoint(middle), GA_ROOT) != full {
+                let _ = DestroyWindow(full);
+                return eprintln!("skipped, another window stays on top here");
+            }
+            let filled = fills_screen(full);
+            // Reaching into another screen: duplicating one screen would leave part of it out.
+            let wide = popup(m.left - 200, m.top, m.right - m.left + 400, m.bottom - m.top).unwrap();
+            let wide_fills = fills_screen(wide);
+            let _ = DestroyWindow(wide);
+            // A small window of the same program on top is the game's own.
+            let small = popup(m.left + 10, m.top + 10, 200, 100).unwrap();
+            let with_own_on_top = fills_screen(full);
+            let small_fills = fills_screen(small);
+            let _ = DestroyWindow(small);
+            let _ = ShowWindow(full, SW_MINIMIZE);
+            let minimized = fills_screen(full);
+            let _ = ShowWindow(full, SW_RESTORE);
+            let _ = ShowWindow(full, SW_HIDE);
+            let hidden = fills_screen(full);
+            let _ = DestroyWindow(full);
+            let closed = fills_screen(full);
+            assert_eq!(filled, Some(monitor.0 as isize));
+            assert_eq!(with_own_on_top, Some(monitor.0 as isize));
+            assert_eq!(small_fills, None);
+            assert_eq!(wide_fills, None);
+            assert_eq!(minimized, None);
+            assert_eq!(hidden, None);
+            assert_eq!(closed, None);
+        }
+    }
+
+    #[test]
+    fn a_closed_window_ends_its_capture() {
+        // The window then looks for a new window of the same name (a game switching to full
+        // screen opens one), or says the source is gone. Skipped where windows cannot be captured.
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW, WS_VISIBLE};
+        use windows::core::w;
+        let window = unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("window capture test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 320, 200, None, None, None, None)
+        };
+        let Ok(window) = window else { return eprintln!("skipped, no window can be made here") };
+        let options = SessionOptions { source: SourceId::Window(window.0 as isize), fps: 30, cursor: false, preview_fps: 0, record: None };
+        let session = match Session::start(options, None) {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = unsafe { DestroyWindow(window) };
+                return eprintln!("skipped, the window cannot be captured here: {e}");
+            }
+        };
+        thread::sleep(Duration::from_millis(300));
+        assert!(!session.is_finished(), "the capture ended while its window was open");
+        let _ = unsafe { DestroyWindow(window) };
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !session.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(session.is_finished(), "the capture went on after its window closed");
+        assert_eq!(session.stop().1, None);
     }
 
     #[test]

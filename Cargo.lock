@@ -2310,6 +2310,7 @@ dependencies = [
  "gstreamer-video",
  "libc",
  "nnnoiseless",
+ "parking_lot",
  "png",
  "pollster 0.4.0",
  "raw-window-handle",
@@ -2320,6 +2321,7 @@ dependencies = [
  "wasapi",
  "windows",
  "windows-capture",
+ "windows-future",
  "winresource",
 ]
 

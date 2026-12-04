@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Window Capture records games in exclusive full screen, such as Minecraft Java, which it showed
+  as one frozen picture. While the window fills its screen, Obs Lite records that screen instead,
+  as Display Capture does, and goes back to the window as soon as it no longer fills it (Alt+Tab,
+  windowed mode), so the rest of the desktop is not recorded. A recording goes on without a cut,
+  and the CPU use stays the same (#146).
+
 ## [0.9.5] - 2026-12-04
 
 ### Added

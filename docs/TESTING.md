@@ -27,6 +27,8 @@ cargo test --locked
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
 | `win::duplication::a_display_is_duplicated_with_the_pointer` | Windows only, skipped where the screen cannot be duplicated (CI, remote sessions): the main display is duplicated with the pointer drawn on it, the first picture comes at once even on a still screen, and stopping ends the thread without an error. |
+| `win::capture::a_window_fills_its_screen_only_covering_it_on_top` | Windows only, skipped where no window can show on top: a window is taken as filling its screen (so the screen is duplicated instead of it) only when it covers the whole screen, reaches no further than a maximized window does, and shows on top there (a window of the same program on top counts as its own); not when small, reaching into another screen, minimized, hidden or closed. A full-screen window flashes for a moment. |
+| `win::capture::a_closed_window_ends_its_capture` | Windows only, skipped where windows cannot be captured: Window Capture runs while its window is open and ends without an error once it is closed, so the window can look for a new one of the same name. |
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
 | `mp4::a_fragmented_file_becomes_a_regular_one_with_every_sample_in_place` | A fragmented MP4, with fragments laid out as Media Foundation and as GStreamer write them, becomes a regular one in place: one full index at the end, no fragment boxes left, and every sample's bytes, duration, keyframe flag and composition offset read back through the new index. |
 | `mp4::a_file_cut_short_is_repaired_up_to_its_last_whole_fragment` | A file whose writing stopped inside its last fragment's data, or inside that fragment's own index, is refused as a finished file, and repaired into a regular MP4 with the whole fragments before it. |
@@ -870,3 +872,22 @@ went back to 100 %. After turning the preview off and on with a new source, the 
 shown (#153). Long window titles fit on one line in the *+* menu, and a muted meter is visible.
 Display capture of a game in full screen: see the section above. Not verified for this release:
 Linux outside CI (the Flatpak is built and validated there), and Windows 10.
+
+2026-12-05, Window Capture of a game in full screen (#146: the reporter's Minecraft Java, still
+recorded as one frozen picture with Window Capture on 0.9.5), on the Windows 11 laptop of the
+releases above, with the OpenGL program of the 0.9.5 section (`ChangeDisplaySettings` and a window
+covering the screen, a new colour every frame). Whether a picture moves was read back from the
+recorded files (the colour in the middle of each frame):
+
+| Check | Result |
+|---|---|
+| Windows Graphics Capture of that window in full screen, on its own | 1 picture in 3 s in some runs (the picture frozen); in others, depending on which window had the focus, it moved |
+| Self-test 8 s of that window in full screen (`window=fstest`), twice | 451 and 472 frames, moving every second of the file: the screen is duplicated while the window fills it |
+| The same with the window minimized for 3 s and restored | Moving, then the last picture of the window held while minimized (no frame of the desktop; a screenshot then showed the window's last picture), then moving again after the restore, in the same file |
+| A duplication of the screen while Windows Graphics Capture of that window runs | Taken away 132 times in 3 s and refused 78 times, against never without it: so the window's capture is stopped while the screen is duplicated, and started again on the same device |
+| CPU and memory, self-test 8 s of a 640×480 window (not full screen), 3 runs each alternating with `main` | 1.00–1.03 s of CPU and 135 MB at the peak, against 0.89–1.03 s and 135 MB: the same; 377 frames each |
+| CPU and memory, self-test 8 s of the window in full screen, 3 runs each alternating with `main`'s Display Capture of that screen | 1.17–1.39 s of CPU and 215 MB at the peak, against 1.06–1.39 s and 213–214 MB: the same; 472 frames each |
+| Executable | 7,789,568 bytes against 7,771,648 for `main` (+18 KB) |
+
+Not verified: Windows 10 and the real Minecraft (the reporter's), and a laptop whose screen is on
+another graphics card than the one Obs Lite uses (the window's capture is then kept, as before).

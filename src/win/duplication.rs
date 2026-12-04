@@ -1,6 +1,7 @@
 //! Display capture through DXGI Desktop Duplication, as OBS Studio's Display Capture does. Unlike
 //! Windows Graphics Capture it also sees a game in exclusive full screen (an OpenGL game such as
-//! Minecraft Java), which Windows Graphics Capture shows as one frozen picture.
+//! Minecraft Java), which Windows Graphics Capture shows as one frozen picture. Window Capture uses
+//! it too, while such a game fills its screen.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -18,7 +19,7 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED};
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED,
+    CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED,
     DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1,
     IDXGIOutput1, IDXGIOutputDuplication, IDXGISurface1,
 };
@@ -54,7 +55,7 @@ impl Duplication {
             .spawn({
                 let stop = stop.clone();
                 move || {
-                    let output = match Output::open(HMONITOR(monitor as *mut _)) {
+                    let output = match Output::open(HMONITOR(monitor as *mut _), None) {
                         Ok(output) => output,
                         Err(e) => {
                             let _ = started.send(Err(e.to_string()));
@@ -62,7 +63,7 @@ impl Duplication {
                         }
                     };
                     let _ = started.send(Ok(()));
-                    let result = run(output, fps, cursor, &stop, &mut on_frame);
+                    let result = run(output, fps, cursor, &stop, &mut || true, &mut on_frame);
                     on_end();
                     result
                 }
@@ -103,6 +104,24 @@ impl Drop for Duplication {
     }
 }
 
+/// A screen ready to be duplicated on the calling thread, on the device of another capture.
+pub struct Screen((Output, IDXGIOutputDuplication));
+
+impl Screen {
+    /// Fails when `device` is not on the graphics card the screen is connected to, or as
+    /// [`Duplication::start`] does.
+    pub fn open_on(monitor: isize, device: &ID3D11Device) -> windows::core::Result<Self> {
+        Output::open(HMONITOR(monitor as *mut _), Some(device)).map(Self)
+    }
+
+    /// Hands on new pictures, at most `fps` a second, until `stop` or until `keep` says no. `keep`
+    /// is asked after each picture is taken and before it is handed on, so a picture taken once
+    /// it says no is never handed on.
+    pub fn run(self, fps: u32, cursor: bool, stop: &AtomicBool, keep: &mut dyn FnMut() -> bool, on_frame: &mut OnFrame) -> Result<(), String> {
+        run(self.0, fps, cursor, stop, keep, on_frame)
+    }
+}
+
 /// The monitor's output on the graphics card it is connected to, and a device on that card.
 struct Output {
     device: ID3D11Device,
@@ -135,7 +154,8 @@ impl Output {
         unsafe { GetMonitorInfoW(self.monitor, &mut info) }.as_bool()
     }
 
-    fn open(monitor: HMONITOR) -> windows::core::Result<(Self, IDXGIOutputDuplication)> {
+    /// On `device` if one is given (it must be on that card), else on a new one.
+    fn open(monitor: HMONITOR, device: Option<&ID3D11Device>) -> windows::core::Result<(Self, IDXGIOutputDuplication)> {
         unsafe {
             let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
             let mut i = 0;
@@ -151,11 +171,15 @@ impl Output {
                     if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
                         return Err(windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, "rotated screen"));
                     }
-                    let (mut device, mut context) = (None, None);
-                    let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-                    D3D11CreateDevice(&adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), flags, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))?;
-                    let (device, context): (ID3D11Device, ID3D11DeviceContext) =
-                        (device.expect("D3D11CreateDevice returned no device"), context.expect("D3D11CreateDevice returned no context"));
+                    let (device, context): (ID3D11Device, ID3D11DeviceContext) = match device {
+                        Some(device) => (device.clone(), device.GetImmediateContext()?),
+                        None => {
+                            let (mut device, mut context) = (None, None);
+                            let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+                            D3D11CreateDevice(&adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), flags, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))?;
+                            (device.expect("D3D11CreateDevice returned no device"), context.expect("D3D11CreateDevice returned no context"))
+                        }
+                    };
                     // The encoder and the screenshot use the device from other threads.
                     let lock: ID3D11Multithread = context.cast()?;
                     let _ = lock.SetMultithreadProtected(true);
@@ -170,12 +194,13 @@ impl Output {
     }
 }
 
-/// Hands on new pictures until `stop`, at most `fps` a second.
+/// Hands on new pictures until `stop` or until `keep` says no, at most `fps` a second.
 fn run(
     (mut output, duplication): (Output, IDXGIOutputDuplication),
     fps: u32,
     cursor: bool,
     stop: &AtomicBool,
+    keep: &mut dyn FnMut() -> bool,
     on_frame: &mut OnFrame,
 ) -> Result<(), String> {
     let interval = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
@@ -195,7 +220,7 @@ fn run(
         // (a UAC prompt) is shown: duplicated again once Windows allows it.
         let Some(dup) = duplication.as_ref() else {
             // Unplugged: the capture ends, as a closed window's does.
-            if !output.connected() {
+            if !output.connected() || !keep() {
                 return Ok(());
             }
             match output.duplicate_again() {
@@ -212,13 +237,21 @@ fn run(
         match unsafe { dup.AcquireNextFrame(100, &mut info, &mut resource) } {
             Ok(()) => {}
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => continue,
-            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
+            // Also an invalid call for a duplication made while the screen was still changing mode.
+            // Made again after a moment: while a game changes mode, it can be lost again at once.
+            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST || e.code() == DXGI_ERROR_INVALID_CALL => {
                 duplication = None;
+                next = Instant::now() + Duration::from_millis(50);
                 continue;
             }
             Err(e) => return Err(e.to_string()),
         }
         let acquired = Instant::now();
+        // Asked after the picture was taken: one taken when it no longer applies is not used.
+        if !keep() {
+            let _ = unsafe { dup.ReleaseFrame() };
+            return Ok(());
+        }
         // Only the pointer moved, and it is not drawn (or there is no desktop picture yet):
         // nothing new to show.
         if info.LastPresentTime == 0 && !(cursor && have_image) {

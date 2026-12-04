@@ -133,7 +133,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 
 - **Display or window capture**, with or without the cursor, through the same Windows APIs as
   OBS Studio: a display is duplicated (DXGI Desktop Duplication), which also records a game in
-  exclusive full screen; windows go through Windows Graphics Capture.
+  exclusive full screen; windows go through Windows Graphics Capture, and a game window in
+  exclusive full screen is recorded by duplicating the screen it fills.
 - **Desktop audio + microphone** mixed together, with volume, mute, meters and device selection.
 - **Application audio**: the sound of a single application (and its child processes), e.g. a game
   without Discord, as its own mixer channel; desktop audio then leaves that application out, so it
