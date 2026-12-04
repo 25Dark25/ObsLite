@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that moves smoothly and holds its peaks for a moment, and the level next to it shows the volume
   set with the slider instead of the sound's level. Thanks to @moongetsu.
 
+### Fixed
+
+- Long window titles in the *+* menu no longer take two or three lines (the full title shows on
+  hover), and a long source name in the Sources list ends in "…" instead of being cut off.
+
 ## [0.9.4] - 2026-12-04
 
 ### Added
