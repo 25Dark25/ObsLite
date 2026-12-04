@@ -68,7 +68,8 @@ fn main() -> eframe::Result {
 /// `out-replay.mp4`. With `preview`, preview pictures are made as in the app. With `shot`, a
 /// screenshot is taken halfway, next to `out.mp4` as `out-shot.png`. With `region`, a 960×540
 /// region from (480, 270) is recorded; with `webcam`, a magenta 320×240 picture stands for a
-/// webcam in the bottom-right corner.
+/// webcam in the bottom-right corner. With `window=TEXT`, the first window whose name has TEXT in
+/// it is recorded instead of the monitor.
 fn selftest(args: &[String]) -> Result<(), String> {
     let seconds = selftest_seconds(args.first().map(String::as_str));
     let out = args.get(1).map_or_else(|| PathBuf::from("selftest.mp4"), PathBuf::from);
@@ -80,7 +81,11 @@ fn selftest(args: &[String]) -> Result<(), String> {
     let webcam = args.iter().any(|a| a == "webcam");
     let resolution = if args.iter().any(|a| a == "720") { config::Resolution::P720 } else { config::Resolution::Native };
 
-    let source = capture::list_sources().into_iter().next().ok_or("no capture sources")?;
+    let window = args.iter().find_map(|a| a.strip_prefix("window="));
+    let source = capture::list_sources()
+        .into_iter()
+        .find(|s| window.is_none_or(|w| matches!(s.id, capture::SourceId::Window(_)) && s.label.contains(w)))
+        .ok_or("no capture sources")?;
     let system = audio::Input::start(audio::InputKind::System, None, 1.0, None);
     let session = capture::Session::start(
         capture::SessionOptions {
