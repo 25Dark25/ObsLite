@@ -21,7 +21,7 @@ use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
 use crate::camera::{self, Camera, CameraConfig, CameraDevice, CameraFrame, PixelRect, Place};
 use crate::capture::{self, RecordConfig, Session, SessionOptions, Source, SourceId};
 use crate::platform::encoder::{Encoder, PendingFile};
-use crate::config::{Config, Hotkeys, Quality, Region, Resolution};
+use crate::config::{Config, Hotkeys, MAX_VOLUME, Quality, Region, Resolution};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
 use crate::tray::{Tray, TrayCommand, TrayState};
@@ -1525,7 +1525,8 @@ impl App {
             let vol_db_text = if vol_gain <= 1e-6 {
                 "-inf dB".to_owned()
             } else {
-                format!("{:.1} dB", 20.0 * vol_gain.log10())
+                let db = 20.0 * vol_gain.log10();
+                if db >= 0.05 { format!("+{db:.1} dB") } else { format!("{db:.1} dB") }
             };
 
             ui.horizontal(|ui| {
@@ -1550,7 +1551,13 @@ impl App {
                         ui.visuals_mut().widgets.hovered.fg_stroke = Stroke::new(1.5, Color32::WHITE);
                         ui.visuals_mut().widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
                         ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(60.0);
-                        ui.add(Slider::new(volume, 0.0..=1.0).show_value(false).trailing_fill(true)).changed()
+                        // 100 % in the middle, up to +12 dB for a quiet source; a double click
+                        // goes back to 100 %.
+                        let slider = ui.add(Slider::new(volume, 0.0..=MAX_VOLUME).show_value(false).trailing_fill(true));
+                        if slider.double_clicked() {
+                            *volume = 1.0;
+                        }
+                        slider.changed() || slider.double_clicked()
                     })
                     .inner;
                 let tip = if *muted { tr!("Quitar silencio", "Unmute") } else { tr!("Silenciar", "Mute") };
@@ -2172,7 +2179,7 @@ fn typed_output_dir(typed: PathBuf, previous: &Path) -> PathBuf {
     if typed.is_absolute() { typed } else { previous.to_owned() }
 }
 
-/// Slider position (0..1) to linear gain; squared for a more natural loudness curve.
+/// Slider position (0..MAX_VOLUME) to linear gain; squared for a more natural loudness curve.
 fn channel_gain(volume: f32, muted: bool) -> f32 {
     if muted { 0.0 } else { volume * volume }
 }
@@ -3237,6 +3244,8 @@ mod tests {
         assert_eq!(channel_gain(1.0, false), 1.0);
         assert_eq!(channel_gain(0.5, false), 0.25);
         assert_eq!(channel_gain(0.0, false), 0.0);
+        // The slider's end boosts a quiet source by 12 dB.
+        assert!((20.0 * channel_gain(MAX_VOLUME, false).log10() - 12.04).abs() < 0.01);
     }
 
     #[test]
