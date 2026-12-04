@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Align2, Button, Color32, ComboBox, CornerRadius, FontId, Layout, Margin, Rect, RichText, Sense,
-    Slider, Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+    Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
 
 use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
@@ -156,6 +156,10 @@ pub struct App {
     /// The camera stopping by itself has been dealt with (see `camera_ended`).
     camera_ended_shown: bool,
     meters: [f32; 3],
+    meter_db: [f32; 3],
+    meter_peak_db: [f32; 3],
+    meter_peak_hold: [f32; 3],
+    meter_last: Instant,
     /// For audio inputs to wake the UI when they start to make sound.
     ctx: egui::Context,
     /// When the window was last drawn, to tell when it is not shown (see `preview_hidden`).
@@ -235,6 +239,10 @@ impl App {
             preview: None,
             rec: RecState::Idle,
             meters: [0.0; 3],
+            meter_db: [-60.0; 3],
+            meter_peak_db: [-60.0; 3],
+            meter_peak_hold: [0.0; 3],
+            meter_last: Instant::now(),
             ctx: cc.egui_ctx.clone(),
             last_drawn: Instant::now(),
             texture: None,
@@ -1439,6 +1447,8 @@ impl App {
 
     fn mixer_channels(&mut self, ui: &mut egui::Ui) {
         let app_label = self.config.app_audio.clone().unwrap_or_default();
+        let dt = self.meter_last.elapsed().as_secs_f32().clamp(0.0, 0.1);
+        self.meter_last = Instant::now();
         let mut any = false;
         for i in 0..3 {
             let c = &mut self.config;
@@ -1450,28 +1460,58 @@ impl App {
             // Disabled devices are not shown, as in OBS.
             let Some(input) = input else {
                 self.meters[i] = 0.0;
+                self.meter_db[i] = -60.0;
+                self.meter_peak_db[i] = -60.0;
+                self.meter_peak_hold[i] = 0.0;
                 continue;
             };
             any = true;
             let peak = input.shared.peak() * channel_gain(*volume, *muted);
-            // Fast attack, slow release.
-            self.meters[i] = if peak > self.meters[i] { peak } else { self.meters[i] * 0.85 };
-            let db = 20.0 * self.meters[i].max(1e-6).log10();
+            let target_db = (20.0 * peak.max(1e-6).log10()).clamp(-60.0, 0.0);
+            // OBS-style smooth exponential ballistics (magnitude integration) + peak hold.
+            const ATTACK_TAU: f32 = 0.045;
+            const RELEASE_TAU: f32 = 0.25;
+            const PEAK_FALLOFF_DB_PER_SEC: f32 = 23.53;
+            let tau = if target_db >= self.meter_db[i] { ATTACK_TAU } else { RELEASE_TAU };
+            let alpha = 1.0 - (-dt / tau).exp();
+            self.meter_db[i] = (self.meter_db[i] + (target_db - self.meter_db[i]) * alpha).clamp(-60.0, 0.0);
+            if self.meter_db[i] < -59.9 && target_db <= -60.0 {
+                self.meter_db[i] = -60.0;
+            }
+            if target_db >= self.meter_peak_db[i] {
+                self.meter_peak_db[i] = target_db;
+                self.meter_peak_hold[i] = 1.5;
+            } else if self.meter_peak_hold[i] > 0.0 {
+                self.meter_peak_hold[i] = (self.meter_peak_hold[i] - dt).max(0.0);
+            } else {
+                self.meter_peak_db[i] = (self.meter_peak_db[i] - PEAK_FALLOFF_DB_PER_SEC * dt).max(self.meter_db[i]).max(-60.0);
+            }
+            let active_db = self.meter_db[i].max(self.meter_peak_db[i]);
+            self.meters[i] = if active_db <= -60.0 { 0.0 } else { 10.0f32.powf(active_db / 20.0) };
+            if active_db > -60.0 {
+                ui.ctx().request_repaint();
+            }
+
+            let vol_gain = channel_gain(*volume, false);
+            let vol_db_text = if vol_gain <= 1e-6 {
+                "-inf dB".to_owned()
+            } else {
+                format!("{:.1} dB", 20.0 * vol_gain.log10())
+            };
 
             ui.horizontal(|ui| {
                 ui.label(label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let text = if db <= -60.0 { "-inf dB".to_owned() } else { format!("{db:.1} dB") };
-                    ui.label(RichText::new(text).monospace().small().color(TEXT_MUTED));
+                    ui.label(RichText::new(vol_db_text).monospace().small().color(TEXT_MUTED));
                     if let Some(e) = input.shared.error() {
                         ui.label(RichText::new("Error").small().color(RED)).on_hover_text(e);
                     }
                 });
             });
-            meter(ui, db);
+            meter(ui, self.meter_db[i], self.meter_peak_db[i], *muted);
             ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(60.0);
-                let changed = ui.add(Slider::new(volume, 0.0..=1.0).show_value(false)).changed();
+                let slider_w = (ui.available_width() - 36.0).max(60.0);
+                let changed = volume_slider(ui, volume, *muted, slider_w).changed();
                 let tip = if *muted { tr!("Quitar silencio", "Unmute") } else { tr!("Silenciar", "Mute") };
                 let toggled = mute_button(ui, *muted).on_hover_text(tip).clicked();
                 if toggled {
@@ -2048,11 +2088,11 @@ fn preview_hidden(visible: Option<bool>, since_drawn: Duration) -> bool {
     visible == Some(false) || since_drawn > Duration::from_secs(3)
 }
 
-/// How soon to draw again. Meters move at 15 fps while there is sound, and the timer while
+/// How soon to draw again. Meters move at 60 fps while there is sound, and the timer while
 /// recording; a silent, idle window only needs the CPU figure, once a second (an input that
 /// starts to make sound wakes it at once, and the preview and camera wake it for new pictures).
 fn repaint_interval(active: bool, meters: &[f32]) -> Duration {
-    if active || meters.iter().any(|m| *m > METER_FLOOR) { Duration::from_millis(66) } else { Duration::from_secs(1) }
+    if active || meters.iter().any(|m| *m > METER_FLOOR) { Duration::from_millis(16) } else { Duration::from_secs(1) }
 }
 
 /// A file in `dir` named after the current time (after `prefix`): never one that exists or was
@@ -2201,20 +2241,44 @@ fn group_title(ui: &mut egui::Ui, title: &str) {
     ui.add_space(4.0);
 }
 
-/// OBS-style volume meter: dim colour zones, lit up to the current level, with a dB scale.
-fn meter(ui: &mut egui::Ui, db: f32) {
+/// OBS-style volume meter: dim colour zones, lit up to the current level, peak hold, with a dB scale.
+fn meter(ui: &mut egui::Ui, db: f32, peak_db: f32, muted: bool) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 18.0), Sense::hover());
     let bar = Rect::from_min_size(rect.min, vec2(width, 7.0));
     let painter = ui.painter();
     let x_of = |db: f32| bar.left() + bar.width() * ((db + 60.0) / 60.0).clamp(0.0, 1.0);
     let level = x_of(db);
-    for (from, to, dim, lit) in [(-60.0, -20.0, GREEN_DIM, GREEN), (-20.0, -9.0, YELLOW_DIM, YELLOW), (-9.0, 0.0, RED_DIM, RED)] {
+    let zones = if muted {
+        [
+            (-60.0, -20.0, GREY6, GREY4),
+            (-20.0, -9.0, GREY4, GREY3),
+            (-9.0, 0.0, GREY6, GREY4),
+        ]
+    } else {
+        [
+            (-60.0, -20.0, GREEN_DIM, GREEN),
+            (-20.0, -9.0, YELLOW_DIM, YELLOW),
+            (-9.0, 0.0, RED_DIM, RED),
+        ]
+    };
+    for (from, to, dim, lit) in zones {
         let zone = Rect::from_x_y_ranges(x_of(from)..=x_of(to), bar.y_range());
         painter.rect_filled(zone, 0.0, dim);
         if level > zone.left() {
             painter.rect_filled(Rect::from_x_y_ranges(zone.left()..=level.min(zone.right()), bar.y_range()), 0.0, lit);
         }
+    }
+    if !muted && peak_db > -60.0 {
+        let px = x_of(peak_db).clamp(bar.left() + 1.0, bar.right() - 1.0);
+        let peak_color = if peak_db >= -9.0 {
+            RED
+        } else if peak_db >= -20.0 {
+            YELLOW
+        } else {
+            GREEN
+        };
+        painter.line_segment([pos2(px, bar.top()), pos2(px, bar.bottom())], Stroke::new(2.0, peak_color));
     }
     for tick in [-60, -50, -40, -30, -20, -10, 0] {
         let x = x_of(tick as f32);
@@ -2226,6 +2290,58 @@ fn meter(ui: &mut egui::Ui, db: f32) {
         };
         painter.text(pos2(x, bar.bottom() + 3.0), align, tick.to_string(), FontId::proportional(9.0), TEXT_MUTED);
     }
+}
+
+/// OBS-style volume slider: blue active track, subtle tick marks, and white pill handle.
+fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -> egui::Response {
+    let height = 22.0;
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
+    let thumb_w = 10.0;
+    let thumb_h = 16.0;
+    let pad = thumb_w * 0.5;
+    let track_left = rect.left() + pad;
+    let track_right = rect.right() - pad;
+    let track_w = (track_right - track_left).max(1.0);
+    let cy = rect.center().y;
+
+    if response.dragged() || response.clicked() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            let new_val = ((pos.x - track_left) / track_w).clamp(0.0, 1.0);
+            if (new_val - *volume).abs() > f32::EPSILON {
+                *volume = new_val;
+                response.mark_changed();
+            }
+        }
+    }
+
+    let painter = ui.painter();
+    let track_h = 4.0;
+    let track = Rect::from_min_max(pos2(track_left, cy - track_h * 0.5), pos2(track_right, cy + track_h * 0.5));
+    painter.rect_filled(track, CornerRadius::same(2), GREY7);
+
+    // Subtle OBS-style tick marks along the slider track.
+    for i in 1..10 {
+        let tx = track_left + track_w * (i as f32 / 10.0);
+        painter.line_segment([pos2(tx, cy - 5.0), pos2(tx, cy + 5.0)], Stroke::new(1.0, GREY3));
+    }
+
+    let val = volume.clamp(0.0, 1.0);
+    let thumb_x = track_left + track_w * val;
+    let fill_color = if muted { GREY3 } else { PRIMARY_LIGHT };
+    if thumb_x > track_left {
+        let active = Rect::from_min_max(track.min, pos2(thumb_x, track.max.y));
+        painter.rect_filled(active, CornerRadius::same(2), fill_color);
+    }
+
+    let thumb_color = if response.dragged() || response.hovered() {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(0xE8, 0xEA, 0xF0)
+    };
+    let thumb = Rect::from_center_size(pos2(thumb_x, cy), vec2(thumb_w, thumb_h));
+    painter.rect_filled(thumb, CornerRadius::same(4), thumb_color);
+
+    response
 }
 
 #[derive(Clone, Copy)]
@@ -2273,22 +2389,46 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, size: f32, enabled: bool, checked:
 
 /// Speaker button that turns red with a cross when muted.
 fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
-    let response = ui.add(Button::new("").min_size(vec2(28.0, 22.0)).fill(if muted { RED_DIM } else { GREY4 }));
-    let c = response.rect.center() - vec2(3.0, 0.0);
-    let color = if muted { RED } else { Color32::WHITE };
+    let response = ui.add(
+        Button::new("")
+            .min_size(vec2(28.0, 22.0))
+            .corner_radius(CornerRadius::same(4))
+            .fill(if muted { RED_DIM } else { GREY4 }),
+    );
+    let c = response.rect.center() - vec2(2.5, 0.0);
+    let color = if muted { RED } else { Color32::from_rgb(0xE8, 0xEA, 0xF0) };
     let painter = ui.painter();
-    painter.rect_filled(Rect::from_min_max(c + vec2(-6.0, -3.0), c + vec2(-3.0, 3.0)), 0.0, color);
-    let cone = vec![c + vec2(-3.0, -3.0), c + vec2(2.0, -7.0), c + vec2(2.0, 7.0), c + vec2(-3.0, 3.0)];
+
+    // Rounded speaker base + tapered cone.
+    painter.rect_filled(Rect::from_min_max(c + vec2(-6.5, -2.8), c + vec2(-2.8, 2.8)), CornerRadius::same(1), color);
+    let cone = vec![
+        c + vec2(-3.2, -2.8),
+        c + vec2(1.4, -6.2),
+        c + vec2(2.0, -5.8),
+        c + vec2(2.0, 5.8),
+        c + vec2(1.4, 6.2),
+        c + vec2(-3.2, 2.8),
+    ];
     painter.add(egui::Shape::convex_polygon(cone, color, Stroke::NONE));
-    let stroke = Stroke::new(1.5, color);
+
     if muted {
-        painter.line_segment([c + vec2(5.0, -3.0), c + vec2(11.0, 3.0)], stroke);
-        painter.line_segment([c + vec2(11.0, -3.0), c + vec2(5.0, 3.0)], stroke);
+        let stroke = Stroke::new(1.8, color);
+        painter.line_segment([c + vec2(5.0, -3.0), c + vec2(10.5, 3.0)], stroke);
+        painter.line_segment([c + vec2(10.5, -3.0), c + vec2(5.0, 3.0)], stroke);
     } else {
-        painter.line_segment([c + vec2(5.0, -3.0), c + vec2(7.0, 0.0)], stroke);
-        painter.line_segment([c + vec2(7.0, 0.0), c + vec2(5.0, 3.0)], stroke);
-        painter.line_segment([c + vec2(8.0, -6.0), c + vec2(11.0, 0.0)], stroke);
-        painter.line_segment([c + vec2(11.0, 0.0), c + vec2(8.0, 6.0)], stroke);
+        let stroke = Stroke::new(1.5, color);
+        let arc_origin = c + vec2(2.2, 0.0);
+        for (radius, max_angle) in [(3.6f32, 0.72f32), (6.6f32, 0.82f32)] {
+            const STEPS: usize = 12;
+            let pts: Vec<egui::Pos2> = (0..=STEPS)
+                .map(|i| {
+                    let t = i as f32 / STEPS as f32;
+                    let a = -max_angle + 2.0 * max_angle * t;
+                    arc_origin + vec2(a.cos() * radius, a.sin() * radius)
+                })
+                .collect();
+            painter.add(egui::Shape::line(pts, stroke));
+        }
     }
     response
 }
@@ -2542,6 +2682,10 @@ mod tests {
             settings_checked: Instant::now(),
             camera_ended_shown: false,
             meters: [0.0; 3],
+            meter_db: [-60.0; 3],
+            meter_peak_db: [-60.0; 3],
+            meter_peak_hold: [0.0; 3],
+            meter_last: Instant::now(),
             ctx: egui::Context::default(),
             last_drawn: Instant::now(),
             texture: None,
@@ -3073,7 +3217,7 @@ mod tests {
 
     #[test]
     fn a_silent_idle_window_repaints_rarely() {
-        let fast = Duration::from_millis(66);
+        let fast = Duration::from_millis(16);
         assert_eq!(repaint_interval(false, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
         assert_eq!(repaint_interval(false, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
         assert_eq!(repaint_interval(false, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
