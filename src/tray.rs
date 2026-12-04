@@ -48,6 +48,7 @@ pub struct Tray {
     exit: MenuItem,
     idle_icon: Icon,
     recording_icon: Icon,
+    replay_icon: Icon,
     shown: Option<TrayState>,
 }
 
@@ -68,6 +69,7 @@ impl Tray {
             .map_err(|e| e.to_string())?;
 
         let recording_icon = Icon::from_rgba(rgba.to_vec(), size, size).map_err(|e| e.to_string())?;
+        let replay_icon = Icon::from_rgba(translucent(rgba), size, size).map_err(|e| e.to_string())?;
         let idle_icon = Icon::from_rgba(desaturate(rgba), size, size).map_err(|e| e.to_string())?;
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
@@ -93,7 +95,7 @@ impl Tray {
             }
         }));
 
-        Ok(Self { icon, record, pause, replay, save_replay, screenshot, show, exit, idle_icon, recording_icon, shown: None })
+        Ok(Self { icon, record, pause, replay, save_replay, screenshot, show, exit, idle_icon, recording_icon, replay_icon, shown: None })
     }
 
     /// Updates icon, tooltip and menu texts when the state or the language changed.
@@ -125,7 +127,13 @@ impl Tray {
             _ => "Obs Lite",
         };
         let _ = self.icon.set_tooltip(Some(tooltip));
-        let icon = if state.recording || state.replay { &self.recording_icon } else { &self.idle_icon };
+        let icon = if state.recording {
+            &self.recording_icon
+        } else if state.replay {
+            &self.replay_icon
+        } else {
+            &self.idle_icon
+        };
         let _ = self.icon.set_icon(Some(icon.clone()));
     }
 }
@@ -142,6 +150,15 @@ fn desaturate(rgba: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// Semi-transparent colour version of the icon for when only the replay buffer is running.
+fn translucent(rgba: &[u8]) -> Vec<u8> {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| [r, g, b, a / 2])
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +166,10 @@ mod tests {
     #[test]
     fn idle_icon_is_grey_with_the_same_alpha() {
         assert_eq!(desaturate(&[255, 0, 0, 200, 10, 10, 10, 0]), [76, 76, 76, 200, 10, 10, 10, 0]);
+    }
+
+    #[test]
+    fn replay_icon_keeps_color_with_half_alpha() {
+        assert_eq!(translucent(&[255, 0, 0, 200, 10, 20, 30, 0]), [255, 0, 0, 100, 10, 20, 30, 0]);
     }
 }
