@@ -1532,7 +1532,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(vol_db_text).monospace().small().color(TEXT_MUTED));
+                    ui.label(RichText::new(vol_db_text).monospace().color(TEXT_MUTED));
                     if let Some(e) = input.shared.error() {
                         ui.label(RichText::new("Error").small().color(RED)).on_hover_text(e);
                     }
@@ -1552,8 +1552,12 @@ impl App {
                         ui.visuals_mut().widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
                         ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(60.0);
                         // 100 % in the middle, up to +12 dB for a quiet source; a double click
-                        // goes back to 100 %.
+                        // goes back to 100 %. A mark at 100 %, drawn under the slider so it shows
+                        // above and below the rail and the handle covers it.
+                        let mark = ui.painter().add(egui::Shape::Noop);
                         let slider = ui.add(Slider::new(volume, 0.0..=MAX_VOLUME).show_value(false).trailing_fill(true));
+                        let c = slider.rect.center();
+                        ui.painter().set(mark, egui::Shape::line_segment([pos2(c.x, c.y - 8.0), pos2(c.x, c.y + 8.0)], Stroke::new(1.5, TEXT_MUTED)));
                         if slider.double_clicked() {
                             *volume = 1.0;
                         }
