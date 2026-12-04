@@ -810,3 +810,20 @@ Checked by hand with this release's changes: *Download* in the new-version notic
 labelled 0.9.1 opened the website in the default browser (Firefox) instead of the Documents folder.
 Not verified for this release: Linux outside CI (ashpd 0.14.3 changes nothing Obs Lite uses; the
 Flatpak is built and validated in CI).
+
+2026-12-04, release 0.9.4, Windows 11 (the release build of that branch), same PC as release 0.9.3,
+encoding on its Intel GPU (Quick Sync):
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60 | Quick Sync; 1920×1080, 472 frames encoded, 0 lagged |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 0 lagged; replay saved; 31 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| CPU and memory, self-test 20 s 1080p60, 3 runs each alternating with the 0.9.3 release | 3.25–4.67 s of CPU and 221–225 MB at the peak, against 2.61–4.59 s and 221–223 MB for 0.9.3: the same within run-to-run noise (nothing changes while recording). The executable is 7,743,488 bytes (built from `main` before this release's changes: 7,731,712) |
+| Automated tests and clippy | 139 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
+
+Checked by hand with this release's changes: with *Show notifications* on, saving a screenshot, a
+recording and a replay each showed a Windows notification headed *Obs Lite*, and none showed with
+it off. The tray icon was grey when idle, half transparent with only the replay buffer running, in
+full colour while recording, and half transparent again once that recording stopped while the
+replay buffer went on. Not verified for this release: notifications and the tray icon on Linux
+outside CI (the Flatpak is built and validated there), and Windows 10.
