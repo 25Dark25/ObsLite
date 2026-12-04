@@ -210,4 +210,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Export Settings…", "Экспорт настроек…"),
     ("Settings exported to '{}'", "Настройки экспортированы в «{}»"),
     ("Could not export the settings: {}", "Не удалось экспортировать настройки: {}"),
+    ("Notifications", "Уведомления"),
+    ("Show desktop notifications for recordings and replays", "Показывать системные уведомления для записей и повторов"),
 ];

@@ -221,6 +221,87 @@ pub fn install_and_restart(msi: &Path, exe: &Path) -> Result<(), String> {
     Command::new(system.join("cmd.exe")).raw_arg(line).creation_flags(CREATE_NO_WINDOW).spawn().map(drop).map_err(|e| e.to_string())
 }
 
+/// Shows a native Windows 10/11 toast notification via WinRT `ToastNotificationManager`.
+/// Registers a per-user `AppUserModelId` in HKCU so unpackaged/portable builds work too.
+pub fn notify(_window: Option<isize>, title: &str, body: &str) {
+    if cfg!(test) {
+        return;
+    }
+    let title = title.to_owned();
+    let body = body.to_owned();
+    std::thread::spawn(move || {
+        let _ = show_toast(&title, &body);
+    });
+}
+
+fn show_toast(title: &str, body: &str) -> windows::core::Result<()> {
+    use std::sync::Once;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+    use windows::core::HSTRING;
+
+    const AUMID: &str = "io.github.25Dark25.ObsLite";
+    static REGISTERED: Once = Once::new();
+    REGISTERED.call_once(|| register_aumid(AUMID, "Obs Lite"));
+
+    let xml = format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        escape_xml(title),
+        escape_xml(body),
+    );
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(&HSTRING::from(xml))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?;
+    notifier.Show(&toast)
+}
+
+fn register_aumid(aumid: &str, display_name: &str) {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
+        RegCreateKeyExW, RegSetValueExW,
+    };
+    use windows::core::{PCWSTR, w};
+
+    let sub_key: Vec<u16> = format!("SOFTWARE\\Classes\\AppUserModelId\\{aumid}\0").encode_utf16().collect();
+    let name: Vec<u16> = format!("{display_name}\0").encode_utf16().collect();
+    let mut hkey = HKEY::default();
+    unsafe {
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(sub_key.as_ptr()),
+            Some(0),
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut hkey,
+            None,
+        )
+        .is_ok()
+        {
+            let bytes = std::slice::from_raw_parts(name.as_ptr() as *const u8, name.len() * 2);
+            let _ = RegSetValueExW(hkey, w!("DisplayName"), Some(0), REG_SZ, Some(bytes));
+            let _ = RegCloseKey(hkey);
+        }
+    }
+}
+
+fn escape_xml(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// System32, so that cmd and msiexec are never looked for in obs-lite's own folder first.
 fn system_dir() -> Option<PathBuf> {
     use windows::Win32::System::SystemInformation::GetSystemDirectoryW;

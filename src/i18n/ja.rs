@@ -207,4 +207,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Export Settings…", "設定をエクスポート…"),
     ("Settings exported to '{}'", "設定を「{}」にエクスポートしました"),
     ("Could not export the settings: {}", "設定をエクスポートできませんでした: {}"),
+    ("Notifications", "通知"),
+    ("Show desktop notifications for recordings and replays", "録画やリプレイのデスクトップ通知を表示する"),
 ];
