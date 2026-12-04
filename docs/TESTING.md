@@ -840,9 +840,8 @@ encoding on its Intel GPU (Quick Sync):
 | Automated tests and clippy | 140 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
 
 Checked by hand with this release's changes: with the preview turned off (the build of #141), Obs
-Lite used about half the CPU with its window open (0.2–0.3 % instead of 0.5 %,
-a video playing on screen). The volume sliders showed 100 % in the middle, with a mark there.
-Not verified for this release: moving
-a real webcam while recording (the GPU test `a_moved_webcam_leaves_the_screen_behind_it` covers
-the picture left behind), Linux outside CI (the Flatpak is built and validated there), and
-Windows 10.
+Lite used about half the CPU with its window open (0.2–0.3 % instead of 0.5 %, a video playing on
+screen). The volume sliders showed 100 % in the middle, with a mark there. Not verified for this
+release: moving a real webcam while recording (the GPU test
+`a_moved_webcam_leaves_the_screen_behind_it` covers the picture left behind), Linux outside CI
+(the Flatpak is built and validated there), and Windows 10.
