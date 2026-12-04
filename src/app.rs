@@ -170,6 +170,8 @@ pub struct App {
     texture_seq: Option<u64>,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
+    /// Whether the last pass made no preview pictures (window hidden or preview disabled).
+    preview_was_off: bool,
     region_drag: Option<(egui::Pos2, egui::Pos2)>,
     /// The webcam overlay being dragged on the preview (see `CameraDrag`).
     camera_drag: Option<CameraDrag>,
@@ -250,6 +252,7 @@ impl App {
             texture: None,
             texture_seq: None,
             picking_region: false,
+            preview_was_off: false,
             region_drag: None,
             camera_drag: None,
             status: font_warning.map(|text| Status { text, file: None, error: true }),
@@ -402,6 +405,8 @@ impl App {
         // A region belongs to the source it was drawn on.
         self.config.region = None;
         self.config.source_label = self.selected_source().map(|s| s.label.clone());
+        // The last picture is of the previous source.
+        self.texture = None;
         self.restart_preview(ctx);
     }
 
@@ -1194,7 +1199,7 @@ impl App {
             session.shared.preview_width.store(pixels, Ordering::Relaxed);
         }
         painter.rect_filled(canvas, 0.0, Color32::BLACK);
-        if !self.config.preview && !self.picking_region {
+        if !self.config.preview && !self.picking_region && self.selected.is_some() {
             let msg = tr!("Vista previa desactivada · clic derecho para activarla", "Preview disabled · right-click to enable it");
             painter.text(canvas.center(), Align2::CENTER_CENTER, msg, FontId::proportional(15.0), TEXT_MUTED);
             return;
@@ -2039,10 +2044,19 @@ impl eframe::App for App {
         if let Some(camera) = &self.camera {
             camera.shared.hidden.store(no_preview, Ordering::Relaxed);
         }
+        // Shown again without a picture, as when the source was changed with the preview off: a
+        // still source sends no new frame, so its capture starts again, which sends one.
+        if self.preview_was_off && !no_preview && self.texture.is_none() {
+            self.restart_preview(ctx);
+        }
+        self.preview_was_off = no_preview;
         // The meters fall only while drawn: hidden, they would keep the window waking 15 times a
         // second. They start again from silence when it shows.
         if hidden {
             self.meters = [0.0; 3];
+            self.meter_db = [[-60.0; 2]; 3];
+            self.meter_peak_db = [[-60.0; 2]; 3];
+            self.meter_peak_hold = [[0.0; 2]; 3];
         }
         ctx.request_repaint_after(repaint_interval(self.active_session().is_some(), &self.meters));
     }
@@ -2750,6 +2764,7 @@ mod tests {
             texture: None,
             texture_seq: None,
             picking_region: false,
+            preview_was_off: false,
             region_drag: None,
             camera_drag: None,
             status: None,
