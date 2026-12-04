@@ -1551,17 +1551,7 @@ impl App {
                         ui.visuals_mut().widgets.hovered.fg_stroke = Stroke::new(1.5, Color32::WHITE);
                         ui.visuals_mut().widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
                         ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(60.0);
-                        // 100 % in the middle, up to +12 dB for a quiet source; a double click
-                        // goes back to 100 %. A mark at 100 %, drawn under the slider so it shows
-                        // above and below the rail and the handle covers it.
-                        let mark = ui.painter().add(egui::Shape::Noop);
-                        let slider = ui.add(Slider::new(volume, 0.0..=MAX_VOLUME).show_value(false).trailing_fill(true));
-                        let c = slider.rect.center();
-                        ui.painter().set(mark, egui::Shape::line_segment([pos2(c.x, c.y - 8.0), pos2(c.x, c.y + 8.0)], Stroke::new(1.5, TEXT_MUTED)));
-                        if slider.double_clicked() {
-                            *volume = 1.0;
-                        }
-                        slider.changed() || slider.double_clicked()
+                        volume_slider(ui, volume)
                     })
                     .inner;
                 let tip = if *muted { tr!("Quitar silencio", "Unmute") } else { tr!("Silenciar", "Mute") };
@@ -2181,6 +2171,50 @@ fn unused_name(dir: &Path, stem: &str, ext: &str, named: &mut HashSet<PathBuf>) 
 /// started from: the previous folder is kept instead.
 fn typed_output_dir(typed: PathBuf, previous: &Path) -> PathBuf {
     if typed.is_absolute() { typed } else { previous.to_owned() }
+}
+
+/// A mixer volume slider: 100 % in the middle, up to +12 dB for a quiet source, with a mark at
+/// 100 %. It moves only when dragged by its handle, so a stray click on the rail changes nothing,
+/// and a double click goes back to 100 %. The keyboard works as on any slider. Whether it changed.
+fn volume_slider(ui: &mut egui::Ui, volume: &mut f32) -> bool {
+    let old = *volume;
+    // The mark, drawn under the slider so it shows above and below the rail and the handle
+    // covers it.
+    let mark = ui.painter().add(egui::Shape::Noop);
+    let slider = ui.add(Slider::new(volume, 0.0..=MAX_VOLUME).show_value(false).trailing_fill(true));
+    let r = slider.rect;
+    ui.painter().set(mark, egui::Shape::line_segment([pos2(r.center().x, r.center().y - 8.0), pos2(r.center().x, r.center().y + 8.0)], Stroke::new(1.5, TEXT_MUTED)));
+
+    // The slider puts its handle under the pointer; instead, the handle keeps where it was taken
+    // from, and a press beside it is ignored. Where it was taken is kept until release.
+    let radius = r.height() / 2.5; // egui's handle radius
+    let track = r.left() + radius..=r.right() - radius;
+    let grab_id = slider.id.with("grab");
+    let (down, pointer, origin) = ui.input(|i| (i.pointer.any_down(), i.pointer.interact_pos(), i.pointer.press_origin()));
+    let mut grab = ui.data(|d| d.get_temp::<Option<f32>>(grab_id));
+    if grab.is_none() && slider.is_pointer_button_down_on() {
+        // The first frame of a press: `old` is still where the handle was.
+        let handle_x = egui::remap_clamp(old, 0.0..=MAX_VOLUME, track.clone());
+        let offset = origin.map(|p| p.x - handle_x).filter(|o| o.abs() <= radius + 2.0);
+        ui.data_mut(|d| d.insert_temp(grab_id, offset));
+        grab = Some(offset);
+    }
+    let grab = grab.flatten();
+    if down && slider.is_pointer_button_down_on() {
+        *volume = match (grab, pointer) {
+            (Some(offset), Some(p)) => egui::remap_clamp(p.x - offset, track, 0.0..=MAX_VOLUME),
+            _ => old,
+        };
+    } else if *volume != old && ui.input(|i| i.pointer.any_released()) {
+        *volume = old; // the release of a press beside the handle
+    }
+    if !down {
+        ui.data_mut(|d| d.remove::<Option<f32>>(grab_id));
+    }
+    if slider.hovered() && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
+        *volume = 1.0;
+    }
+    *volume != old
 }
 
 /// Slider position (0..MAX_VOLUME) to linear gain; squared for a more natural loudness curve.
@@ -3241,6 +3275,68 @@ mod tests {
         assert_eq!(system_kind(Some(InputKind::Application(42)), None), InputKind::SystemExcept(42));
         assert_eq!(system_kind(None, None), InputKind::System, "no application captured");
         assert_eq!(system_kind(Some(InputKind::Application(42)), Some("speakers")), InputKind::System, "a chosen output device");
+    }
+
+    #[test]
+    fn the_volume_slider_moves_only_when_dragged_by_its_handle() {
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut volume = 1.0;
+        // One frame with these events; returns where the slider is.
+        let mut frame = |events: Vec<egui::Event>, volume: &mut f32| {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 100.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut rect = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.spacing_mut().slider_width = 200.0;
+                volume_slider(ui, volume);
+                rect = ui.min_rect();
+            });
+            output.textures_delta.clear(); // no renderer
+            rect
+        };
+        fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+        }
+        fn click(frame: &mut impl FnMut(Vec<egui::Event>, &mut f32) -> Rect, pos: egui::Pos2, volume: &mut f32) {
+            frame(vec![egui::Event::PointerMoved(pos)], volume);
+            frame(vec![button(pos, true)], volume);
+            frame(vec![button(pos, false)], volume);
+        }
+
+        let rect = frame(vec![], &mut volume);
+        let beside = pos2(rect.left() + rect.width() * 0.85, rect.center().y);
+        click(&mut frame, beside, &mut volume);
+        assert_eq!(volume, 1.0, "a click on the rail beside the handle changes nothing");
+
+        // Taken a little right of its center and dragged 50 points: it moves 50 points, no jump.
+        let handle = rect.center() + vec2(3.0, 0.0);
+        frame(vec![egui::Event::PointerMoved(handle)], &mut volume);
+        frame(vec![button(handle, true)], &mut volume);
+        frame(vec![egui::Event::PointerMoved(handle + vec2(20.0, 0.0))], &mut volume);
+        frame(vec![egui::Event::PointerMoved(handle + vec2(50.0, 0.0))], &mut volume);
+        frame(vec![button(handle + vec2(50.0, 0.0), false)], &mut volume);
+        let track = rect.width() - 2.0 * rect.height() / 2.5;
+        let dragged = 1.0 + 50.0 / track * MAX_VOLUME;
+        assert!((volume - dragged).abs() < 0.01, "dragged to {volume}, expected {dragged}");
+
+        // Pressed beside the handle and dragged: nothing either.
+        let start = pos2(rect.left() + rect.width() * 0.1, rect.center().y);
+        frame(vec![egui::Event::PointerMoved(start)], &mut volume);
+        frame(vec![button(start, true)], &mut volume);
+        frame(vec![egui::Event::PointerMoved(start + vec2(40.0, 0.0))], &mut volume);
+        frame(vec![button(start + vec2(40.0, 0.0), false)], &mut volume);
+        assert!((volume - dragged).abs() < 0.01, "a drag from beside the handle moved it to {volume}");
+
+        // A double click anywhere on it goes back to 100 %.
+        click(&mut frame, start, &mut volume);
+        click(&mut frame, start, &mut volume);
+        assert_eq!(volume, 1.0, "a double click goes back to 100 %");
     }
 
     #[test]
