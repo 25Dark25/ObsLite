@@ -99,6 +99,86 @@ struct Canvas {
     lock: Mutex<()>,
 }
 
+/// The newest webcam picture, scaled, where it goes on the canvas, and the screen under it.
+struct Overlay {
+    picture: Com<ID3D11Texture2D>,
+    /// What the screen shows at `rect`, to put back when the webcam moves or stops. A copy of
+    /// the webcam's size, made once per screen frame on the GPU.
+    under: Com<ID3D11Texture2D>,
+    rect: PixelRect,
+    /// `under` holds a screen frame (not before the first one).
+    saved: bool,
+}
+
+impl Overlay {
+    /// Keeps what the freshly drawn screen shows at `rect` (with the canvas lock held).
+    fn save_under(&mut self, ctx: &ID3D11DeviceContext, canvas: &ID3D11Texture2D) {
+        let (x, y, w, h) = self.rect;
+        let area = D3D11_BOX { left: x, top: y, front: 0, right: x + w, bottom: y + h, back: 1 };
+        unsafe { ctx.CopySubresourceRegion(&self.under.0, 0, 0, 0, 0, canvas, 0, Some(&area)) };
+        self.saved = true;
+    }
+
+    /// Puts the screen back over the webcam's picture (with the canvas lock held).
+    fn restore_under(&self, ctx: &ID3D11DeviceContext, canvas: &ID3D11Texture2D) {
+        if self.saved {
+            let (x, y, _, _) = self.rect;
+            unsafe { ctx.CopySubresourceRegion(canvas, 0, x, y, 0, &self.under.0, 0, None) };
+        }
+    }
+}
+
+/// Draws a webcam picture already scaled to `rect` onto the canvas (with the canvas lock held),
+/// once it has a screen frame (`ready`). Moved or resized, the screen first goes back where the
+/// webcam was, so a still screen keeps no copy of it there.
+fn draw_overlay(
+    device: &ID3D11Device,
+    ctx: &ID3D11DeviceContext,
+    canvas: &ID3D11Texture2D,
+    ready: bool,
+    overlay: &mut Option<Overlay>,
+    rect: PixelRect,
+    pixels: &[u8],
+) {
+    let (x, y, w, _) = rect;
+    if overlay.as_ref().is_none_or(|o| o.rect != rect) {
+        if let Some(old) = overlay.take() {
+            old.restore_under(ctx, canvas);
+        }
+        let (Some(picture), Some(under)) = (bgra_texture(device, rect), bgra_texture(device, rect)) else { return };
+        let mut new = Overlay { picture, under, rect, saved: false };
+        if ready {
+            new.save_under(ctx, canvas);
+        }
+        *overlay = Some(new);
+    }
+    let picture = &overlay.as_ref().expect("set above").picture.0;
+    unsafe {
+        ctx.UpdateSubresource(picture, 0, None, pixels.as_ptr().cast(), w * 4, 0);
+        if ready {
+            ctx.CopySubresourceRegion(canvas, 0, x, y, 0, picture, 0, None);
+        }
+        ctx.Flush();
+    }
+}
+
+/// A BGRA texture of `rect`'s size, like the canvas.
+fn bgra_texture(device: &ID3D11Device, (_, _, w, h): PixelRect) -> Option<Com<ID3D11Texture2D>> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: w,
+        Height: h,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT,
+        ..Default::default()
+    };
+    let mut texture = None;
+    unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }.ok()?;
+    texture.map(Com)
+}
+
 impl Canvas {
     /// Converts the canvas into NV12 frame `slot` and waits until the GPU has done it: the
     /// hardware encoder reads the frame on another GPU engine, without waiting for this
@@ -148,9 +228,9 @@ pub struct Encoder {
     threads: Vec<JoinHandle<()>>,
     input: (u32, u32),
     device: Com<ID3D11Device>,
-    overlay: Option<Place>,
-    /// The newest webcam picture, scaled, and where it goes: (x, y, width, height).
-    overlay_texture: Mutex<Option<(Com<ID3D11Texture2D>, PixelRect)>>,
+    /// Where the webcam goes; it can move while recording (see `set_overlay_place`).
+    overlay: Mutex<Option<Place>>,
+    overlay_texture: Mutex<Option<Overlay>>,
     /// For frames of another size than the recording (a resized window).
     scaler: Mutex<Option<SizedScaler>>,
     /// Name of the H.264 encoder in use, for diagnostics.
@@ -249,7 +329,7 @@ impl Encoder {
             threads,
             input: s.input,
             device: Com(device.clone()),
-            overlay: s.overlay,
+            overlay: Mutex::new(s.overlay),
             overlay_texture: Mutex::new(None),
             scaler: Mutex::new(None),
             encoder_name,
@@ -283,8 +363,11 @@ impl Encoder {
                     ctx.CopySubresourceRegion(dst, 0, 0, 0, 0, source, 0, Some(&region));
                 }
             }
-            if let Some((texture, (x, y, _, _))) = self.overlay_texture.lock().unwrap().as_ref() {
-                ctx.CopySubresourceRegion(dst, 0, *x, *y, 0, &texture.0, 0, None);
+            if let Some(overlay) = self.overlay_texture.lock().unwrap().as_mut() {
+                // The screen under the webcam first, to put back if it moves before the next frame.
+                overlay.save_under(ctx, dst);
+                let (x, y, _, _) = overlay.rect;
+                ctx.CopySubresourceRegion(dst, 0, x, y, 0, &overlay.picture.0, 0, None);
             }
             ctx.Flush();
         }
@@ -306,49 +389,36 @@ impl Encoder {
 
     /// Where a `camera`-sized webcam picture goes on the recording, if there is an overlay.
     pub fn overlay_rect(&self, camera: (u32, u32)) -> Option<PixelRect> {
-        self.overlay.map(|place| camera::overlay_rect(self.input, camera, place))
+        self.overlay.lock().unwrap().map(|place| camera::overlay_rect(self.input, camera, place))
     }
 
-    /// The camera stopped: its last picture is no longer drawn on the screen's frames (it goes
-    /// with the next one).
+    /// Moves or resizes the webcam on the recording: the next webcam picture goes to `place`.
+    pub fn set_overlay_place(&self, place: Place) {
+        if let Some(current) = self.overlay.lock().unwrap().as_mut() {
+            *current = place;
+        }
+    }
+
+    /// The camera stopped: its last picture is no longer drawn, and the screen under it is put
+    /// back at once.
     pub fn clear_overlay(&self) {
-        *self.overlay_texture.lock().unwrap() = None;
+        let canvas = &self.inner.canvas;
+        let _gpu = canvas.lock.lock().unwrap();
+        if let Some(overlay) = self.overlay_texture.lock().unwrap().take() {
+            overlay.restore_under(&canvas.context.0, &canvas.texture.0);
+            unsafe { canvas.context.0.Flush() };
+        }
     }
 
     /// Takes a webcam picture already scaled to `rect` (see `overlay_rect`) and draws it onto
     /// the canvas right away, so the camera keeps moving while the screen does not.
     pub fn push_overlay(&self, rect: PixelRect, pixels: &[u8]) {
-        let (x, y, w, h) = rect;
         let canvas = &self.inner.canvas;
-        let ctx = &canvas.context.0;
         // In the same order as `push_frame`, which runs on another thread.
         let _gpu = canvas.lock.lock().unwrap();
+        let ready = canvas.ready.load(Ordering::Acquire);
         let mut overlay = self.overlay_texture.lock().unwrap();
-        unsafe {
-            if overlay.as_ref().is_none_or(|(_, r)| *r != rect) {
-                let desc = D3D11_TEXTURE2D_DESC {
-                    Width: w,
-                    Height: h,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                    Usage: D3D11_USAGE_DEFAULT,
-                    ..Default::default()
-                };
-                let mut texture = None;
-                if self.device.0.CreateTexture2D(&desc, None, Some(&mut texture)).is_err() {
-                    return;
-                }
-                *overlay = Some((Com(texture.expect("CreateTexture2D returned no texture")), rect));
-            }
-            let texture = &overlay.as_ref().expect("set above").0.0;
-            ctx.UpdateSubresource(texture, 0, None, pixels.as_ptr().cast(), w * 4, 0);
-            if canvas.ready.load(Ordering::Acquire) {
-                ctx.CopySubresourceRegion(&canvas.texture.0, 0, x, y, 0, texture, 0, None);
-            }
-            ctx.Flush();
-        }
+        draw_overlay(&self.device.0, &canvas.context.0, &canvas.texture.0, ready, &mut overlay, rect, pixels);
     }
 
     pub fn name(&self) -> &str {
@@ -638,6 +708,71 @@ mod tests {
             }
             assert!(lock.GetMultithreadProtected().as_bool());
         }
+    }
+
+    #[test]
+    fn a_moved_webcam_leaves_the_screen_behind_it() {
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION,
+            D3D11_USAGE_STAGING, D3D11CreateDevice,
+        };
+        const GREY: [u8; 4] = [128, 128, 128, 255];
+        const MAGENTA: [u8; 4] = [255, 0, 255, 255];
+        let mut device = None;
+        let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        if unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, Default::default(), flags, None, D3D11_SDK_VERSION, Some(&mut device), None, None) }
+            .is_err()
+        {
+            return eprintln!("skipped, no GPU");
+        }
+        let device = device.unwrap();
+        let ctx = unsafe { device.GetImmediateContext() }.unwrap();
+        // A still 64×64 screen, all grey.
+        let canvas = bgra_texture(&device, (0, 0, 64, 64)).unwrap();
+        unsafe { ctx.UpdateSubresource(&canvas.0, 0, None, GREY.repeat(64 * 64).as_ptr().cast(), 64 * 4, 0) };
+        let pixel = |x: usize, y: usize| -> [u8; 4] {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: 64,
+                Height: 64,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_STAGING,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..Default::default()
+            };
+            let mut staging = None;
+            unsafe {
+                device.CreateTexture2D(&desc, None, Some(&mut staging)).unwrap();
+                let staging = staging.unwrap();
+                ctx.CopyResource(&staging, &canvas.0);
+                let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+                ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map)).unwrap();
+                let at = map.pData.cast::<u8>().add(y * map.RowPitch as usize + x * 4);
+                let value = [*at, *at.add(1), *at.add(2), *at.add(3)];
+                ctx.Unmap(&staging, 0);
+                value
+            }
+        };
+        let mut overlay = None;
+        let draw = |overlay: &mut Option<Overlay>, rect: PixelRect| {
+            let pixels = MAGENTA.repeat(rect.2 as usize * rect.3 as usize);
+            draw_overlay(&device, &ctx, &canvas.0, true, overlay, rect, &pixels);
+        };
+        draw(&mut overlay, (0, 0, 16, 16));
+        assert_eq!(pixel(5, 5), MAGENTA);
+        // Moved, then resized, with no new screen frame in between.
+        draw(&mut overlay, (32, 32, 16, 16));
+        assert_eq!(pixel(5, 5), GREY, "the first place shows the screen again");
+        assert_eq!(pixel(40, 40), MAGENTA);
+        draw(&mut overlay, (32, 32, 24, 24));
+        assert_eq!(pixel(52, 52), MAGENTA);
+        // The camera stops: the screen comes back at once.
+        overlay.take().unwrap().restore_under(&ctx, &canvas.0);
+        assert_eq!(pixel(40, 40), GREY);
+        assert_eq!(pixel(52, 52), GREY);
     }
 
     #[test]
