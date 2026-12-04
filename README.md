@@ -121,9 +121,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Status bar**: messages, CPU usage, dropped frames and the recording indicator with elapsed time.
 - **File**: *Take Screenshot*, *Show Recordings* and *Export Settings*, which saves a copy of the
   settings wherever you choose (see [Configuration](#configuration)).
-- **System tray icon**: grey when idle, in colour while recording or while the replay buffer runs.
-  Its menu starts/stops and pauses recording, starts/stops the replay buffer, saves a replay, takes
-  a screenshot, shows the window or exits; a left click shows the window.
+- **System tray icon**: grey when idle, in colour while recording, half transparent while only the
+  replay buffer runs. Its menu starts/stops and pauses recording, starts/stops the replay buffer,
+  saves a replay, takes a screenshot, shows the window or exits; a left click shows the window.
 
 ## Features
 
