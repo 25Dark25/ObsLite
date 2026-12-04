@@ -26,6 +26,7 @@ cargo test --locked
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
+| `win::duplication::a_display_is_duplicated_with_the_pointer` | Windows only, skipped where the screen cannot be duplicated (CI, remote sessions): the main display is duplicated with the pointer drawn on it, the first picture comes at once even on a still screen, and stopping ends the thread without an error. |
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
 | `mp4::a_fragmented_file_becomes_a_regular_one_with_every_sample_in_place` | A fragmented MP4, with fragments laid out as Media Foundation and as GStreamer write them, becomes a regular one in place: one full index at the end, no fragment boxes left, and every sample's bytes, duration, keyframe flag and composition offset read back through the new index. |
 | `mp4::a_file_cut_short_is_repaired_up_to_its_last_whole_fragment` | A file whose writing stopped inside its last fragment's data, or inside that fragment's own index, is refused as a finished file, and repaired into a regular MP4 with the whole fragments before it. |
@@ -827,3 +828,22 @@ Windows notification headed *Obs Lite* (on the build of #137). The tray icon was
 full colour while recording, and half transparent again once that recording stopped while the
 replay buffer went on. Not verified for this release: notifications and the tray icon on Linux
 outside CI (the Flatpak is built and validated there), and Windows 10.
+
+2026-12-04, display capture through DXGI Desktop Duplication (#146: Minecraft Java in full screen
+recorded as one frozen picture on Windows 10), on the Windows 11 laptop of the releases above. The
+full-screen game was a small OpenGL program that goes full screen the way Minecraft 1.8.9 does
+(`ChangeDisplaySettings` and a window covering the screen) and changes colour every frame:
+
+| Check | Result |
+|---|---|
+| Self-test 5 s with that program in full screen | `main` (Windows Graphics Capture): 44 frames captured in 5 s, the picture frozen. This change: 294 frames (59 a second), 0 lagged |
+| Self-test 6 s, desktop, `preview` and `shot` | 356 frames, 0 lagged; 29 preview pictures; the screenshot has the mouse pointer, drawn by Obs Lite as duplication leaves it out |
+| *Hide from capture* | On: the Obs Lite window is not in a recording of the screen. Off: it is, with its own preview in it |
+| CPU, self-test 8 s 1080p60 with `preview`, 3 runs each alternating with `main` | 1.56–1.72 s of CPU against 1.27–1.95 s: the same within run-to-run noise |
+| CPU with the window open on the screen preview, 30 s, 3 runs each alternating with `main` | 0.20–0.23 % against 0.24–0.28 % of 16 threads (duplication is asked for at most 5 pictures a second for the preview); working set 151–158 MB against 153–159 MB |
+| Executable | 7,774,720 bytes against 7,753,216 for `main` (+21 KB) |
+
+Not verified: Windows 10 itself (the reporter's system; OBS Studio's Display Capture uses the same
+duplication there by default), the real Minecraft, a rotated screen and a laptop running Obs Lite on
+its second GPU (both fall back to Windows Graphics Capture, as before), and a window closed and
+reopened by a game (Window Capture then follows the new window of the same name).

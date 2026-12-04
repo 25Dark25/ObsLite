@@ -33,6 +33,10 @@ pub const TEXT: &[(&str, &str)] = &[
         "The source is no longer available. Add another one with the + button.",
         "ソースは使用できなくなりました。+ ボタンで別のソースを追加してください。",
     ),
+    (
+        "Windows stopped capturing this window. Use Display Capture instead.",
+        "Windows がこのウィンドウのキャプチャを停止しました。代わりに画面キャプチャを使ってください。",
+    ),
     ("Start / Stop Recording", "録画開始 / 停止"),
     ("Pause / Resume Recording", "録画一時停止 / 再開"),
     ("Take Screenshot", "スクリーンショットを撮る"),

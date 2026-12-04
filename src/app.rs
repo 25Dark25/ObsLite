@@ -509,6 +509,19 @@ impl App {
         }
     }
 
+    /// The selected window was closed. A game switching between full screen and a window can
+    /// close its window and open a new one with the same name: that one is captured instead.
+    fn reopen_window(&mut self, ctx: &egui::Context) -> bool {
+        let Some(old @ SourceId::Window(_)) = self.selected else { return false };
+        let Some(label) = self.selected_source().map(|s| s.label.clone()) else { return false };
+        self.refresh_source_list();
+        let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && s.id != old && s.label == label);
+        let Some(new) = new.map(|s| s.id) else { return false };
+        self.selected = Some(new);
+        self.restart_preview(ctx);
+        true
+    }
+
     /// The selected source cannot be captured (e.g. its window was closed): stop showing
     /// it as the source and drop its last frame from the preview.
     fn source_lost(&mut self, message: String) {
@@ -978,10 +991,17 @@ impl App {
         }
         if self.preview.as_ref().is_some_and(Session::is_finished) {
             let (_, error) = self.preview.take().expect("checked").stop();
-            self.source_lost(match error {
-                Some(e) => tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e),
-                None => tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
-            });
+            match error {
+                Some(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
+                #[cfg(windows)]
+                None if matches!(self.selected, Some(SourceId::Window(w)) if capture::window_open(w)) => self.source_lost(
+                    tr!("Windows dejó de capturar esta ventana. Usa Captura de pantalla.", "Windows stopped capturing this window. Use Display Capture instead.").into(),
+                ),
+                None if self.reopen_window(ctx) => {}
+                None => self.source_lost(
+                    tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
+                ),
+            }
         }
         self.camera_ended();
         self.cpu.update();
