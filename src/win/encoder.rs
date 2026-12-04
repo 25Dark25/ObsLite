@@ -25,7 +25,6 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SA
 use windows::Win32::Media::MediaFoundation::IMFMediaType;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{BOOL, Interface};
-use windows_capture::frame::Frame;
 
 use crate::camera::{self, PixelRect, Place};
 use crate::capture::{Placement, placement};
@@ -340,10 +339,9 @@ impl Encoder {
     /// Draws a captured frame onto the canvas, with the webcam on top (capture thread only):
     /// the part of it starting at `region`'s origin, or all of it, scaled to fit if the source
     /// changed size (a resized window).
-    pub fn push_frame(&self, frame: &Frame, region: Option<(u32, u32)>) {
+    pub fn push_frame(&self, source: &ID3D11Texture2D, (w, h): (u32, u32), region: Option<(u32, u32)>) {
         let canvas = &self.inner.canvas;
-        let (ctx, dst, source) = (&canvas.context.0, &canvas.texture.0, frame.as_raw_texture());
-        let (w, h) = (frame.width(), frame.height());
+        let (ctx, dst) = (&canvas.context.0, &canvas.texture.0);
         let _gpu = canvas.lock.lock().unwrap();
         unsafe {
             let placement = placement((w, h), self.input, region);

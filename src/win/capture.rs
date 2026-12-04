@@ -1,4 +1,4 @@
-//! Screen/window capture through Windows Graphics Capture.
+//! Screen and window capture: Windows Graphics Capture, and Desktop Duplication for screens.
 
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -14,7 +14,7 @@ use windows_capture::settings::{
     SecondaryWindowSettings, Settings,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, TRUE};
-use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
+use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW, IsWindow};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
@@ -23,6 +23,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::core::{BOOL, Interface};
 use windows_capture::window::Window;
 
+use super::duplication::Duplication;
 use super::encoder::{Com, Encoder, EncoderSettings, Outputs};
 use crate::media::Clock;
 use crate::capture::{
@@ -55,6 +56,11 @@ pub fn list_sources() -> Vec<Source> {
         out.push(Source { id: SourceId::Window(w.as_raw_hwnd() as isize), label: format!("{title} — {process}") });
     }
     out
+}
+
+/// Whether the window is still open.
+pub fn window_open(hwnd: isize) -> bool {
+    unsafe { IsWindow(Some(HWND(hwnd as *mut _))) }.as_bool()
 }
 
 /// Applications with a visible window (one entry per executable), excluding obs-lite.
@@ -123,32 +129,56 @@ struct Flags {
     preview_interval: Option<Duration>,
 }
 
-struct Handler {
+/// What is done with each captured picture, whichever way it was captured.
+struct Sink {
     flags: Flags,
     last_preview: Option<Instant>,
     /// Top-left corner of the recorded region, if there is one; fixed when the encoder is created.
     region: Option<(u32, u32)>,
+    /// CPU-readable copy for the preview, kept while the size stays the same.
+    staging: Option<Com<ID3D11Texture2D>>,
 }
+
+/// Windows Graphics Capture's side of a capture.
+struct Handler(Sink);
 
 impl GraphicsCaptureApiHandler for Handler {
     type Flags = Flags;
     type Error = BoxError;
 
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
-        Ok(Self { flags: ctx.flags, last_preview: None, region: None })
+        Ok(Self(Sink::new(ctx.flags)))
     }
 
     fn on_frame_arrived(&mut self, frame: &mut Frame, _control: InternalCaptureControl) -> Result<(), Self::Error> {
+        self.0.frame(frame.device(), frame.device_context(), frame.as_raw_texture())
+    }
+
+    fn on_closed(&mut self) -> Result<(), Self::Error> {
+        self.0.ended();
+        Ok(())
+    }
+}
+
+impl Sink {
+    fn new(flags: Flags) -> Self {
+        Self { flags, last_preview: None, region: None, staging: None }
+    }
+
+    /// Records, keeps for a screenshot and previews a captured picture.
+    fn frame(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, texture: &ID3D11Texture2D) -> Result<(), BoxError> {
         let shared = self.flags.shared.clone();
         shared.frames.fetch_add(1, Ordering::Relaxed);
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { texture.GetDesc(&mut desc) };
+        let full = (desc.Width, desc.Height);
         // The screenshot copy and the preview are extras: failing them must not end a recording.
-        let _ = keep_last_frame(&shared, frame);
+        let _ = keep_last_frame(&shared, device, context, texture);
 
         if let Some(rec) = &self.flags.record {
             // Made outside the lock: the window, the mixer and the webcam take it every frame,
             // and starting the hardware encoder can take a moment.
             if shared.encoder.lock().unwrap().is_none() {
-                let full = (frame.width(), frame.height());
                 let input = match crate::capture::recorded_area(rec.region, full)? {
                     Some(r) => {
                         self.region = Some((r.x, r.y));
@@ -159,7 +189,7 @@ impl GraphicsCaptureApiHandler for Handler {
                 let output = rec.resolution.apply(input);
                 let fps = self.flags.fps;
                 let created = Encoder::new(
-                    frame.device(),
+                    device,
                     EncoderSettings {
                         input,
                         output,
@@ -176,7 +206,7 @@ impl GraphicsCaptureApiHandler for Handler {
                 *shared.sizes.lock().unwrap() = Some((input, output));
             }
             if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                enc.push_frame(frame, self.region);
+                enc.push_frame(texture, full, self.region);
             }
         }
 
@@ -185,31 +215,62 @@ impl GraphicsCaptureApiHandler for Handler {
             && self.last_preview.is_none_or(|t| t.elapsed() >= interval)
         {
             self.last_preview = Some(Instant::now());
-            let _ = self.update_preview(frame);
+            let _ = self.update_preview(device, context, texture, desc);
+        } else if shared.preview_hidden.load(Ordering::Relaxed) {
+            // Nothing draws the preview meanwhile: its copy is not kept.
+            self.staging = None;
         }
         Ok(())
     }
 
-    fn on_closed(&mut self) -> Result<(), Self::Error> {
+    /// The capture ended: the window notices on its next look.
+    fn ended(&self) {
         if let Some(ctx) = &self.flags.shared.repaint {
             ctx.request_repaint();
         }
-        Ok(())
     }
-}
 
-impl Handler {
-    /// Scales the frame down to the size the preview is drawn at.
-    fn update_preview(&mut self, frame: &mut Frame) -> Result<(), BoxError> {
-        let mut buffer = frame.buffer()?;
-        let (w, h, pitch) = (buffer.width() as usize, buffer.height() as usize, buffer.row_pitch() as usize);
+    /// Scales the picture down to the size the preview is drawn at.
+    fn update_preview(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        texture: &ID3D11Texture2D,
+        mut desc: D3D11_TEXTURE2D_DESC,
+    ) -> Result<(), BoxError> {
+        let (w, h) = (desc.Width as usize, desc.Height as usize);
         if w == 0 || h == 0 {
             return Ok(());
         }
+        let same = self.staging.as_ref().is_some_and(|s| {
+            let mut have = D3D11_TEXTURE2D_DESC::default();
+            unsafe { s.0.GetDesc(&mut have) };
+            (have.Width, have.Height, have.Format) == (desc.Width, desc.Height, desc.Format)
+        });
+        if !same {
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            (desc.BindFlags, desc.MiscFlags, desc.MipLevels, desc.ArraySize) = (0, 0, 1, 1);
+            let mut staging = None;
+            unsafe { device.CreateTexture2D(&desc, None, Some(&mut staging))? };
+            self.staging = Some(Com(staging.expect("CreateTexture2D returned no texture")));
+        }
+        let staging = &self.staging.as_ref().expect("set above").0;
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        let rgba = unsafe {
+            context.CopyResource(staging, texture);
+            context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let pitch = mapped.RowPitch as usize;
+            let bgra = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * h);
+            let shared = &self.flags.shared;
+            let pw = shared.preview_width.load(Ordering::Relaxed).clamp(64.min(w), w);
+            let ph = (h * pw / w).max(1);
+            let rgba = (downscale(bgra, (w, h), pitch, (pw, ph)), [pw, ph]);
+            context.Unmap(staging, 0);
+            rgba
+        };
+        let (rgba, [pw, ph]) = rgba;
         let shared = &self.flags.shared;
-        let pw = shared.preview_width.load(Ordering::Relaxed).clamp(64.min(w), w);
-        let ph = (h * pw / w).max(1);
-        let rgba = downscale(buffer.as_raw_buffer(), (w, h), pitch, (pw, ph));
         let mut preview = shared.preview.lock().unwrap();
         let seq = preview.as_ref().map_or(0, |p| p.seq + 1);
         *preview = Some(PreviewFrame { size: [pw, ph], rgba, seq });
@@ -221,8 +282,34 @@ impl Handler {
     }
 }
 
+/// The thread a session captures on.
+enum Control {
+    /// Windows Graphics Capture: windows, and screens that cannot be duplicated.
+    Wgc(CaptureControl<Handler, BoxError>),
+    /// Desktop Duplication: screens, also with a game in exclusive full screen.
+    Duplication(Duplication),
+}
+
+impl Control {
+    fn is_finished(&self) -> bool {
+        match self {
+            Self::Wgc(c) => c.is_finished(),
+            Self::Duplication(d) => d.is_finished(),
+        }
+    }
+
+    /// Stops the thread (if it still runs) and returns the error it ended with, if any.
+    fn stop(self) -> Result<(), String> {
+        match self {
+            Self::Wgc(c) if c.is_finished() => c.wait().map_err(|e| e.to_string()),
+            Self::Wgc(c) => c.stop().map_err(|e| e.to_string()),
+            Self::Duplication(d) => d.stop(),
+        }
+    }
+}
+
 pub struct Session {
-    control: Option<CaptureControl<Handler, BoxError>>,
+    control: Option<Control>,
     pub shared: Arc<Shared>,
 }
 
@@ -241,17 +328,32 @@ impl Session {
             last_frame: Mutex::new(None),
             repaint,
         });
+        // A screen is duplicated, as OBS Studio does: Windows Graphics Capture shows a game in
+        // exclusive full screen as one frozen picture. It is used where duplication cannot start.
+        if let SourceId::Monitor(monitor) = opts.source {
+            let mut sink = Sink::new(flags(&opts, &shared));
+            let on_frame = Box::new(move |device: &_, context: &_, texture: &_| sink.frame(device, context, texture));
+            let repaint = shared.repaint.clone();
+            let on_end = Box::new(move || {
+                if let Some(ctx) = repaint {
+                    ctx.request_repaint();
+                }
+            });
+            if let Ok(d) = Duplication::start(monitor, opts.fps, opts.cursor, on_frame, on_end) {
+                return Ok(Self { control: Some(Control::Duplication(d)), shared });
+            }
+        }
         let control = match start_with_border(&opts, &shared, DrawBorderSettings::WithoutBorder) {
             Ok(c) => c,
             // Borderless capture needs Windows 11; fall back to the default border.
             Err(_) => start_with_border(&opts, &shared, DrawBorderSettings::Default)?,
         };
-        Ok(Self { control: Some(control), shared })
+        Ok(Self { control: Some(Control::Wgc(control)), shared })
     }
 
     /// The capture thread exited (source closed or handler error).
     pub fn is_finished(&self) -> bool {
-        self.control.as_ref().is_none_or(CaptureControl::is_finished)
+        self.control.as_ref().is_none_or(Control::is_finished)
     }
 
     /// Size of the source, once a frame has arrived.
@@ -272,12 +374,10 @@ impl Session {
     /// The error is whatever made the capture thread exit, if anything.
     pub fn stop(mut self) -> (Option<Encoder>, Option<String>) {
         let mut error = None;
-        if let Some(control) = self.control.take() {
-            let finished = control.is_finished();
-            let result = if finished { control.wait() } else { control.stop() };
-            if let Err(e) = result {
-                error = Some(e.to_string());
-            }
+        if let Some(control) = self.control.take()
+            && let Err(e) = control.stop()
+        {
+            error = Some(e);
         }
         (self.shared.encoder.lock().unwrap().take(), error)
     }
@@ -291,8 +391,12 @@ impl Drop for Session {
     }
 }
 
-fn keep_last_frame(shared: &Shared, frame: &Frame) -> windows::core::Result<()> {
-    let source = frame.as_raw_texture();
+fn keep_last_frame(
+    shared: &Shared,
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    source: &ID3D11Texture2D,
+) -> windows::core::Result<()> {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
     unsafe { source.GetDesc(&mut desc) };
     let mut last = shared.last_frame.lock().unwrap();
@@ -302,12 +406,12 @@ fn keep_last_frame(shared: &Shared, frame: &Frame) -> windows::core::Result<()> 
         (desc.BindFlags, desc.CPUAccessFlags, desc.MiscFlags) = (0, 0, 0);
         let mut texture = None;
         unsafe {
-            frame.device().CreateTexture2D(&desc, None, Some(&mut texture))?;
+            device.CreateTexture2D(&desc, None, Some(&mut texture))?;
             // The UI thread reads the copy back through the same immediate context.
-            let _ = frame.device_context().cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
+            let _ = context.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
         }
         let texture = texture.expect("CreateTexture2D returned no texture");
-        let (device, context) = (frame.device().clone(), frame.device_context().clone());
+        let (device, context) = (device.clone(), context.clone());
         *last = Some(Com(LastFrame { device, context, texture, size }));
     }
     let last = &last.as_ref().expect("set above").0;
@@ -336,17 +440,21 @@ fn read_back(last: &LastFrame) -> windows::core::Result<(u32, u32, Vec<u8>)> {
     }
 }
 
+fn flags(opts: &SessionOptions, shared: &Arc<Shared>) -> Flags {
+    Flags {
+        shared: shared.clone(),
+        record: opts.record.clone(),
+        fps: opts.fps,
+        preview_interval: (opts.preview_fps > 0).then(|| Duration::from_secs_f64(1.0 / opts.preview_fps as f64)),
+    }
+}
+
 fn start_with_border(
     opts: &SessionOptions,
     shared: &Arc<Shared>,
     border: DrawBorderSettings,
 ) -> Result<CaptureControl<Handler, BoxError>, String> {
-    let flags = Flags {
-        shared: shared.clone(),
-        record: opts.record.clone(),
-        fps: opts.fps,
-        preview_interval: (opts.preview_fps > 0).then(|| Duration::from_secs_f64(1.0 / opts.preview_fps as f64)),
-    };
+    let flags = flags(opts, shared);
     let cursor = if opts.cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::WithoutCursor };
     // Asking for fewer frames saves work, but only Windows 11 24H2 and later can: elsewhere the
     // capture would not start at all.
