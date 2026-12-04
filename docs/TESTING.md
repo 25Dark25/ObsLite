@@ -827,3 +827,22 @@ Windows notification headed *Obs Lite* (on the build of #137). The tray icon was
 full colour while recording, and half transparent again once that recording stopped while the
 replay buffer went on. Not verified for this release: notifications and the tray icon on Linux
 outside CI (the Flatpak is built and validated there), and Windows 10.
+
+2026-12-04, release 0.9.5, Windows 11 (the release build of that branch), same PC as release 0.9.4,
+encoding on its Intel GPU (Quick Sync):
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60 | Quick Sync; 1920×1080, 464 frames encoded, 0 lagged |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 0 lagged; replay saved; 35 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| CPU and memory, self-test 20 s 1080p60, 3 runs each alternating with the 0.9.4 release | 2.50–3.58 s of CPU and 229–231 MB at the peak, against 2.55–3.50 s and 224–230 MB for 0.9.4: the same within run-to-run noise. The executable is 7,753,216 bytes (0.9.4: 7,745,536) |
+| Webcam moved while recording, self-test 20 s with `webcam`, 3 runs each alternating with `main` before that change (#142) | 3.83–5.12 s of CPU and 225–226 MB at the peak, against 2.72–4.94 s and 224 MB: the same within run-to-run noise |
+| Automated tests and clippy | 140 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
+
+Checked by hand with this release's changes: with the preview turned off (the build of #141), Obs
+Lite used about half the CPU with its window open (0.2–0.3 % instead of 0.5 %,
+a video playing on screen). The volume sliders showed 100 % in the middle, with a mark there.
+Not verified for this release: moving
+a real webcam while recording (the GPU test `a_moved_webcam_leaves_the_screen_behind_it` covers
+the picture left behind), Linux outside CI (the Flatpak is built and validated there), and
+Windows 10.

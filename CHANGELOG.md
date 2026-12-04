@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-04
+
 ### Added
 
 - *Enable Preview* in the preview's right-click menu: unticked, the preview is not drawn and
@@ -498,7 +500,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/25Dark25/ObsLite/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/25Dark25/ObsLite/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/25Dark25/ObsLite/compare/v0.9.1...v0.9.2
