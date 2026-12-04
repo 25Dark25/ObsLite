@@ -2170,8 +2170,8 @@ const VOLUME_HANDLE_RADIUS: f32 = 7.0;
 /// A mixer volume slider `width` wide: 100 % in the middle, up to +12 dB for a quiet source, with
 /// a mark at 100 %. Drawn here rather than with egui's slider, which jumps to any click: this one
 /// moves only when dragged by its handle, so a stray click changes nothing, and a double click
-/// goes back to 100 %. Only the handle lights up, under the pointer or dragged; with focus (Tab)
-/// the arrow keys step it. Whether it changed.
+/// goes back to 100 %. Only the handle lights up, under the pointer or dragged; the cursor stays
+/// the same. With focus (Tab) the arrow keys step it. Whether it changed.
 fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -> bool {
     const STEP: f32 = 0.05;
     let old = *volume;
@@ -2213,11 +2213,6 @@ fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -
 
     let x = handle_x(*volume);
     let on_handle = response.hover_pos().is_some_and(|p| (p.x - x).abs() <= radius + 2.0);
-    if grab.is_some() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-    } else if on_handle {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-    }
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let corner = ui.visuals().widgets.inactive.corner_radius;
