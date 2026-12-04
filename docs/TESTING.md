@@ -849,3 +849,24 @@ Not verified: Windows 10 itself (the reporter's system; OBS Studio's Display Cap
 duplication there by default), the real Minecraft, a rotated screen and a laptop running Obs Lite on
 its second GPU (both fall back to Windows Graphics Capture, as before), and a window closed and
 reopened by a real game.
+
+2026-12-04, release 0.9.5, Windows 11 (the release build of that branch), same PC as release 0.9.4,
+encoding on its Intel GPU (Quick Sync):
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60 | Quick Sync; 1920×1080 through Desktop Duplication, 472 frames encoded, 0 lagged |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 0 lagged; replay saved; 31 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| CPU and memory, self-test 20 s 1080p60 with a window changing colour every frame on screen, 4 runs each alternating with the 0.9.4 release | 1.92–2.47 s of CPU and 215–216 MB at the peak, against 2.00–2.48 s and 220–221 MB for 0.9.4: the same CPU and 5 MB less memory. In 5 s of that window, Desktop Duplication captured 292 frames and 0.9.4 (Windows Graphics Capture) 235. Runs with whatever else was on screen varied from 1.3 to 4.4 s for both builds, too much to compare. The executable is 7,768,064 bytes (0.9.4: 7,745,536) |
+| Webcam moved while recording, self-test 20 s with `webcam`, 3 runs each alternating with `main` before that change (#142) | 3.83–5.12 s of CPU and 225–226 MB at the peak, against 2.72–4.94 s and 224 MB: the same within run-to-run noise |
+| Automated tests and clippy | 142 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
+
+Checked by hand with this release's changes: with the preview turned off (the build of #141), Obs
+Lite used about half the CPU with its window open (0.2–0.3 % instead of 0.5 %, a video playing on
+screen). A real webcam moved and resized on the preview while recording, and the recording
+followed. The volume sliders showed 100 % in the middle, with a mark there; a click beside the
+handle did not move it, not even for a moment, a drag from the handle did, and a double click
+went back to 100 %. After turning the preview off and on with a new source, the new source was
+shown (#153). Long window titles fit on one line in the *+* menu, and a muted meter is visible.
+Display capture of a game in full screen: see the section above. Not verified for this release:
+Linux outside CI (the Flatpak is built and validated there), and Windows 10.
