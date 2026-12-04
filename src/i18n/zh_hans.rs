@@ -191,4 +191,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "无法导出设置：{}"),
     ("Notifications", "通知"),
     ("Show notifications", "显示通知"),
+    ("Enable Preview", "启用预览"),
+    ("Preview disabled · right-click to enable it", "预览已禁用 · 右键单击以启用"),
 ];
