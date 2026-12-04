@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that moves smoothly and holds its peaks for a moment, and the level next to it shows the volume
   set with the slider instead of the sound's level. Thanks to @moongetsu.
 
+### Fixed
+
+- A muted channel's meter is grey and easy to see again; part of it took the panel's colour and
+  almost disappeared.
+
 ## [0.9.4] - 2026-12-04
 
 ### Added
