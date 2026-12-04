@@ -33,6 +33,10 @@ pub const TEXT: &[(&str, &str)] = &[
         "The source is no longer available. Add another one with the + button.",
         "該來源已無法使用。請用 + 按鈕新增其他來源。",
     ),
+    (
+        "Windows stopped capturing this window. Use Display Capture instead.",
+        "Windows 已停止擷取此視窗。請改用顯示器擷取。",
+    ),
     ("Start / Stop Recording", "開始 / 停止錄影"),
     ("Pause / Resume Recording", "暫停 / 繼續錄影"),
     ("Take Screenshot", "螢幕截圖"),

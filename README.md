@@ -111,8 +111,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   **Right-click a source** for its options: capture the cursor and *Select Region…* to record only
   part of a display or window; remove the application audio or the webcam.
 - **Audio Mixer**: desktop audio and *Mic/Aux*, each with a stereo meter that holds its peaks, a
-  volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; a
-  double click goes back to 100 %), and a mute button (mute also works while recording). If the
+  volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; it
+  moves only when dragged by its handle, and a double click goes back to 100 %), and a mute
+  button (mute also works while recording). If the
   channels together go over the maximum, a limiter lowers the volume at those moments instead of
   letting it distort, and the mixer says so.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
@@ -130,8 +131,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 
 ## Features
 
-- **Display or window capture** through Windows Graphics Capture (the API OBS uses), with or
-  without the cursor.
+- **Display or window capture**, with or without the cursor, through the same Windows APIs as
+  OBS Studio: a display is duplicated (DXGI Desktop Duplication), which also records a game in
+  exclusive full screen; windows go through Windows Graphics Capture.
 - **Desktop audio + microphone** mixed together, with volume, mute, meters and device selection.
 - **Application audio**: the sound of a single application (and its child processes), e.g. a game
   without Discord, as its own mixer channel; desktop audio then leaves that application out, so it
@@ -367,8 +369,8 @@ others), so those search engines recrawl them without waiting.
 ### How it works
 
 ```
-WGC (only when the image changes) ─┐
-webcam (Media Foundation) ─────────┴─► GPU canvas (region crop + webcam overlay)
+screen (Duplication) / window (WGC) ─┐
+webcam (Media Foundation) ───────────┴─► GPU canvas (region crop + webcam overlay)
                                                 │
 recording clock ───────────────────► video thread converts the canvas every 1/fps
                                      to NV12 (GPU video processor, scaling) into a queue
@@ -386,7 +388,8 @@ WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
   (`capture.rs`), GStreamer encoding and MP4 (`encoder.rs`), audio (`audio.rs`), webcam through
   the Camera portal (`camera.rs`), hotkeys through the GlobalShortcuts portal (`hotkeys.rs`), system
   calls (`sys.rs`).
-- `src/win/`: the Windows side: capture sessions (`capture.rs`), canvas, frame queue and encoder
+- `src/win/`: the Windows side: capture sessions (`capture.rs`), display duplication
+  (`duplication.rs`), canvas, frame queue and encoder
   (`encoder.rs`), Media Foundation (`mf.rs`), WASAPI (`audio.rs`), webcam (`camera.rs`), hotkeys
   (`hotkeys.rs`) and system calls (`sys.rs`).
 - `src/hotkeys.rs`: hotkeys as text in the settings; registering them is platform code.

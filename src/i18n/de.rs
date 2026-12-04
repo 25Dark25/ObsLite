@@ -33,6 +33,10 @@ pub const TEXT: &[(&str, &str)] = &[
         "The source is no longer available. Add another one with the + button.",
         "Die Quelle ist nicht mehr verfügbar. Füge mit der Schaltfläche + eine andere hinzu.",
     ),
+    (
+        "Windows stopped capturing this window. Use Display Capture instead.",
+        "Windows hat die Aufnahme dieses Fensters beendet. Nutze stattdessen Bildschirmaufnahme.",
+    ),
     ("Start / Stop Recording", "Aufnahme starten / stoppen"),
     ("Pause / Resume Recording", "Aufnahme pausieren / fortsetzen"),
     ("Take Screenshot", "Screenshot erstellen"),

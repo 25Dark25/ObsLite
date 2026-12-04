@@ -15,8 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Obs Lite uses about half the CPU while its window is open (0.2–0.3 % instead of 0.5 % on the
   test PC, with a video playing on screen). Recording is not affected.
 - The Audio Mixer's volume can go above 100 %, up to +12 dB, for a quiet microphone or source.
-  100 % is now in the middle of the slider, and a double click goes back to it. If the channels
-  together go over the maximum, the limiter keeps the recording from distorting, as before.
+  100 % is now in the middle of the slider, marked, and a double click goes back to it. The
+  sliders move only when dragged by their handle, so a stray click on one changes nothing. If
+  the channels together go over the maximum, the limiter keeps the recording from distorting, as
+  before.
 
 ### Changed
 
@@ -25,6 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Audio Mixer looks more like OBS Studio's: each channel has a stereo meter (left and right)
   that moves smoothly and holds its peaks for a moment, and the level next to it shows the volume
   set with the slider instead of the sound's level. Thanks to @moongetsu.
+
+### Fixed
+
+- Display Capture records games in exclusive full screen, such as Minecraft Java, which were
+  recorded as one frozen picture on Windows 10. Like OBS Studio's, it now duplicates the screen
+  (DXGI Desktop Duplication); it uses the previous way only where that cannot start, and the CPU
+  use stays the same or lower (#146).
+- Window Capture follows a game that closes its window and opens a new one with the same name
+  (when switching between full screen and a window) instead of losing the source; a recording
+  of it still stops and is saved. A window that Windows stops capturing while it is still open
+  now says so, and suggests Display Capture.
+- Long window titles in the *+* menu no longer take two or three lines (the full title shows on
+  hover), and a long source name in the Sources list ends in "…" instead of being cut off.
 
 ## [0.9.4] - 2026-12-04
 
