@@ -156,9 +156,9 @@ pub struct App {
     /// The camera stopping by itself has been dealt with (see `camera_ended`).
     camera_ended_shown: bool,
     meters: [f32; 3],
-    meter_db: [f32; 3],
-    meter_peak_db: [f32; 3],
-    meter_peak_hold: [f32; 3],
+    meter_db: [[f32; 2]; 3],
+    meter_peak_db: [[f32; 2]; 3],
+    meter_peak_hold: [[f32; 2]; 3],
     meter_last: Instant,
     /// For audio inputs to wake the UI when they start to make sound.
     ctx: egui::Context,
@@ -239,9 +239,9 @@ impl App {
             preview: None,
             rec: RecState::Idle,
             meters: [0.0; 3],
-            meter_db: [-60.0; 3],
-            meter_peak_db: [-60.0; 3],
-            meter_peak_hold: [0.0; 3],
+            meter_db: [[-60.0; 2]; 3],
+            meter_peak_db: [[-60.0; 2]; 3],
+            meter_peak_hold: [[0.0; 2]; 3],
             meter_last: Instant::now(),
             ctx: cc.egui_ctx.clone(),
             last_drawn: Instant::now(),
@@ -1460,33 +1460,39 @@ impl App {
             // Disabled devices are not shown, as in OBS.
             let Some(input) = input else {
                 self.meters[i] = 0.0;
-                self.meter_db[i] = -60.0;
-                self.meter_peak_db[i] = -60.0;
-                self.meter_peak_hold[i] = 0.0;
+                self.meter_db[i] = [-60.0; 2];
+                self.meter_peak_db[i] = [-60.0; 2];
+                self.meter_peak_hold[i] = [0.0; 2];
                 continue;
             };
             any = true;
-            let peak = input.shared.peak() * channel_gain(*volume, *muted);
-            let target_db = (20.0 * peak.max(1e-6).log10()).clamp(-60.0, 0.0);
-            // OBS-style smooth exponential ballistics (magnitude integration) + peak hold.
+            let gain = channel_gain(*volume, *muted);
+            let (pl, pr) = input.shared.stereo_peaks();
+            let stereo_peaks = [pl * gain, pr * gain];
+            // OBS-style smooth exponential ballistics (magnitude integration) + peak hold per channel.
             const ATTACK_TAU: f32 = 0.045;
             const RELEASE_TAU: f32 = 0.25;
             const PEAK_FALLOFF_DB_PER_SEC: f32 = 23.53;
-            let tau = if target_db >= self.meter_db[i] { ATTACK_TAU } else { RELEASE_TAU };
-            let alpha = 1.0 - (-dt / tau).exp();
-            self.meter_db[i] = (self.meter_db[i] + (target_db - self.meter_db[i]) * alpha).clamp(-60.0, 0.0);
-            if self.meter_db[i] < -59.9 && target_db <= -60.0 {
-                self.meter_db[i] = -60.0;
+            let mut active_db = -60.0f32;
+            for ch in 0..2 {
+                let target_db = (20.0 * stereo_peaks[ch].max(1e-6).log10()).clamp(-60.0, 0.0);
+                let tau = if target_db >= self.meter_db[i][ch] { ATTACK_TAU } else { RELEASE_TAU };
+                let alpha = 1.0 - (-dt / tau).exp();
+                self.meter_db[i][ch] = (self.meter_db[i][ch] + (target_db - self.meter_db[i][ch]) * alpha).clamp(-60.0, 0.0);
+                if self.meter_db[i][ch] < -59.9 && target_db <= -60.0 {
+                    self.meter_db[i][ch] = -60.0;
+                }
+                if target_db >= self.meter_peak_db[i][ch] {
+                    self.meter_peak_db[i][ch] = target_db;
+                    self.meter_peak_hold[i][ch] = 1.5;
+                } else if self.meter_peak_hold[i][ch] > 0.0 {
+                    self.meter_peak_hold[i][ch] = (self.meter_peak_hold[i][ch] - dt).max(0.0);
+                } else {
+                    self.meter_peak_db[i][ch] =
+                        (self.meter_peak_db[i][ch] - PEAK_FALLOFF_DB_PER_SEC * dt).max(self.meter_db[i][ch]).max(-60.0);
+                }
+                active_db = active_db.max(self.meter_db[i][ch]).max(self.meter_peak_db[i][ch]);
             }
-            if target_db >= self.meter_peak_db[i] {
-                self.meter_peak_db[i] = target_db;
-                self.meter_peak_hold[i] = 1.5;
-            } else if self.meter_peak_hold[i] > 0.0 {
-                self.meter_peak_hold[i] = (self.meter_peak_hold[i] - dt).max(0.0);
-            } else {
-                self.meter_peak_db[i] = (self.meter_peak_db[i] - PEAK_FALLOFF_DB_PER_SEC * dt).max(self.meter_db[i]).max(-60.0);
-            }
-            let active_db = self.meter_db[i].max(self.meter_peak_db[i]);
             self.meters[i] = if active_db <= -60.0 { 0.0 } else { 10.0f32.powf(active_db / 20.0) };
             if active_db > -60.0 {
                 ui.ctx().request_repaint();
@@ -2126,9 +2132,9 @@ fn typed_output_dir(typed: PathBuf, previous: &Path) -> PathBuf {
     if typed.is_absolute() { typed } else { previous.to_owned() }
 }
 
-/// Slider position (0..1) to linear gain; squared for a more natural loudness curve.
+/// Slider position (0..1) to linear gain; cubic curve matching OBS Studio.
 fn channel_gain(volume: f32, muted: bool) -> f32 {
-    if muted { 0.0 } else { volume * volume }
+    if muted { 0.0 } else { volume * volume * volume }
 }
 
 /// `id` if it is one of `devices`.
@@ -2241,14 +2247,16 @@ fn group_title(ui: &mut egui::Ui, title: &str) {
     ui.add_space(4.0);
 }
 
-/// OBS-style volume meter: dim colour zones, lit up to the current level, peak hold, with a dB scale.
-fn meter(ui: &mut egui::Ui, db: f32, peak_db: f32, muted: bool) {
+/// OBS-style stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
+fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool) {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 18.0), Sense::hover());
-    let bar = Rect::from_min_size(rect.min, vec2(width, 7.0));
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+    let bars_top = rect.top();
+    let bar_h = 4.0;
+    let gap = 1.0;
+    let bars_bottom = bars_top + bar_h * 2.0 + gap;
     let painter = ui.painter();
-    let x_of = |db: f32| bar.left() + bar.width() * ((db + 60.0) / 60.0).clamp(0.0, 1.0);
-    let level = x_of(db);
+    let x_of = |db: f32| rect.left() + width * ((db + 60.0) / 60.0).clamp(0.0, 1.0);
     let zones = if muted {
         [
             (-60.0, -20.0, GREY6, GREY4),
@@ -2262,33 +2270,38 @@ fn meter(ui: &mut egui::Ui, db: f32, peak_db: f32, muted: bool) {
             (-9.0, 0.0, RED_DIM, RED),
         ]
     };
-    for (from, to, dim, lit) in zones {
-        let zone = Rect::from_x_y_ranges(x_of(from)..=x_of(to), bar.y_range());
-        painter.rect_filled(zone, 0.0, dim);
-        if level > zone.left() {
-            painter.rect_filled(Rect::from_x_y_ranges(zone.left()..=level.min(zone.right()), bar.y_range()), 0.0, lit);
+    for ch in 0..2 {
+        let y0 = bars_top + ch as f32 * (bar_h + gap);
+        let bar = Rect::from_min_size(pos2(rect.left(), y0), vec2(width, bar_h));
+        let level = x_of(db[ch]);
+        for (from, to, dim, lit) in zones {
+            let zone = Rect::from_x_y_ranges(x_of(from)..=x_of(to), bar.y_range());
+            painter.rect_filled(zone, 0.0, dim);
+            if level > zone.left() {
+                painter.rect_filled(Rect::from_x_y_ranges(zone.left()..=level.min(zone.right()), bar.y_range()), 0.0, lit);
+            }
         }
-    }
-    if !muted && peak_db > -60.0 {
-        let px = x_of(peak_db).clamp(bar.left() + 1.0, bar.right() - 1.0);
-        let peak_color = if peak_db >= -9.0 {
-            RED
-        } else if peak_db >= -20.0 {
-            YELLOW
-        } else {
-            GREEN
-        };
-        painter.line_segment([pos2(px, bar.top()), pos2(px, bar.bottom())], Stroke::new(2.0, peak_color));
+        if !muted && peak_db[ch] > -60.0 {
+            let px = x_of(peak_db[ch]).clamp(bar.left() + 1.0, bar.right() - 1.0);
+            let peak_color = if peak_db[ch] >= -9.0 {
+                RED
+            } else if peak_db[ch] >= -20.0 {
+                YELLOW
+            } else {
+                GREEN
+            };
+            painter.line_segment([pos2(px, bar.top()), pos2(px, bar.bottom())], Stroke::new(2.0, peak_color));
+        }
     }
     for tick in [-60, -50, -40, -30, -20, -10, 0] {
         let x = x_of(tick as f32);
-        painter.line_segment([pos2(x, bar.bottom() + 1.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.0, GREY1));
+        painter.line_segment([pos2(x, bars_bottom + 1.0), pos2(x, bars_bottom + 3.0)], Stroke::new(1.0, GREY1));
         let align = match tick {
             -60 => Align2::LEFT_TOP,
             0 => Align2::RIGHT_TOP,
             _ => Align2::CENTER_TOP,
         };
-        painter.text(pos2(x, bar.bottom() + 3.0), align, tick.to_string(), FontId::proportional(9.0), TEXT_MUTED);
+        painter.text(pos2(x, bars_bottom + 3.0), align, tick.to_string(), FontId::proportional(9.0), TEXT_MUTED);
     }
 }
 
@@ -2682,9 +2695,9 @@ mod tests {
             settings_checked: Instant::now(),
             camera_ended_shown: false,
             meters: [0.0; 3],
-            meter_db: [-60.0; 3],
-            meter_peak_db: [-60.0; 3],
-            meter_peak_hold: [0.0; 3],
+            meter_db: [[-60.0; 2]; 3],
+            meter_peak_db: [[-60.0; 2]; 3],
+            meter_peak_hold: [[0.0; 2]; 3],
             meter_last: Instant::now(),
             ctx: egui::Context::default(),
             last_drawn: Instant::now(),
@@ -3232,9 +3245,9 @@ mod tests {
     }
 
     #[test]
-    fn volume_uses_a_squared_curve() {
+    fn volume_uses_a_cubic_curve() {
         assert_eq!(channel_gain(1.0, false), 1.0);
-        assert_eq!(channel_gain(0.5, false), 0.25);
+        assert_eq!(channel_gain(0.5, false), 0.125);
         assert_eq!(channel_gain(0.0, false), 0.0);
     }
 
