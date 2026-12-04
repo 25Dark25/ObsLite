@@ -21,7 +21,7 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MO
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED,
     DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1,
-    IDXGIOutput1, IDXGIOutputDuplication, IDXGISurface1,
+    DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIOutput, IDXGIOutput1, IDXGIOutputDuplication, IDXGISurface1,
 };
 use windows::Win32::Graphics::Gdi::{DeleteObject, GetMonitorInfoW, HMONITOR, MONITORINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -157,41 +157,57 @@ impl Output {
     /// On `device` if one is given (it must be on that card), else on a new one.
     fn open(monitor: HMONITOR, device: Option<&ID3D11Device>) -> windows::core::Result<(Self, IDXGIOutputDuplication)> {
         unsafe {
-            let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
-            let mut i = 0;
-            while let Ok(adapter) = factory.EnumAdapters1(i) {
-                i += 1;
-                let mut j = 0;
-                while let Ok(output) = adapter.EnumOutputs(j) {
-                    j += 1;
-                    let desc = output.GetDesc()?;
-                    if desc.Monitor != monitor {
-                        continue;
-                    }
-                    if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
-                        return Err(windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, "rotated screen"));
-                    }
-                    let (device, context): (ID3D11Device, ID3D11DeviceContext) = match device {
-                        Some(device) => (device.clone(), device.GetImmediateContext()?),
-                        None => {
-                            let (mut device, mut context) = (None, None);
-                            let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-                            D3D11CreateDevice(&adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), flags, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))?;
-                            (device.expect("D3D11CreateDevice returned no device"), context.expect("D3D11CreateDevice returned no context"))
-                        }
-                    };
-                    // The encoder and the screenshot use the device from other threads.
-                    let lock: ID3D11Multithread = context.cast()?;
-                    let _ = lock.SetMultithreadProtected(true);
-                    let output: IDXGIOutput1 = output.cast()?;
-                    let duplication = output.DuplicateOutput(&device)?;
-                    let origin = (desc.DesktopCoordinates.left, desc.DesktopCoordinates.top);
-                    return Ok((Self { device, context, lock, output, monitor, origin }, duplication));
-                }
+            let (adapter, output, desc) = find(monitor)?;
+            if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
+                return Err(windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, "rotated screen"));
             }
-            Err(windows::core::Error::new(DXGI_ERROR_NOT_FOUND, "screen not found"))
+            let (device, context) = match device {
+                Some(device) => (device.clone(), device.GetImmediateContext()?),
+                None => create_device(&adapter)?,
+            };
+            // The encoder and the screenshot use the device from other threads.
+            let lock: ID3D11Multithread = context.cast()?;
+            let _ = lock.SetMultithreadProtected(true);
+            let output: IDXGIOutput1 = output.cast()?;
+            let duplication = output.DuplicateOutput(&device)?;
+            let origin = (desc.DesktopCoordinates.left, desc.DesktopCoordinates.top);
+            Ok((Self { device, context, lock, output, monitor, origin }, duplication))
         }
     }
+}
+
+/// A device on the graphics card `monitor` is connected to, which can duplicate that screen.
+pub fn device_for(monitor: isize) -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let (adapter, ..) = find(HMONITOR(monitor as *mut _))?;
+    create_device(&adapter)
+}
+
+/// The graphics card `monitor` is connected to, its output there and that output's description.
+fn find(monitor: HMONITOR) -> windows::core::Result<(IDXGIAdapter1, IDXGIOutput, DXGI_OUTPUT_DESC)> {
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+        let mut i = 0;
+        while let Ok(adapter) = factory.EnumAdapters1(i) {
+            i += 1;
+            let mut j = 0;
+            while let Ok(output) = adapter.EnumOutputs(j) {
+                j += 1;
+                let desc = output.GetDesc()?;
+                if desc.Monitor == monitor {
+                    return Ok((adapter, output, desc));
+                }
+            }
+        }
+        Err(windows::core::Error::new(DXGI_ERROR_NOT_FOUND, "screen not found"))
+    }
+}
+
+fn create_device(adapter: &IDXGIAdapter1) -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let (mut device, mut context) = (None, None);
+    unsafe {
+        D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))?;
+    }
+    Ok((device.expect("D3D11CreateDevice returned no device"), context.expect("D3D11CreateDevice returned no context")))
 }
 
 /// Hands on new pictures until `stop` or until `keep` says no, at most `fps` a second.
@@ -210,6 +226,8 @@ fn run(
     let mut picture: Option<Com<ID3D11Texture2D>> = None;
     let mut pointer = Pointer::default();
     let mut next = Instant::now();
+    // Invalid calls since the last picture.
+    let mut invalid_calls = 0;
     while !stop.load(Ordering::Acquire) {
         let now = Instant::now();
         if next > now {
@@ -237,9 +255,11 @@ fn run(
         match unsafe { dup.AcquireNextFrame(100, &mut info, &mut resource) } {
             Ok(()) => {}
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => continue,
-            // Also an invalid call for a duplication made while the screen was still changing mode.
-            // Made again after a moment: while a game changes mode, it can be lost again at once.
-            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST || e.code() == DXGI_ERROR_INVALID_CALL => {
+            // Also an invalid call for a duplication made while the screen was still changing mode
+            // (unless it keeps coming). Made again after a moment: while a game changes mode, it
+            // can be lost again at once.
+            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST || (e.code() == DXGI_ERROR_INVALID_CALL && invalid_calls < 20) => {
+                invalid_calls += u32::from(e.code() == DXGI_ERROR_INVALID_CALL);
                 duplication = None;
                 next = Instant::now() + Duration::from_millis(50);
                 continue;
@@ -247,6 +267,7 @@ fn run(
             Err(e) => return Err(e.to_string()),
         }
         let acquired = Instant::now();
+        invalid_calls = 0;
         // Asked after the picture was taken: one taken when it no longer applies is not used.
         if !keep() {
             let _ = unsafe { dup.ReleaseFrame() };
