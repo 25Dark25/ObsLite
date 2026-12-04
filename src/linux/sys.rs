@@ -107,6 +107,22 @@ pub fn register_app() {
     }
 }
 
+/// Shows `text` in a desktop notification through the Notification portal (which also works in
+/// the sandbox), on its own thread; one that cannot be shown is left out.
+pub fn notify(text: &str) {
+    if cfg!(test) {
+        return;
+    }
+    let text = text.to_owned();
+    thread::spawn(move || {
+        let _ = pollster::block_on(async move {
+            let proxy = ashpd::desktop::notification::NotificationProxy::new().await?;
+            let notification = ashpd::desktop::notification::Notification::new("Obs Lite").body(text.as_str());
+            proxy.add_notification("obs-lite-status", notification).await
+        });
+    });
+}
+
 /// Opens `dir` in the file manager, through the OpenURI portal (which also works in the sandbox).
 pub fn open_folder(dir: &Path) {
     open_with_portal(dir.to_owned(), false);

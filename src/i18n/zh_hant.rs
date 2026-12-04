@@ -189,4 +189,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Export Settings…", "匯出設定…"),
     ("Settings exported to '{}'", "設定已匯出至「{}」"),
     ("Could not export the settings: {}", "無法匯出設定：{}"),
+    ("Notifications", "通知"),
+    ("Show notifications", "顯示通知"),
 ];

@@ -934,7 +934,11 @@ impl App {
             match result {
                 Ok(path) => {
                     self.recording_finished(&path);
-                    self.set_status(tr!("Grabación guardada en '{}'", "Recording saved to '{}'", crate::platform::sys::display_path(&path).display()), Some(path), false)
+                    let msg = tr!("Grabación guardada en '{}'", "Recording saved to '{}'", crate::platform::sys::display_path(&path).display());
+                    if self.config.notifications {
+                        crate::platform::sys::notify(&msg);
+                    }
+                    self.set_status(msg, Some(path), false)
                 }
                 Err(e) => self.set_status(tr!("Error al guardar la grabación: {}", "Error saving the recording: {}", e), None, true),
             }
@@ -944,9 +948,12 @@ impl App {
         self.jobs = running;
         for job in done {
             if let Ok(status) = job.join() {
-                // A recording saved while the replay buffer goes on.
+                // A recording saved while the replay buffer goes on, a replay or a screenshot.
                 if let (false, Some(path)) = (status.error, &status.file) {
                     self.recording_finished(path);
+                    if self.config.notifications {
+                        crate::platform::sys::notify(&status.text);
+                    }
                 }
                 self.status = Some(status);
             }
@@ -1887,6 +1894,9 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 ui.end_row();
                 ui.label(tr!("Bandeja del sistema", "System Tray"));
                 ui.checkbox(&mut c.minimize_to_tray, tr!("Minimizar a la bandeja del sistema", "Minimize to the system tray"));
+                ui.end_row();
+                ui.label(tr!("Notificaciones", "Notifications"));
+                ui.checkbox(&mut c.notifications, tr!("Mostrar notificaciones", "Show notifications"));
                 ui.end_row();
                 // Neither applies on Linux: the Flatpak has no network access, and Wayland
                 // cannot keep a window out of screen captures.

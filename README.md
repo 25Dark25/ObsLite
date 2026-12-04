@@ -60,7 +60,7 @@ measured on 2026-10-29 on the laptop above, Obs Lite built from `main`: both sho
 recording the whole screen with its audio, with VA-API on the Intel GPU at 12 Mbit/s, a keyframe
 every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less memory.
 
-> **Status: early (0.9.3).** Obs Lite has been tested on Windows on a single machine
+> **Status: early (0.9.4).** Obs Lite has been tested on Windows on a single machine
 > (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in a virtual machine (Ubuntu
 > 26.04, GNOME) and on a laptop (Pop!_OS 24.04, COSMIC, Intel and NVIDIA GPUs); see
 > [docs/TESTING.md](docs/TESTING.md) for what was and was not verified. It has
@@ -114,16 +114,16 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   lowers the volume at those moments instead of letting it distort, and the mixer says so.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*.
-- **Settings**: *General* (language, minimize to tray, hide Obs Lite from capture), *Output*
+- **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture), *Output*
   (recording path and quality, maximum replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled
   output resolution and FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
   *Cancel* discards.
 - **Status bar**: messages, CPU usage, dropped frames and the recording indicator with elapsed time.
 - **File**: *Take Screenshot*, *Show Recordings* and *Export Settings*, which saves a copy of the
   settings wherever you choose (see [Configuration](#configuration)).
-- **System tray icon**: grey when idle, in colour while recording or while the replay buffer runs.
-  Its menu starts/stops and pauses recording, starts/stops the replay buffer, saves a replay, takes
-  a screenshot, shows the window or exits; a left click shows the window.
+- **System tray icon**: grey when idle, in colour while recording, half transparent while only the
+  replay buffer runs. Its menu starts/stops and pauses recording, starts/stops the replay buffer,
+  saves a replay, takes a screenshot, shows the window or exits; a left click shows the window.
 
 ## Features
 
@@ -207,7 +207,7 @@ Everything is set from the interface (*Settings* and the docks) and saved in
 `~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: first display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
-update check on, 20 s replay buffer.
+notifications off, update check on, 20 s replay buffer.
 
 *File › Export Settings* saves a copy of the settings in use wherever you choose, as a backup or
 to take them to another copy of Obs Lite. To make the portable version fully portable, for example
@@ -215,6 +215,11 @@ on a USB drive, save it as `settings.json` next to its `obs-lite.exe` (the porta
 that folder in the save window). From its next start, that copy keeps its settings there and leaves
 `%APPDATA%` alone. Without that file nothing changes. The folder must be one Obs Lite can write to,
 so not *Program Files*.
+
+With *Show notifications* on (*Settings › General*), a notification says when a recording, a replay
+or a screenshot has been saved. On Windows the app then registers its name for notifications in
+`HKCU\Software\Classes\AppUserModelId\io.github.25Dark25.ObsLite`; uninstalling removes it, and
+with the portable version it can be deleted by hand.
 
 Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and screenshots likewise
 (`Screenshot 2026-10-16 13-45-02.png`, or `Captura …` in Spanish).
@@ -283,14 +288,14 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify obs-lite-0.9.3-portable-windows-x64.zip.asc obs-lite-0.9.3-portable-windows-x64.zip
+   gpg --verify obs-lite-0.9.4-portable-windows-x64.zip.asc obs-lite-0.9.4-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum obs-lite-0.9.3-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash obs-lite-0.9.3-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum obs-lite-0.9.4-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash obs-lite-0.9.4-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With

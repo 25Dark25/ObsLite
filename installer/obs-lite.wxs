@@ -43,6 +43,8 @@
       <RegistryValue Root="HKCU" Key="Software\obs-lite\Installer" Name="App" Type="integer" Value="1" KeyPath="yes" />
       <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
       <RemoveFolder Id="RemoveUserPrograms" Directory="UserPrograms" On="uninstall" />
+      <!-- Written by the app the first time it shows a notification (see win/sys.rs). -->
+      <RemoveRegistryKey Root="HKCU" Key="Software\Classes\AppUserModelId\io.github.25Dark25.ObsLite" Action="removeOnUninstall" />
     </Component>
 
     <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
