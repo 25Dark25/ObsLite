@@ -209,4 +209,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "設定をエクスポートできませんでした: {}"),
     ("Notifications", "通知"),
     ("Show notifications", "通知を表示"),
+    ("Enable Preview", "プレビューを有効にする"),
+    ("Preview disabled · right-click to enable it", "プレビューは無効です · 右クリックで有効にできます"),
 ];

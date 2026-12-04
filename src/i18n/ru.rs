@@ -212,4 +212,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "Не удалось экспортировать настройки: {}"),
     ("Notifications", "Уведомления"),
     ("Show notifications", "Показывать уведомления"),
+    ("Enable Preview", "Включить предпросмотр"),
+    ("Preview disabled · right-click to enable it", "Предпросмотр отключён · щёлкните правой кнопкой, чтобы включить"),
 ];

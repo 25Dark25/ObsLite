@@ -989,6 +989,10 @@ impl App {
 
     fn update_camera_texture(&mut self, ctx: &egui::Context) {
         let Some(camera) = &self.camera else { return };
+        // Not drawn while the preview is disabled; it catches up when enabled again.
+        if !self.config.preview && !self.picking_region {
+            return;
+        }
         let seq = camera.shared.seq.load(Ordering::Relaxed);
         if self.camera_seq == Some(seq) {
             return;
@@ -1167,6 +1171,9 @@ impl App {
                 screenshot = true;
                 ui.close();
             }
+            if ui.checkbox(&mut self.config.preview, tr!("Habilitar vista previa", "Enable Preview")).clicked() {
+                ui.close();
+            }
         });
         if screenshot {
             self.take_screenshot(ui.ctx());
@@ -1185,6 +1192,11 @@ impl App {
             session.shared.preview_width.store(pixels, Ordering::Relaxed);
         }
         painter.rect_filled(canvas, 0.0, Color32::BLACK);
+        if !self.config.preview && !self.picking_region {
+            let msg = tr!("Vista previa desactivada · clic derecho para activarla", "Preview disabled · right-click to enable it");
+            painter.text(canvas.center(), Align2::CENTER_CENTER, msg, FontId::proportional(15.0), TEXT_MUTED);
+            return;
+        }
         match &self.texture {
             Some(texture) => {
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -2020,11 +2032,13 @@ impl eframe::App for App {
         self.poll(ctx);
         self.save_changed_settings();
         let hidden = preview_hidden(ctx.input(|i| i.viewport().visible()), self.last_drawn.elapsed());
+        // A disabled preview makes no pictures either, except while a region is being picked on it.
+        let no_preview = hidden || (!self.config.preview && !self.picking_region);
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
-            session.shared.preview_hidden.store(hidden, Ordering::Relaxed);
+            session.shared.preview_hidden.store(no_preview, Ordering::Relaxed);
         }
         if let Some(camera) = &self.camera {
-            camera.shared.hidden.store(hidden, Ordering::Relaxed);
+            camera.shared.hidden.store(no_preview, Ordering::Relaxed);
         }
         // The meters fall only while drawn: hidden, they would keep the window waking 15 times a
         // second. They start again from silence when it shows.

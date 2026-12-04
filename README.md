@@ -102,7 +102,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 (in the system's language, on Linux its locale; change it in Settings › General):
 
 - **Preview** on top and, below it, the **Sources**, **Audio Mixer** and **Controls** docks.
-  Right-click the preview to take a screenshot.
+  Right-click the preview to take a screenshot, or untick *Enable Preview* to stop drawing it:
+  Obs Lite then uses about half the CPU while the window is open.
 - **Sources › +**: *Display Capture*, *Window Capture*, *Application Audio Capture* (the sound of
   one application, with its own mixer channel) or *Video Capture Device* (a webcam shown on the
   recording; when not recording, drag it on the preview to move it, or its corner to resize it,
@@ -208,7 +209,7 @@ Everything is set from the interface (*Settings* and the docks) and saved in
 `~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: first display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
-notifications off, update check on, 20 s replay buffer.
+notifications off, preview on, update check on, 20 s replay buffer.
 
 *File › Export Settings* saves a copy of the settings in use wherever you choose, as a backup or
 to take them to another copy of Obs Lite. To make the portable version fully portable, for example

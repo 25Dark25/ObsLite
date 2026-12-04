@@ -139,6 +139,8 @@ pub struct Config {
     pub minimize_to_tray: bool,
     /// A desktop notification when a recording, a replay or a screenshot has been saved.
     pub notifications: bool,
+    /// Show the capture in the preview; off, no preview pictures are made, as when minimized.
+    pub preview: bool,
     /// Ask GitHub for a newer release at start-up.
     pub check_updates: bool,
     /// Release whose start-up dialog the user asked not to see again.
@@ -185,6 +187,7 @@ impl Default for Config {
             hide_from_capture: true,
             minimize_to_tray: false,
             notifications: false,
+            preview: true,
             check_updates: true,
             skipped_version: None,
             output_dir: dirs::video_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from(".")),

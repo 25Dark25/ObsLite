@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- *Enable Preview* in the preview's right-click menu: unticked, the preview is not drawn and
+  Obs Lite uses about half the CPU while its window is open (0.2–0.3 % instead of 0.5 % on the
+  test PC, with a video playing on screen). Recording is not affected.
+
 ### Changed
 
 - The Audio Mixer looks more like OBS Studio's: each channel has a stereo meter (left and right)
