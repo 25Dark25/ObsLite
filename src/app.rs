@@ -1344,7 +1344,7 @@ impl App {
                         ui.menu_button(tr!("Captura de ventana", "Window Capture"), |ui| {
                             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                                 for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Window(_))) {
-                                    if ui.button(&s.label).clicked() {
+                                    if ui.add(egui::Button::new(&s.label).truncate()).on_hover_text(&s.label).clicked() {
                                         chosen = Some(s.id);
                                     }
                                 }
@@ -1354,7 +1354,8 @@ impl App {
                         ui.menu_button(tr!("Captura de audio de aplicación", "Application Audio Capture"), |ui| {
                             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                                 for app in &self.audio_apps {
-                                    if ui.button(format!("{}  ·  {}", app.exe, app.title)).clicked() {
+                                    let text = format!("{}  ·  {}", app.exe, app.title);
+                                    if ui.add(egui::Button::new(&text).truncate()).on_hover_text(&text).clicked() {
                                         app_choice = Some(app.exe.clone());
                                     }
                                 }
@@ -2281,14 +2282,11 @@ fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, content: impl FnOnce(&mut eg
 fn list_row(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
     ui.painter().rect_filled(rect, 3.0, PRIMARY);
-    let clip = rect.shrink2(vec2(8.0, 0.0));
-    ui.painter().with_clip_rect(clip).text(
-        pos2(clip.left(), rect.center().y),
-        Align2::LEFT_CENTER,
-        text,
-        FontId::proportional(13.5),
-        Color32::WHITE,
-    );
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(13.5), Color32::WHITE);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 16.0);
+    let galley = ui.painter().layout_job(job);
+    let top = rect.center().y - galley.size().y / 2.0;
+    ui.painter().galley(pos2(rect.left() + 8.0, top), galley, Color32::WHITE);
     response.on_hover_text(format!("{text}
 {}", tr!("Clic derecho para ver sus opciones", "Right-click for its options")))
 }
