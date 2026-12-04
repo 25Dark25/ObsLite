@@ -114,7 +114,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   lowers the volume at those moments instead of letting it distort, and the mixer says so.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*.
-- **Settings**: *General* (language, minimize to tray, hide Obs Lite from capture), *Output*
+- **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture), *Output*
   (recording path and quality, maximum replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled
   output resolution and FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
   *Cancel* discards.
@@ -207,7 +207,7 @@ Everything is set from the interface (*Settings* and the docks) and saved in
 `~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: first display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
-update check on, 20 s replay buffer.
+notifications off, update check on, 20 s replay buffer.
 
 *File › Export Settings* saves a copy of the settings in use wherever you choose, as a backup or
 to take them to another copy of Obs Lite. To make the portable version fully portable, for example
@@ -215,6 +215,11 @@ on a USB drive, save it as `settings.json` next to its `obs-lite.exe` (the porta
 that folder in the save window). From its next start, that copy keeps its settings there and leaves
 `%APPDATA%` alone. Without that file nothing changes. The folder must be one Obs Lite can write to,
 so not *Program Files*.
+
+With *Show notifications* on (*Settings › General*), a notification says when a recording, a replay
+or a screenshot has been saved. On Windows the app then registers its name for notifications in
+`HKCU\Software\Classes\AppUserModelId\io.github.25Dark25.ObsLite`; uninstalling removes it, and
+with the portable version it can be deleted by hand.
 
 Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and screenshots likewise
 (`Screenshot 2026-10-16 13-45-02.png`, or `Captura …` in Spanish).

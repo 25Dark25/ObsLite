@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Notifications, off by default: with *Settings › General › Show notifications* on, a desktop
+  notification says when a recording, a replay or a screenshot has been saved, also while a game
+  or another window covers Obs Lite. Thanks to @moongetsu.
+
 ## [0.9.3] - 2026-11-28
 
 ### Fixed

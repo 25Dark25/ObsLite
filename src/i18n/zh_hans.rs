@@ -190,5 +190,5 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Settings exported to '{}'", "设置已导出到“{}”"),
     ("Could not export the settings: {}", "无法导出设置：{}"),
     ("Notifications", "通知"),
-    ("Show desktop notifications for recordings and replays", "显示录制和回放的桌面通知"),
+    ("Show notifications", "显示通知"),
 ];

@@ -221,20 +221,22 @@ pub fn install_and_restart(msi: &Path, exe: &Path) -> Result<(), String> {
     Command::new(system.join("cmd.exe")).raw_arg(line).creation_flags(CREATE_NO_WINDOW).spawn().map(drop).map_err(|e| e.to_string())
 }
 
-/// Shows a native Windows 10/11 toast notification via WinRT `ToastNotificationManager`.
-/// Registers a per-user `AppUserModelId` in HKCU so unpackaged/portable builds work too.
-pub fn notify(_window: Option<isize>, title: &str, body: &str) {
+/// Shows `text` in a Windows toast notification, on its own thread; one that cannot be shown is
+/// left out. Windows heads it with the app's name, registered per user in HKCU (the installer
+/// removes it on uninstall), so the portable version shows it too.
+pub fn notify(text: &str) {
     if cfg!(test) {
         return;
     }
-    let title = title.to_owned();
-    let body = body.to_owned();
+    let text = text.to_owned();
     std::thread::spawn(move || {
-        let _ = show_toast(&title, &body);
+        // WinRT needs COM on the calling thread.
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        let _ = show_toast(&text);
     });
 }
 
-fn show_toast(title: &str, body: &str) -> windows::core::Result<()> {
+fn show_toast(text: &str) -> windows::core::Result<()> {
     use std::sync::Once;
     use windows::Data::Xml::Dom::XmlDocument;
     use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
@@ -244,11 +246,7 @@ fn show_toast(title: &str, body: &str) -> windows::core::Result<()> {
     static REGISTERED: Once = Once::new();
     REGISTERED.call_once(|| register_aumid(AUMID, "Obs Lite"));
 
-    let xml = format!(
-        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
-        escape_xml(title),
-        escape_xml(body),
-    );
+    let xml = format!("<toast><visual><binding template=\"ToastGeneric\"><text>{}</text></binding></visual></toast>", escape_xml(text));
     let doc = XmlDocument::new()?;
     doc.LoadXml(&HSTRING::from(xml))?;
     let toast = ToastNotification::CreateToastNotification(&doc)?;

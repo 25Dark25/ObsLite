@@ -561,9 +561,6 @@ impl App {
         // Saved now, so the next start can repair the file if Obs Lite stops while writing it.
         self.config.last_recording = Some(path);
         self.config.save();
-        if self.config.notifications {
-            crate::platform::sys::notify(self.native_window, "Obs Lite", tr!("Grabando", "Recording"));
-        }
     }
 
     fn start_replay(&mut self, ctx: &egui::Context) {
@@ -931,7 +928,7 @@ impl App {
                     self.recording_finished(&path);
                     let msg = tr!("Grabación guardada en '{}'", "Recording saved to '{}'", crate::platform::sys::display_path(&path).display());
                     if self.config.notifications {
-                        crate::platform::sys::notify(self.native_window, "Obs Lite", &msg);
+                        crate::platform::sys::notify(&msg);
                     }
                     self.set_status(msg, Some(path), false)
                 }
@@ -943,11 +940,11 @@ impl App {
         self.jobs = running;
         for job in done {
             if let Ok(status) = job.join() {
-                // A recording saved while the replay buffer goes on.
+                // A recording saved while the replay buffer goes on, a replay or a screenshot.
                 if let (false, Some(path)) = (status.error, &status.file) {
                     self.recording_finished(path);
                     if self.config.notifications {
-                        crate::platform::sys::notify(self.native_window, "Obs Lite", &status.text);
+                        crate::platform::sys::notify(&status.text);
                     }
                 }
                 self.status = Some(status);
@@ -1844,7 +1841,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 ui.checkbox(&mut c.minimize_to_tray, tr!("Minimizar a la bandeja del sistema", "Minimize to the system tray"));
                 ui.end_row();
                 ui.label(tr!("Notificaciones", "Notifications"));
-                ui.checkbox(&mut c.notifications, tr!("Mostrar notificaciones de escritorio para grabaciones y repeticiones", "Show desktop notifications for recordings and replays"));
+                ui.checkbox(&mut c.notifications, tr!("Mostrar notificaciones", "Show notifications"));
                 ui.end_row();
                 // Neither applies on Linux: the Flatpak has no network access, and Wayland
                 // cannot keep a window out of screen captures.

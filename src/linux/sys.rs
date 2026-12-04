@@ -107,17 +107,17 @@ pub fn register_app() {
     }
 }
 
-/// Shows a desktop notification through the XDG Notification portal.
-pub fn notify(_window: Option<isize>, title: &str, body: &str) {
+/// Shows `text` in a desktop notification through the Notification portal (which also works in
+/// the sandbox), on its own thread; one that cannot be shown is left out.
+pub fn notify(text: &str) {
     if cfg!(test) {
         return;
     }
-    let title = title.to_owned();
-    let body = body.to_owned();
+    let text = text.to_owned();
     thread::spawn(move || {
         let _ = pollster::block_on(async move {
             let proxy = ashpd::desktop::notification::NotificationProxy::new().await?;
-            let notification = ashpd::desktop::notification::Notification::new(&title).body(body.as_str());
+            let notification = ashpd::desktop::notification::Notification::new("Obs Lite").body(text.as_str());
             proxy.add_notification("obs-lite-status", notification).await
         });
     });
