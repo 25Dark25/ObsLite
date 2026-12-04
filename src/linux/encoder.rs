@@ -128,7 +128,8 @@ pub struct Encoder {
     audio_frames: Mutex<u64>,
     /// As `Inner::video_failed`, for the audio pipeline.
     audio_failed: AtomicBool,
-    overlay: Option<Place>,
+    /// Where the webcam goes; it can move while recording (see `set_overlay_place`).
+    overlay: Mutex<Option<Place>>,
     name: String,
 }
 
@@ -312,7 +313,7 @@ impl Encoder {
             audio,
             audio_frames: Mutex::new(0),
             audio_failed: AtomicBool::new(false),
-            overlay: s.overlay,
+            overlay: Mutex::new(s.overlay),
             name,
         })
     }
@@ -355,7 +356,15 @@ impl Encoder {
 
     /// Where a `camera`-sized webcam picture goes on the recording, if there is an overlay.
     pub fn overlay_rect(&self, camera: (u32, u32)) -> Option<PixelRect> {
-        self.overlay.map(|place| camera::overlay_rect(self.inner.input, camera, place))
+        self.overlay.lock().unwrap().map(|place| camera::overlay_rect(self.inner.input, camera, place))
+    }
+
+    /// Moves or resizes the webcam on the recording: the next webcam picture goes to `place`.
+    /// Each frame is composed afresh from the screen, so the old place leaves nothing behind.
+    pub fn set_overlay_place(&self, place: Place) {
+        if let Some(current) = self.overlay.lock().unwrap().as_mut() {
+            *current = place;
+        }
     }
 
     /// The camera stopped: its last picture is no longer put on the recording.

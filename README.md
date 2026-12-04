@@ -105,7 +105,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   Right-click the preview to take a screenshot.
 - **Sources › +**: *Display Capture*, *Window Capture*, *Application Audio Capture* (the sound of
   one application, with its own mixer channel) or *Video Capture Device* (a webcam shown on the
-  recording; when not recording, drag it on the preview to move it, or its corner to resize it,
+  recording; drag it on the preview to move it, or its corner to resize it, also while recording,
   and it stays there).
   **Right-click a source** for its options: capture the cursor and *Select Region…* to record only
   part of a display or window; remove the application audio or the webcam.
@@ -153,7 +153,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
 - **Region recording**: drag a rectangle on the preview to record only that part (cropped on the GPU).
 - **Webcam overlay** (picture-in-picture) anywhere and at any size, placed by dragging it on the
-  preview and kept for the next start.
+  preview, also while recording, and kept for the next start.
 - **Screenshots** as full-resolution PNG, with the region and webcam applied.
 - **Microphone noise suppression** with RNNoise, like OBS's filter.
 - **Configurable global hotkeys** for start/stop, pause/resume, the replay buffer, saving a replay,

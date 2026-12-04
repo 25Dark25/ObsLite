@@ -1206,10 +1206,7 @@ impl App {
             let at = camera::overlay_rect((area.width, area.height), (size[0] as u32, size[1] as u32), place);
             let rect = region_rect(Region { x: area.x + at.0, y: area.y + at.1, width: at.2, height: at.3 }, canvas, source);
             painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            // Like every other setting, not while a recording or the replay buffer runs.
-            if !self.is_session_active() {
-                self.move_camera(ui, &painter, rect, at, (area.width, area.height), source.0 as f32 / canvas.width());
-            }
+            self.move_camera(ui, &painter, rect, at, (area.width, area.height), source.0 as f32 / canvas.width());
         }
         if self.picking_region {
             self.pick_region(ui, &response, &painter, canvas, source);
@@ -1229,14 +1226,24 @@ impl App {
         if body.drag_started() || corner.drag_started() {
             self.camera_drag = Some(CameraDrag { from: at, resize: corner.drag_started(), moved: egui::Vec2::ZERO });
         }
+        let mut moved_to = None;
         if let Some(drag) = &mut self.camera_drag {
             drag.moved += body.drag_delta() + corner.drag_delta();
+            let place = drag.place(area, drag.moved * scale);
             if let Some(camera) = &mut self.config.camera {
-                camera.place = drag.place(area, drag.moved * scale);
+                camera.place = place;
+                moved_to = Some(place);
             }
             if body.drag_stopped() || corner.drag_stopped() || !(body.dragged() || corner.dragged()) {
                 self.camera_drag = None;
             }
+        }
+        // While recording or with the replay buffer on, the webcam moves there too.
+        if let Some(place) = moved_to
+            && let Some(session) = self.active_session()
+            && let Some(encoder) = session.shared.encoder.lock().unwrap().as_ref()
+        {
+            encoder.set_overlay_place(place);
         }
         if resizing || self.camera_drag.as_ref().is_some_and(|d| d.resize) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
