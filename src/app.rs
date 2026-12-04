@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Align2, Button, Color32, ComboBox, CornerRadius, FontId, Layout, Margin, Rect, RichText, Sense,
-    Slider, Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+    Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
 
 use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
@@ -40,6 +40,8 @@ const GREY8: Color32 = Color32::from_rgb(0x13, 0x14, 0x1A);
 const PRIMARY: Color32 = Color32::from_rgb(0x28, 0x4C, 0xB8);
 const PRIMARY_LIGHT: Color32 = Color32::from_rgb(0x47, 0x6B, 0xD7);
 const TEXT_MUTED: Color32 = Color32::from_rgb(0x96, 0x96, 0x96);
+/// The mixer's icons and slider handles.
+const TEXT_LIGHT: Color32 = Color32::from_rgb(0xE8, 0xEA, 0xF0);
 const RED: Color32 = Color32::from_rgb(0xE3, 0x3B, 0x57);
 const YELLOW: Color32 = Color32::from_rgb(0xE5, 0xAF, 0x24);
 const GREEN: Color32 = Color32::from_rgb(0x37, 0xD2, 0x47);
@@ -1526,7 +1528,8 @@ impl App {
                 "-inf dB".to_owned()
             } else {
                 let db = 20.0 * vol_gain.log10();
-                if db >= 0.05 { format!("+{db:.1} dB") } else { format!("{db:.1} dB") }
+                // A drag that ends a hair off 100 % is still 0.0 dB, not -0.0.
+                if db.abs() < 0.05 { "0.0 dB".to_owned() } else if db > 0.0 { format!("+{db:.1} dB") } else { format!("{db:.1} dB") }
             };
 
             ui.horizontal(|ui| {
@@ -1540,30 +1543,8 @@ impl App {
             });
             meter(ui, self.meter_db[i], self.meter_peak_db[i], *muted);
             ui.horizontal(|ui| {
-                let changed = ui
-                    .scope(|ui| {
-                        let fill = if *muted { GREY3 } else { PRIMARY_LIGHT };
-                        ui.visuals_mut().selection.bg_fill = fill;
-                        ui.visuals_mut().widgets.inactive.bg_fill = GREY7;
-                        ui.visuals_mut().widgets.hovered.bg_fill = GREY6;
-                        ui.visuals_mut().widgets.active.bg_fill = GREY6;
-                        ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(0xE8, 0xEA, 0xF0));
-                        ui.visuals_mut().widgets.hovered.fg_stroke = Stroke::new(1.5, Color32::WHITE);
-                        ui.visuals_mut().widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
-                        ui.spacing_mut().slider_width = (ui.available_width() - 40.0).max(60.0);
-                        // 100 % in the middle, up to +12 dB for a quiet source; a double click
-                        // goes back to 100 %. A mark at 100 %, drawn under the slider so it shows
-                        // above and below the rail and the handle covers it.
-                        let mark = ui.painter().add(egui::Shape::Noop);
-                        let slider = ui.add(Slider::new(volume, 0.0..=MAX_VOLUME).show_value(false).trailing_fill(true));
-                        let c = slider.rect.center();
-                        ui.painter().set(mark, egui::Shape::line_segment([pos2(c.x, c.y - 8.0), pos2(c.x, c.y + 8.0)], Stroke::new(1.5, TEXT_MUTED)));
-                        if slider.double_clicked() {
-                            *volume = 1.0;
-                        }
-                        slider.changed() || slider.double_clicked()
-                    })
-                    .inner;
+                let width = (ui.available_width() - 40.0).max(60.0);
+                let changed = volume_slider(ui, volume, *muted, width);
                 let tip = if *muted { tr!("Quitar silencio", "Unmute") } else { tr!("Silenciar", "Mute") };
                 let toggled = mute_button(ui, *muted).on_hover_text(tip).clicked();
                 if toggled {
@@ -2183,6 +2164,72 @@ fn typed_output_dir(typed: PathBuf, previous: &Path) -> PathBuf {
     if typed.is_absolute() { typed } else { previous.to_owned() }
 }
 
+/// The volume sliders' handle, a little smaller than egui's (9.6 at this height).
+const VOLUME_HANDLE_RADIUS: f32 = 7.0;
+
+/// A mixer volume slider `width` wide: 100 % in the middle, up to +12 dB for a quiet source, with
+/// a mark at 100 %. Drawn here rather than with egui's slider, which jumps to any click: this one
+/// moves only when dragged by its handle, so a stray click changes nothing, and a double click
+/// goes back to 100 %. Only the handle lights up, under the pointer or dragged; the cursor stays
+/// the same. With focus (Tab) the arrow keys step it. Whether it changed.
+fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -> bool {
+    const STEP: f32 = 0.05;
+    let old = *volume;
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, ui.spacing().interact_size.y), egui::Sense::click_and_drag());
+    let radius = VOLUME_HANDLE_RADIUS;
+    let track = rect.left() + radius..=rect.right() - radius;
+    let handle_x = |v: f32| egui::remap_clamp(v, 0.0..=MAX_VOLUME, track.clone());
+
+    // Where the handle was taken, from its center, kept for the drag; none if taken beside it.
+    let grab_id = response.id.with("grab");
+    if response.drag_started() {
+        let offset = ui.input(|i| i.pointer.press_origin()).map(|p| p.x - handle_x(old)).filter(|o| o.abs() <= radius + 2.0);
+        ui.data_mut(|d| d.insert_temp(grab_id, offset));
+    }
+    let grab = ui.data(|d| d.get_temp::<Option<f32>>(grab_id)).flatten().filter(|_| response.dragged());
+    if let (Some(offset), Some(p)) = (grab, response.interact_pointer_pos()) {
+        *volume = egui::remap_clamp(p.x - offset, track.clone(), 0.0..=MAX_VOLUME);
+    }
+    if response.drag_stopped() {
+        ui.data_mut(|d| d.remove::<Option<f32>>(grab_id));
+    }
+    if response.double_clicked() {
+        *volume = 1.0;
+    }
+    if response.has_focus() {
+        // The arrows step the volume instead of moving the focus.
+        let filter = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, filter));
+        let steps = ui.input(|i| i.num_presses(egui::Key::ArrowRight) as f32 - i.num_presses(egui::Key::ArrowLeft) as f32);
+        if steps != 0.0 {
+            // On whole steps, so that 100 % stays exactly 100 %.
+            *volume = ((*volume / STEP).round() + steps).clamp(0.0, MAX_VOLUME / STEP) * STEP;
+        }
+    }
+    if *volume != old {
+        response.mark_changed();
+    }
+    response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*volume), ""));
+
+    let x = handle_x(*volume);
+    let on_handle = response.hover_pos().is_some_and(|p| (p.x - x).abs() <= radius + 2.0);
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let corner = ui.visuals().widgets.inactive.corner_radius;
+        let y = rect.center().y;
+        // The mark first, so it shows above and below the rail and the handle covers it.
+        painter.line_segment([pos2(rect.center().x, y - radius), pos2(rect.center().x, y + radius)], Stroke::new(1.5, TEXT_MUTED));
+        let rail_radius = ui.spacing().slider_rail_height / 2.0;
+        let rail = Rect::from_min_max(pos2(rect.left(), y - rail_radius), pos2(rect.right(), y + rail_radius));
+        painter.rect_filled(rail, corner, GREY7);
+        painter.rect_filled(Rect::from_min_max(rail.min, pos2(x, rail.max.y)), corner, if muted { GREY3 } else { PRIMARY_LIGHT });
+        let lit = grab.is_some() || on_handle || response.has_focus();
+        let (fill, stroke, grow) = if lit { (GREY6, Stroke::new(1.5, Color32::WHITE), 1.0) } else { (GREY7, Stroke::new(1.0, TEXT_LIGHT), 0.0) };
+        painter.circle(pos2(x, y), radius + grow, fill, stroke);
+    }
+    *volume != old
+}
+
 /// Slider position (0..MAX_VOLUME) to linear gain; squared for a more natural loudness curve.
 fn channel_gain(volume: f32, muted: bool) -> f32 {
     if muted { 0.0 } else { volume * volume }
@@ -2408,7 +2455,7 @@ fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
             .fill(if muted { RED_DIM } else { GREY4 }),
     );
     let c = response.rect.center() - vec2(2.5, 0.0);
-    let color = if muted { RED } else { Color32::from_rgb(0xE8, 0xEA, 0xF0) };
+    let color = if muted { RED } else { TEXT_LIGHT };
     let painter = ui.painter();
 
     // Rounded speaker base + tapered cone.
@@ -3241,6 +3288,90 @@ mod tests {
         assert_eq!(system_kind(Some(InputKind::Application(42)), None), InputKind::SystemExcept(42));
         assert_eq!(system_kind(None, None), InputKind::System, "no application captured");
         assert_eq!(system_kind(Some(InputKind::Application(42)), Some("speakers")), InputKind::System, "a chosen output device");
+    }
+
+    #[test]
+    fn the_volume_slider_moves_only_when_dragged_by_its_handle() {
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut volume = 1.0;
+        // One frame with these events; returns where the slider is.
+        let mut frame = |events: Vec<egui::Event>, volume: &mut f32| {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 100.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut rect = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                volume_slider(ui, volume, false, 200.0);
+                rect = ui.min_rect();
+            });
+            output.textures_delta.clear(); // no renderer
+            // Where the handle is drawn.
+            let handle = output.shapes.iter().find_map(|c| match &c.shape {
+                egui::Shape::Circle(circle) => Some(circle.center.x),
+                _ => None,
+            });
+            (rect, handle.unwrap_or(f32::NAN))
+        };
+        fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+        }
+        fn click(frame: &mut impl FnMut(Vec<egui::Event>, &mut f32) -> (Rect, f32), pos: egui::Pos2, volume: &mut f32) {
+            frame(vec![egui::Event::PointerMoved(pos)], volume);
+            frame(vec![button(pos, true)], volume);
+            frame(vec![button(pos, false)], volume);
+        }
+
+        let (rect, at_100) = frame(vec![], &mut volume);
+        assert!((at_100 - rect.center().x).abs() < 0.5, "100 % is drawn in the middle");
+        // A click on the rail beside the handle changes nothing, not even for a frame while held.
+        let beside = pos2(rect.left() + rect.width() * 0.85, rect.center().y);
+        frame(vec![egui::Event::PointerMoved(beside)], &mut volume);
+        for (events, when) in [(vec![button(beside, true)], "pressed"), (vec![], "held"), (vec![button(beside, false)], "released")] {
+            let (_, drawn) = frame(events, &mut volume);
+            assert_eq!(volume, 1.0, "{when} beside the handle");
+            assert_eq!(drawn, at_100, "{when} beside the handle, the handle is drawn where it was");
+        }
+
+        // Taken a little right of its center and dragged 50 points: it moves 50 points, no jump.
+        let handle = rect.center() + vec2(3.0, 0.0);
+        frame(vec![egui::Event::PointerMoved(handle)], &mut volume);
+        frame(vec![button(handle, true)], &mut volume);
+        frame(vec![egui::Event::PointerMoved(handle + vec2(20.0, 0.0))], &mut volume);
+        frame(vec![egui::Event::PointerMoved(handle + vec2(50.0, 0.0))], &mut volume);
+        frame(vec![button(handle + vec2(50.0, 0.0), false)], &mut volume);
+        let track = rect.width() - 2.0 * VOLUME_HANDLE_RADIUS;
+        let dragged = 1.0 + 50.0 / track * MAX_VOLUME;
+        assert!((volume - dragged).abs() < 0.01, "dragged to {volume}, expected {dragged}");
+
+        // Pressed beside the handle and dragged: nothing either.
+        let start = pos2(rect.left() + rect.width() * 0.1, rect.center().y);
+        frame(vec![egui::Event::PointerMoved(start)], &mut volume);
+        frame(vec![button(start, true)], &mut volume);
+        frame(vec![egui::Event::PointerMoved(start + vec2(40.0, 0.0))], &mut volume);
+        frame(vec![button(start + vec2(40.0, 0.0), false)], &mut volume);
+        assert!((volume - dragged).abs() < 0.01, "a drag from beside the handle moved it to {volume}");
+
+        // A double click anywhere on it goes back to 100 %.
+        click(&mut frame, start, &mut volume);
+        click(&mut frame, start, &mut volume);
+        assert_eq!(volume, 1.0, "a double click goes back to 100 %");
+
+        // Reached with Tab, the right arrow steps it up.
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let right = key(egui::Key::ArrowRight);
+        frame(vec![key(egui::Key::Tab)], &mut volume);
+        frame(vec![right.clone()], &mut volume);
+        frame(vec![right], &mut volume);
+        assert!((volume - 1.1).abs() < 1e-4, "two steps up: {volume}");
+        let left = key(egui::Key::ArrowLeft);
+        frame(vec![left.clone()], &mut volume);
+        frame(vec![left], &mut volume);
+        assert_eq!(volume, 1.0, "two steps down again: exactly 100 %");
     }
 
     #[test]

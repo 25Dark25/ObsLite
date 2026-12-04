@@ -111,8 +111,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   **Right-click a source** for its options: capture the cursor and *Select Region…* to record only
   part of a display or window; remove the application audio or the webcam.
 - **Audio Mixer**: desktop audio and *Mic/Aux*, each with a stereo meter that holds its peaks, a
-  volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; a
-  double click goes back to 100 %), and a mute button (mute also works while recording). If the
+  volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; it
+  moves only when dragged by its handle, and a double click goes back to 100 %), and a mute
+  button (mute also works while recording). If the
   channels together go over the maximum, a limiter lowers the volume at those moments instead of
   letting it distort, and the mixer says so.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
