@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   notification says when a recording, a replay or a screenshot has been saved, also while a game
   or another window covers Obs Lite. Thanks to @moongetsu.
 
+### Changed
+
+- The tray icon is half transparent while only the replay buffer runs, so it no longer looks the
+  same as while recording. Thanks to @moongetsu.
+
 ## [0.9.3] - 2026-11-28
 
 ### Fixed
