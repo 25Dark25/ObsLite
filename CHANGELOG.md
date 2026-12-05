@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another screen. The screens keep their numbers, so a saved choice still finds its screen.
   Thanks to @luvmad.
 
+### Fixed
+
+- A folder path copied in another app can be pasted into *Settings › Output › Recording Path*
+  with Ctrl+V, and the path there can be copied out with Ctrl+C; before, both only worked inside
+  Obs Lite. The Windows executable grows by 64 KB. Thanks to @luvmad.
+
 ## [0.9.6] - 2026-12-05
 
 ### Fixed

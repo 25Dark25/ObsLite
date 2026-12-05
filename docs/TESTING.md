@@ -926,3 +926,14 @@ Private memory the same (98–100 MB with the window open, 276 MB recording). Th
 meter in a screenshot taken 0.3 s later, and the recording timer kept counting. Three recordings of
 about 13.5 s from the window with each build, the square on screen: 807–819 frames, 60.0 fps in
 every file.
+
+2026-12-05, the system clipboard in text fields (eframe's `clipboard` feature), Windows 11 on the
+same PC, release builds:
+
+| Check | Result |
+|---|---|
+| A path put on the clipboard by another program, then *Ctrl+A* and *Ctrl+V* in *Settings › Output › Recording Path* | Pasted with the change; with `main` nothing happened (the old path stayed selected) |
+| *Ctrl+A* and *Ctrl+C* in that field, then the clipboard read by another program | The field's path |
+| Executable | 7,857,152 bytes against 7,791,616 for `main` (+64 KB) |
+
+Not verified: Linux outside CI (X11 and Wayland get their own clipboard crates, built in CI).
