@@ -975,3 +975,17 @@ cut, a self-test of 80 s while a 440 Hz tone of 4 s played 14 times with 1.2 s o
 |---|---|---|
 | 20 ms | 10 ms of sound 6 times, 20 ms 7 times, 30 ms once | One of 4.7 ms, in the middle of a tone |
 | 10 ms | 10 ms of sound all 14 times | None |
+
+2026-12-05, tray-icon 0.28.0 (menu crate muda 0.22.2), Windows 11 on the same PC, a release build,
+through the real tray icon (in the hidden icons):
+
+| Check | Result |
+|---|---|
+| Right-click menu | 7 items in Spanish; *Pause* and *Save replay* greyed out while idle |
+| *Start recording* from the menu | Recording starts; the icon's tooltip says it is recording; the menu offers *Stop recording* and *Pause* |
+| *Stop recording* from the menu | The file is finished; a recording started and stopped from the menu had every frame (6 s at 60 fps) |
+| *Take screenshot* from the menu | PNG saved in the output folder |
+| Left click on the icon with the window minimized | The window comes back |
+| *Exit* from the menu | Obs Lite exits |
+| CPU cycles with the window open and the preview on, 20 s, 3 runs each against `main` | The same within run-to-run noise (the window's thread 13.5 million cycles a second in both) |
+| Executable | 7,853,568 bytes against 7,855,616 (2 KB smaller) |
