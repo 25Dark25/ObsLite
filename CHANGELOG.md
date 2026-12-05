@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-05
+
 ### Changed
 
 - Obs Lite wakes up less often, so it uses less CPU: while recording with silent meters the
@@ -15,12 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   50 ms. On the Windows test PC the desktop sound's thread went from 1.1 % to 0.6 % of one core,
   and while recording 1080p60 from the window the window's thread went from 2.5 % to 0.7 %.
   Thanks to @luvmad.
-- The main screen comes first among the screens, so it is the one Obs Lite starts with when no
-  source was chosen yet; on a PC whose screens Windows lists in another order, it started with
-  another screen. The screens keep their numbers, so a saved choice still finds its screen.
-  Thanks to @luvmad.
-- The interface library, egui, is updated to 0.38. The Windows executable grows by 367 KB, to
-  about 8 MB.
+- On Windows, the main screen comes first among the screens, so it is the one Obs Lite starts
+  with when no source was chosen yet; on a PC whose screens Windows lists in another order, it
+  started with another screen. The screens keep their numbers, so a saved choice still finds its
+  screen. Thanks to @luvmad.
+- The interface library, egui, is updated to 0.38: Japanese and Chinese text now sits on the
+  same line as the Latin text next to it, instead of a few pixels higher. The Windows executable
+  grows by 367 KB, to about 8 MB.
 
 ### Fixed
 
@@ -29,12 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   about a quarter of the frames: Obs Lite waited for each new desktop picture holding the
   graphics device, and making and encoding the frames had to wait for it, at times for hundreds
   of milliseconds. It now looks for the new picture without waiting, as OBS Studio does; the same
-  test records every frame (1854 of 1854 in 31 s). Recording uses about 5-15 % more CPU, mostly
-  to encode the frames that were lost before (per frame, a fifth to a quarter less); with the
-  window open and not recording it uses less. Thanks to @luvmad, who suggested it.
-- On Windows a recording starts when it is started: before, it began more than a second late
-  (1.5 s on the test PC for the first recording since Obs Lite opened, 0.4 s for later ones), and
-  what the screen showed meanwhile was not in the file. The graphics card's encoders are now
+  test records every frame (1854 of 1854 in 31 s), and a screen changing every frame, where 28 %
+  of the frames were lost, now loses none. Recording uses about 5-15 % more CPU, mostly to encode
+  the frames that were lost before (per frame, a fifth to a quarter less); with the window open
+  and not recording it uses less. Thanks to @luvmad, who suggested it.
+- On Windows a recording starts when it is started: before, it began late (1.5 s on the test PC
+  for the first recording since Obs Lite opened, 0.4 s for later ones), and what the screen
+  showed meanwhile was not in the file. The graphics card's encoders are now
   looked up once, in the background when Obs Lite opens, instead of at the start of every
   recording. The CPU and memory use stay the same.
 - A folder path copied in another app can be pasted into *Settings › Output › Recording Path*
@@ -560,7 +564,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...HEAD
+[0.9.7]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/25Dark25/ObsLite/compare/v0.9.3...v0.9.4
