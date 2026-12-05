@@ -333,11 +333,13 @@ impl Config {
         let ours = changed && (self.last_recording.is_some() || on_disk == self.last_recording_on_disk);
         if !ours {
             self.last_recording = on_disk;
+            self.last_recording_on_disk = self.last_recording.clone();
         }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = write_replacing(path, json.as_bytes());
+        if let Ok(json) = serde_json::to_string_pretty(self)
+            && write_replacing(path, json.as_bytes()).is_ok()
+        {
+            self.last_recording_on_disk = self.last_recording.clone();
         }
-        self.last_recording_on_disk = self.last_recording.clone();
     }
 }
 
@@ -452,6 +454,59 @@ mod tests {
         assert!(write_replacing(&path, b"lost").is_err());
         assert_eq!(fs::read(&path).unwrap(), b"new");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_does_not_forget_the_recording_before_a_retry() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-retry-save-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut config = Config::default();
+        config.save_to(&path);
+        config.last_recording = Some(PathBuf::from("rec.mp4"));
+        // A directory in the way makes creating the temporary settings file fail.
+        fs::create_dir(new_file(&path)).unwrap();
+        config.save_to(&path);
+        assert_eq!(Config::load_from(&path).last_recording, None);
+        fs::remove_dir(new_file(&path)).unwrap();
+        config.save_to(&path);
+        let saved = Config::load_from(&path).last_recording;
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(saved, Some(PathBuf::from("rec.mp4")));
+    }
+
+    #[test]
+    fn a_failed_save_does_not_replace_a_newer_recording_from_another_instance() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-retry-other-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let (mut first, mut second) = (Config::default(), Config::default());
+        second.last_recording = Some(PathBuf::from("one.mp4"));
+        second.save_to(&path);
+        fs::create_dir(new_file(&path)).unwrap();
+        first.save_to(&path);
+        fs::remove_dir(new_file(&path)).unwrap();
+        second.last_recording = Some(PathBuf::from("two.mp4"));
+        second.save_to(&path);
+        first.save_to(&path);
+        let saved = Config::load_from(&path).last_recording;
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(saved, Some(PathBuf::from("two.mp4")));
+    }
+
+    #[test]
+    fn a_failed_save_retries_clearing_a_repaired_recording() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-retry-clear-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut config = Config { last_recording: Some(PathBuf::from("repaired.mp4")), ..Config::default() };
+        config.save_to(&path);
+        config.last_recording = None;
+        fs::create_dir(new_file(&path)).unwrap();
+        config.save_to(&path);
+        assert_eq!(Config::load_from(&path).last_recording, Some(PathBuf::from("repaired.mp4")));
+        fs::remove_dir(new_file(&path)).unwrap();
+        config.save_to(&path);
+        let saved = Config::load_from(&path).last_recording;
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(saved, None, "the repaired recording was restored instead of cleared on retry");
     }
 
     #[test]
