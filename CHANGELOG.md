@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source was chosen yet; on a PC whose screens Windows lists in another order, it started with
   another screen. The screens keep their numbers, so a saved choice still finds its screen.
   Thanks to @luvmad.
+- The interface library, egui, is updated to 0.38. The Windows executable grows by 367 KB, to
+  about 8 MB.
 
 ### Fixed
 

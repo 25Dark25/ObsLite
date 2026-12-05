@@ -1243,7 +1243,7 @@ impl App {
             self.take_screenshot(ui.ctx());
         }
         let painter = ui.painter_at(rect);
-        let aspect = self.texture.as_ref().map_or(16.0 / 9.0, |t| t.size_vec2().x / t.size_vec2().y);
+        let aspect = self.texture.as_ref().map_or(16.0 / 9.0, |t| t.resolution_vec2().x / t.resolution_vec2().y);
         let size = if rect.width() / rect.height() > aspect {
             vec2(rect.height() * aspect, rect.height())
         } else {
@@ -1273,7 +1273,7 @@ impl App {
         }
         let Some(source) = source.filter(|_| self.texture.is_some()) else { return };
         let area = self.config.region.and_then(|r| r.fit(source));
-        let camera = self.overlay().zip(self.camera_texture.as_ref().map(|t| (t.id(), t.size())));
+        let camera = self.overlay().zip(self.camera_texture.as_ref().map(|t| (t.id(), t.resolution())));
         if let Some((place, (texture, size))) = camera
             && !self.picking_region
         {

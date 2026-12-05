@@ -989,3 +989,21 @@ through the real tray icon (in the hidden icons):
 | *Exit* from the menu | Obs Lite exits |
 | CPU cycles with the window open and the preview on, 20 s, 3 runs each against `main` | The same within run-to-run noise (the window's thread 13.5 million cycles a second in both) |
 | Executable | 7,853,568 bytes against 7,855,616 (2 KB smaller) |
+
+2026-12-05, eframe and egui 0.38.0, Windows 11 on the same PC, release builds of `main` and the
+change:
+
+| Check | Result |
+|---|---|
+| Main window and *Settings* (General, Output) in German, screenshots side by side | The same to the eye |
+| The same in Japanese | The same layout; Japanese text now sits on the same line as Latin text next to it (with `main` it sat a few pixels higher, e.g. "画面キャプチャに Obs Lite を映さない") |
+| A path put on the clipboard by another program, then *Ctrl+A* and *Ctrl+V* in *Settings › Output › Recording Path*; then *Ctrl+A* and *Ctrl+C* | Pasted; the clipboard then held the field's path |
+| CPU of the obs-lite process, 3 runs each alternating, % of one core: window open, preview on, still screen | `main` 3.16 / 3.80 / 3.43 (3.46), the change 4.52 / 3.35 / 3.61 (3.83) |
+| The same with a square changing colour every frame on screen | `main` 4.16 / 3.81 / 4.16 (4.04), the change 3.62 / 3.07 / 3.07 (3.25) |
+| Recording 1080p60 from the window (*Ctrl+Alt+R*), the same square | `main` 21.58 / 15.15 / 20.88 (19.20), the change 14.83 / 19.19 / 20.27 (18.10) |
+| CPU cycles, window open, preview on, 20 s, 3 runs each | `main` 94.7 million a second, the change 91.2: the same within run-to-run noise |
+| Private memory | The same (98–100 MB with the window open, 275–276 MB recording) |
+| Executable | 8,231,424 bytes against 7,855,616 (+367 KB, from egui's new text and font crates) |
+| Automated tests and clippy | 145 passed; clippy clean |
+
+Not verified: Linux outside CI.

@@ -79,7 +79,7 @@
   "why2_t": "Sin trabajo cuando nada cambia",
   "why2_p": "En Windows, la pantalla solo se captura cuando la imagen cambia; Obs Lite repite el último fotograma para mantener una tasa constante, así tu editor de vídeo recibe 30 o 60 fps limpios.",
   "why3_t": "Sin navegador dentro",
-  "why3_p": "Obs Lite es un programa nativo escrito en Rust, sin motor de navegador incluido: un instalador de {{MSI_SIZE}} que instala un único <span class='mono'>.exe</span> de ~7 MB en Windows, y un Flatpak de ~4 MB en Linux.",
+  "why3_p": "Obs Lite es un programa nativo escrito en Rust, sin motor de navegador incluido: un instalador de {{MSI_SIZE}} que instala un único <span class='mono'>.exe</span> de ~8 MB en Windows, y un Flatpak de ~4 MB en Linux.",
   "why4_t": "Hace una sola cosa: grabar",
   "why4_p": "Sin streaming, escenas ni plugins que cargar. Lo que deja fuera es lo que lo mantiene pequeño y lo que lo hace sencillo de usar.",
   "cmp_kicker": "Medido lado a lado",

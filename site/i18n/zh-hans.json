@@ -79,7 +79,7 @@
   "why2_t": "画面不变就不做功",
   "why2_p": "在 Windows 上，只有画面变化时才捕获屏幕；Obs Lite 会重复上一帧以保持恒定帧率，你的剪辑软件拿到的是干净的 30 或 60 fps。",
   "why3_t": "不内置浏览器",
-  "why3_p": "Obs Lite 是用 Rust 编写的原生程序，不捆绑浏览器引擎：{{MSI_SIZE}} 的安装程序在 Windows 上只安装一个约 7 MB 的 <span class='mono'>.exe</span>，Linux 版是约 4 MB 的 Flatpak。",
+  "why3_p": "Obs Lite 是用 Rust 编写的原生程序，不捆绑浏览器引擎：{{MSI_SIZE}} 的安装程序在 Windows 上只安装一个约 8 MB 的 <span class='mono'>.exe</span>，Linux 版是约 4 MB 的 Flatpak。",
   "why4_t": "只做一件事：录制",
   "why4_p": "没有直播、场景和插件需要加载。正是省掉的这些，让它小巧又简单。",
   "cmp_kicker": "同机实测",

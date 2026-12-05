@@ -79,7 +79,7 @@
   "why2_t": "Keine Arbeit, wenn sich nichts ändert",
   "why2_p": "Unter Windows wird der Bildschirm nur aufgenommen, wenn sich das Bild ändert; Obs Lite wiederholt das letzte Bild für eine konstante Bildrate, damit dein Videoschnittprogramm saubere 30 oder 60 fps bekommt.",
   "why3_t": "Kein Browser im Bauch",
-  "why3_p": "Obs Lite ist ein natives Programm in Rust, ohne mitgelieferte Browser-Engine: ein {{MSI_SIZE}}-Installer, der unter Windows eine einzige <span class='mono'>.exe</span> von ~7 MB installiert, und ein Flatpak von ~4 MB unter Linux.",
+  "why3_p": "Obs Lite ist ein natives Programm in Rust, ohne mitgelieferte Browser-Engine: ein {{MSI_SIZE}}-Installer, der unter Windows eine einzige <span class='mono'>.exe</span> von ~8 MB installiert, und ein Flatpak von ~4 MB unter Linux.",
   "why4_t": "Es macht nur eins: aufnehmen",
   "why4_p": "Kein Streaming, keine Szenen, keine Plugins, die geladen werden. Was es weglässt, hält es klein und macht es einfach.",
   "cmp_kicker": "Direkt nebeneinander gemessen",
