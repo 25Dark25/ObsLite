@@ -1007,3 +1007,24 @@ change:
 | Automated tests and clippy | 145 passed; clippy clean |
 
 Not verified: Linux outside CI.
+
+2026-12-05, a recording starting late, Windows 11 on the same PC (Intel UHD, Quick Sync), release
+builds of `main` and the change. Timing each step of starting the encoder showed that listing the
+graphics card's hardware encoders (`MFTEnum2`) took 1.57 s for the first recording since the app
+opened and 0.5 s for later ones; everything else took about 0.15 s. The recording's clock starts
+once the encoder runs, so that time was missing from the start of the file.
+
+| Check | Result |
+|---|---|
+| 3 recordings in one app run, each with *Ctrl+Alt+R* pressed 4 s apart, a still screen, file length | `main` 2.50 / 3.58 / 3.62 s; the change 4.05 / 4.08 / 4.05 s and 4.10 / 4.05 / 4.08 s |
+| Frames in those files | Every frame, in both |
+| Hardware encoder opened 5 times from the kept list (`hardware_encoders_give_their_memory_back`, `--ignored`) | Encodes each time; GPU memory goes back |
+| `--selftest 3` | Quick Sync, no frame lost |
+| Encoder libraries loaded at idle (after the early listing) | Not loaded: only `mfplat.dll` and `MFCORE.DLL`, as with `main`; Intel's load when a recording starts, as before |
+| Private memory, working set, threads and CPU time 10 s after opening, 3 runs each | `main` 101.0–106.5 MB, 146–155 MB, 19–21, 0.44–0.55 s; the change 101.5–102.2 MB, 149–150 MB, 19, 0.47–0.61 s: the same |
+| CPU cycles, window open, preview on, 20 s, 3 runs each | `main` 102.8 / 95.8 / 101.9 million a second, the change 105.0 / 90.1 / 102.0: the same |
+| Executable | 8,231,424 bytes against 8,228,352 (+3 KB) |
+| Automated tests and clippy | 145 passed; clippy clean |
+
+Not verified: a laptop whose screen is on its second graphics card (the list is then made again
+for that card at the first recording, as before).

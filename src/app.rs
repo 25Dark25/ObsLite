@@ -207,6 +207,9 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // In the background: otherwise the first recording would start more than a second late.
+        #[cfg(windows)]
+        crate::platform::encoder::list_hardware_encoders_early();
         apply_theme(&cc.egui_ctx);
         let config = Config::load();
         let font_warning = apply_language(&cc.egui_ctx, config.language, crate::platform::sys::cjk_font);

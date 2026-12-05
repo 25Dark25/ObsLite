@@ -31,6 +31,7 @@ use crate::capture::{Placement, placement};
 use crate::i18n::tr;
 use crate::media::{self, Clock, Muxer, Packet, TICKS_PER_SECOND};
 use super::mf::{Aac, Converter, H264, Media, Mp4, Scaler, VideoEvent};
+pub use super::mf::list_hardware_encoders_early;
 
 /// Queued NV12 frames (200 ms at 60 fps, about 3 MB each at 1080p). If the encoder falls
 /// further behind, the oldest queued frame is dropped and counted as lagged.

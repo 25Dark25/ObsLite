@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Windows a recording starts when it is started: before, it began more than a second late
+  (1.5 s on the test PC for the first recording since Obs Lite opened, 0.4 s for later ones), and
+  what the screen showed meanwhile was not in the file. The graphics card's encoders are now
+  looked up once, in the background when Obs Lite opens, instead of at the start of every
+  recording. The CPU and memory use stay the same.
 - A folder path copied in another app can be pasted into *Settings › Output › Recording Path*
   with Ctrl+V, and the path there can be copied out with Ctrl+C; before, both only worked inside
   Obs Lite. The Windows executable grows by 64 KB. Thanks to @luvmad.
