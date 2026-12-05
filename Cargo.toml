@@ -9,7 +9,7 @@ repository = "https://github.com/25Dark25/ObsLite"
 
 [dependencies]
 dirs = "7.0.0"
-eframe = { version = "0.37.0", default-features = false, features = ["clipboard", "glow", "default_fonts"] }
+eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow", "default_fonts"] }
 nnnoiseless = { version = "0.5.2", default-features = false }
 png = "0.18.1"
 rfd = "0.18.0"
@@ -30,7 +30,7 @@ windows-future = "0.3.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 # The desktop portals (D-Bus), driven with pollster.
 ashpd = { version = "0.14.0", default-features = false, features = ["async-io", "camera", "documents", "global_shortcuts", "notification", "open_uri", "screencast"] }
-eframe = { version = "0.37.0", default-features = false, features = ["clipboard", "glow", "default_fonts", "wayland", "x11"] }
+eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow", "default_fonts", "wayland", "x11"] }
 futures-util = { version = "0.3.34", default-features = false }
 gstreamer = "0.25.4"
 gstreamer-app = "0.25.2"

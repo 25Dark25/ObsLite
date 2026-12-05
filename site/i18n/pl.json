@@ -79,7 +79,7 @@
   "why2_t": "Zero pracy, gdy nic się nie zmienia",
   "why2_p": "Na Windows ekran jest przechwytywany tylko wtedy, gdy obraz się zmienia; Obs Lite powtarza ostatnią klatkę, by utrzymać stałą liczbę klatek, więc twój edytor wideo dostaje czyste 30 lub 60 fps.",
   "why3_t": "Bez przeglądarki w środku",
-  "why3_p": "Obs Lite to natywny program napisany w Rust, bez wbudowanego silnika przeglądarki: instalator o rozmiarze {{MSI_SIZE}}, który instaluje jeden plik <span class='mono'>.exe</span> o rozmiarze ok. 7 MB na Windows, oraz Flatpak ok. 4 MB na Linuksie.",
+  "why3_p": "Obs Lite to natywny program napisany w Rust, bez wbudowanego silnika przeglądarki: instalator o rozmiarze {{MSI_SIZE}}, który instaluje jeden plik <span class='mono'>.exe</span> o rozmiarze ok. 8 MB na Windows, oraz Flatpak ok. 4 MB na Linuksie.",
   "why4_t": "Robi jedno: nagrywa",
   "why4_p": "Bez streamingu, scen i wtyczek do ładowania. To, czego w nim nie ma, sprawia, że jest mały i prosty w obsłudze.",
   "cmp_kicker": "Zmierzone obok siebie",
