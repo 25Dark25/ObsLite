@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Windows, recording a screen that keeps changing no longer loses frames. On the test laptop
+  (Intel graphics, 144 Hz screen), recording 1080p60 while typing and scrolling in an editor lost
+  about a quarter of the frames: Obs Lite waited for each new desktop picture holding the
+  graphics device, and making and encoding the frames had to wait for it, at times for hundreds
+  of milliseconds. It now looks for the new picture without waiting, as OBS Studio does; the same
+  test records every frame (1854 of 1854 in 31 s). Recording uses about 5-15 % more CPU, mostly
+  to encode the frames that were lost before (per frame, a fifth to a quarter less); with the
+  window open and not recording it uses less. Thanks to @luvmad, who suggested it.
 - On Windows a recording starts when it is started: before, it began more than a second late
   (1.5 s on the test PC for the first recording since Obs Lite opened, 0.4 s for later ones), and
   what the screen showed meanwhile was not in the file. The graphics card's encoders are now

@@ -231,7 +231,8 @@ fn run(
     while !stop.load(Ordering::Acquire) {
         let now = Instant::now();
         if next > now {
-            thread::sleep(next - now);
+            // At most 100 ms at a time: a stop is seen soon even at a few frames a second.
+            thread::sleep((next - now).min(Duration::from_millis(100)));
             continue;
         }
         // Lost when the screen changes mode (a game going full screen), or the secure desktop
@@ -252,9 +253,20 @@ fn run(
         };
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut resource = None;
-        match unsafe { dup.AcquireNextFrame(100, &mut info, &mut resource) } {
+        // Looked for without waiting, as OBS Studio does: waits one after another kept the device's
+        // lock, and the frame producer and the encoder, on the same device, waited for it, at times
+        // for hundreds of milliseconds, and frames were lost.
+        match unsafe { dup.AcquireNextFrame(0, &mut info, &mut resource) } {
             Ok(()) => {}
-            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => continue,
+            // Looked for again a step later, on the same steady steps as the pictures (a step from
+            // now if it fell behind).
+            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
+                next += interval;
+                if next <= now {
+                    next = now + interval;
+                }
+                continue;
+            }
             // Also an invalid call for a duplication made while the screen was still changing mode
             // (unless it keeps coming). Made again after a moment: while a game changes mode, it
             // can be lost again at once.
@@ -290,7 +302,7 @@ fn run(
             let _ = pointer.draw(picture, &output);
         }
         on_frame(&output.device, &output.context, picture).map_err(|e| e.to_string())?;
-        // Steady steps while the screen keeps changing; after a still moment, a step from now.
+        // Steady steps; after a hold-up (a slow picture, the thread held up), a step from now.
         next += interval;
         if next < acquired {
             next = acquired + interval;
