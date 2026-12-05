@@ -116,6 +116,7 @@ cargo test --locked
 | `linux::camera::listing_cameras_leaves_no_closed_connection_on_the_shared_provider` | With the PipeWire plugin installed (also installed by Linux CI), listing cameras through a disconnected socket finishes and resets the shared provider's connection fd. No desktop or camera is required. |
 | `linux::camera::denied_access_says_how_to_allow_it` | Linux only: when the desktop gives no camera access, the error says to choose the camera again or allow it in the privacy settings, instead of "Portal request was cancelled". |
 | `linux::camera::row_padding_is_dropped` | Linux only: camera pictures with padded rows are packed, and short buffers are rejected. |
+| `linux::sys::the_first_available_language_in_the_preference_list_is_used` | LANGUAGE preferences skip unavailable translations, keep an explicit English or C preference, fall back to English for an entirely unsupported list, and use the base locale for an empty list. |
 | `linux::sys::document_portal_paths_are_recognised` | Linux only: a folder granted through the folder picker (`/run/user/UID/doc/ID/NAME/…`) is recognised, so its real path can be shown; other paths are left alone. |
 | `linux::sys::a_granted_folder_shows_without_a_trailing_slash` | Linux only: that real path is shown as `/home/…/Descargas`, not `/home/…/Descargas/`. |
 | `linux::capture::rows_are_read_where_the_desktop_says_they_are` | Linux only: frames in memory are read with the row offset and stride the desktop gives with the buffer, and a buffer too small for its picture is not read. |

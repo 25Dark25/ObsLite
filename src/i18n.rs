@@ -66,9 +66,16 @@ impl Language {
     /// From a POSIX locale such as "es_ES.UTF-8" or "zh_TW".
     #[cfg_attr(windows, allow(dead_code))]
     pub fn from_locale(locale: &str) -> Self {
+        Self::from_supported_locale(locale).unwrap_or(Self::English)
+    }
+
+    /// A locale we can display, distinguishing English from an unavailable translation so
+    /// the next language in a desktop's preference list can be tried.
+    pub fn from_supported_locale(locale: &str) -> Option<Self> {
         let locale = locale.split(['.', '@']).next().unwrap_or_default();
         let (language, region) = locale.split_once(['_', '-']).unwrap_or((locale, ""));
-        match language {
+        Some(match language {
+            "en" | "C" | "POSIX" => Self::English,
             "es" => Self::Spanish,
             "de" => Self::German,
             "fr" => Self::French,
@@ -79,8 +86,8 @@ impl Language {
             "ja" => Self::Japanese,
             "zh" if ["TW", "HK", "MO", "Hant"].iter().any(|r| region.starts_with(r)) => Self::ChineseTraditional,
             "zh" => Self::ChineseSimplified,
-            _ => Self::English,
-        }
+            _ => return None,
+        })
     }
 
     /// From a Windows language id.
