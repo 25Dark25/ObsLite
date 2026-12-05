@@ -7,14 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Obs Lite wakes up less often, so it uses less CPU: while recording with silent meters the
+  window is drawn 4 times a second instead of 15 (the timer counts whole seconds), and on Windows
+  the desktop sound is checked every 20 ms instead of every 5 ms once nothing has played for
+  50 ms. On the Windows test PC, with the window open and the preview on, 4.4 % of one core went
+  down to 3.4 %, and recording 1080p60 from the window 20.1 % to 17.5 %. Thanks to @luvmad.
+- The main screen comes first among the screens, so it is the one Obs Lite starts with when no
+  source was chosen yet; on a PC whose screens Windows lists in another order, it started with
+  another screen. The screens keep their numbers, so a saved choice still finds its screen.
+  Thanks to @luvmad.
+
+### Fixed
+
+- A folder path copied in another app can be pasted into *Settings › Output › Recording Path*
+  with Ctrl+V, and the path there can be copied out with Ctrl+C; before, both only worked inside
+  Obs Lite. The Windows executable grows by 64 KB. Thanks to @luvmad.
+
+## [0.9.6] - 2026-12-05
+
+### Fixed
+
+- Window Capture records games in exclusive full screen, such as Minecraft Java, which it showed
+  as one frozen picture. While the window fills its screen exactly and no other window shows on
+  that screen, Obs Lite records the screen instead, as Display Capture does, and goes back to the
+  window as soon as that changes (Alt+Tab, windowed mode, another window on top), so the rest of
+  the desktop is not recorded. Click-through overlays drawn over games (Steam's, Discord's) are
+  recorded with it. A recording goes on without a cut, and the CPU use stays the same (#146).
+
+## [0.9.5] - 2026-12-04
+
 ### Added
 
 - *Enable Preview* in the preview's right-click menu: unticked, the preview is not drawn and
   Obs Lite uses about half the CPU while its window is open (0.2–0.3 % instead of 0.5 % on the
   test PC, with a video playing on screen). Recording is not affected.
 - The Audio Mixer's volume can go above 100 %, up to +12 dB, for a quiet microphone or source.
-  100 % is now in the middle of the slider, and a double click goes back to it. If the channels
-  together go over the maximum, the limiter keeps the recording from distorting, as before.
+  100 % is now in the middle of the slider, marked, and a double click goes back to it. The
+  sliders move only when dragged by their handle, so a stray click on one changes nothing. If
+  the channels together go over the maximum, the limiter keeps the recording from distorting, as
+  before.
 
 ### Changed
 
@@ -23,6 +56,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Audio Mixer looks more like OBS Studio's: each channel has a stereo meter (left and right)
   that moves smoothly and holds its peaks for a moment, and the level next to it shows the volume
   set with the slider instead of the sound's level. Thanks to @moongetsu.
+
+### Fixed
+
+- Display Capture records games in exclusive full screen, such as Minecraft Java, which were
+  recorded as one frozen picture on Windows 10. Like OBS Studio's, it now duplicates the screen
+  (DXGI Desktop Duplication); it uses the previous way only where that cannot start, and the CPU
+  use stays the same or lower (#146).
+- Window Capture follows a game that closes its window and opens a new one with the same name
+  (when switching between full screen and a window) instead of losing the source; a recording
+  of it still stops and is saved. A window that Windows stops capturing while it is still open
+  now says so, and suggests Display Capture.
+- Long window titles in the *+* menu no longer take two or three lines (the full title shows on
+  hover), and a long source name in the Sources list ends in "…" instead of being cut off.
 
 ## [0.9.4] - 2026-12-04
 
@@ -498,7 +544,9 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...HEAD
+[0.9.6]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...v0.9.6
+[0.9.5]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/25Dark25/ObsLite/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/25Dark25/ObsLite/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/25Dark25/ObsLite/compare/v0.9.1...v0.9.2

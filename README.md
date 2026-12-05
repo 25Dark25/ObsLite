@@ -60,7 +60,7 @@ measured on 2026-10-29 on the laptop above, Obs Lite built from `main`: both sho
 recording the whole screen with its audio, with VA-API on the Intel GPU at 12 Mbit/s, a keyframe
 every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less memory.
 
-> **Status: early (0.9.4).** Obs Lite has been tested on Windows on a single machine
+> **Status: early (0.9.6).** Obs Lite has been tested on Windows on a single machine
 > (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in a virtual machine (Ubuntu
 > 26.04, GNOME) and on a laptop (Pop!_OS 24.04, COSMIC, Intel and NVIDIA GPUs); see
 > [docs/TESTING.md](docs/TESTING.md) for what was and was not verified. It has
@@ -93,7 +93,7 @@ every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less
      Flathub the first time) and start *Obs Lite* from the applications menu. A newer bundle
      installs over it.
 2. Press *Start Recording* (*Iniciar Grabación* in Spanish), or `Ctrl+Alt+R`. By default it
-   records the first display Windows reports and desktop audio at 60 fps to your *Videos* folder.
+   records the main display and desktop audio at 60 fps to your *Videos* folder.
    On Linux, the desktop first asks which screen or window to share.
 
 ## Interface
@@ -111,8 +111,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   **Right-click a source** for its options: capture the cursor and *Select Region…* to record only
   part of a display or window; remove the application audio or the webcam.
 - **Audio Mixer**: desktop audio and *Mic/Aux*, each with a stereo meter that holds its peaks, a
-  volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; a
-  double click goes back to 100 %), and a mute button (mute also works while recording). If the
+  volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; it
+  moves only when dragged by its handle, and a double click goes back to 100 %), and a mute
+  button (mute also works while recording). If the
   channels together go over the maximum, a limiter lowers the volume at those moments instead of
   letting it distort, and the mixer says so.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
@@ -130,8 +131,10 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 
 ## Features
 
-- **Display or window capture** through Windows Graphics Capture (the API OBS uses), with or
-  without the cursor.
+- **Display or window capture**, with or without the cursor, through the same Windows APIs as
+  OBS Studio: a display is duplicated (DXGI Desktop Duplication), which also records a game in
+  exclusive full screen; windows go through Windows Graphics Capture, and a window that fills its
+  screen alone (a game in full screen) is recorded by duplicating that screen.
 - **Desktop audio + microphone** mixed together, with volume, mute, meters and device selection.
 - **Application audio**: the sound of a single application (and its child processes), e.g. a game
   without Discord, as its own mixer channel; desktop audio then leaves that application out, so it
@@ -207,7 +210,7 @@ The same interface and recordings, with what Linux desktops allow:
 
 Everything is set from the interface (*Settings* and the docks) and saved in
 `%APPDATA%\obs-lite\settings.json` (on Linux,
-`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: first display,
+`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: main display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
 notifications off, preview on, update check on, 20 s replay buffer.
@@ -291,14 +294,14 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify obs-lite-0.9.4-portable-windows-x64.zip.asc obs-lite-0.9.4-portable-windows-x64.zip
+   gpg --verify obs-lite-0.9.6-portable-windows-x64.zip.asc obs-lite-0.9.6-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum obs-lite-0.9.4-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash obs-lite-0.9.4-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum obs-lite-0.9.6-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash obs-lite-0.9.6-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With
@@ -367,8 +370,8 @@ others), so those search engines recrawl them without waiting.
 ### How it works
 
 ```
-WGC (only when the image changes) ─┐
-webcam (Media Foundation) ─────────┴─► GPU canvas (region crop + webcam overlay)
+screen (Duplication) / window (WGC) ─┐
+webcam (Media Foundation) ───────────┴─► GPU canvas (region crop + webcam overlay)
                                                 │
 recording clock ───────────────────► video thread converts the canvas every 1/fps
                                      to NV12 (GPU video processor, scaling) into a queue
@@ -386,7 +389,8 @@ WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
   (`capture.rs`), GStreamer encoding and MP4 (`encoder.rs`), audio (`audio.rs`), webcam through
   the Camera portal (`camera.rs`), hotkeys through the GlobalShortcuts portal (`hotkeys.rs`), system
   calls (`sys.rs`).
-- `src/win/`: the Windows side: capture sessions (`capture.rs`), canvas, frame queue and encoder
+- `src/win/`: the Windows side: capture sessions (`capture.rs`), display duplication
+  (`duplication.rs`), canvas, frame queue and encoder
   (`encoder.rs`), Media Foundation (`mf.rs`), WASAPI (`audio.rs`), webcam (`camera.rs`), hotkeys
   (`hotkeys.rs`) and system calls (`sys.rs`).
 - `src/hotkeys.rs`: hotkeys as text in the settings; registering them is platform code.
