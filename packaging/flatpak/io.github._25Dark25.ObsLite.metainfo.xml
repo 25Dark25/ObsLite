@@ -49,6 +49,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.9.7" date="2026-12-05">
+      <description>
+        <p>Obs Lite wakes up less often while recording, so it uses less CPU, and a folder path can be pasted into the Recording Path with Ctrl+V. The interface library is updated. On Windows, recording a screen that keeps changing no longer loses frames, and a recording starts as soon as it is started.</p>
+      </description>
+    </release>
     <release version="0.9.6" date="2026-12-05">
       <description>
         <p>On Windows, Window Capture records games in exclusive full screen, such as Minecraft Java, which it showed as one frozen picture. Linux is unchanged.</p>

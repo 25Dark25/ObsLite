@@ -1056,3 +1056,19 @@ recording takes no longer than before.
 | Automated tests and clippy | 145 passed (including the screen duplication test); clippy clean |
 
 Not verified: other graphics cards (the wait depends on the driver); a screen at 60 Hz.
+
+2026-12-05, release 0.9.7, Windows 11 (the release build of that branch), same PC as release 0.9.6,
+encoding on its Intel GPU (Quick Sync):
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60, 3 runs | Quick Sync; 378, 443 and 444 frames encoded, 0 lagged (0.9.6 in the same batch: 378 and 444; the first run of a batch starts later) |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 360 frames, 0 lagged; replay saved; 26 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| Recording 1080p60 from the window, a square changing colour every 16 ms, 20 s, 3 runs each alternating with 0.9.6 (built from its commit) | Frames lost: 0.9.6 3.02 / 0.33 / 2.67 s of 21.5 s, 0.9.7 none in 23.05 s (the file also starts 1.5 s earlier). CPU 628.6 million cycles a second on average for 0.9.6, 588.8 for 0.9.7. Private memory 275–277 MB for both |
+| CPU cycles, window open, preview on, 20 s, 3 runs each | 0.9.6 131.0 / 135.9 / 119.6 million a second (128.8), 0.9.7 105.7 / 92.9 / 96.6 (98.4) |
+| Memory with the window open, before and after one recording | 0.9.6 102.3 and 97.5 MB private, 0.9.7 101.1 and 97.4 MB |
+| Executable | 8,231,424 bytes (0.9.6: 7,791,616) |
+| Automated tests and clippy | 145 passed (three ignored) on Windows; clippy clean; CI green on Windows and Linux |
+
+Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, and Linux
+outside CI (the clipboard and the egui update; the Flatpak is built and validated there).
