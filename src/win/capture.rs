@@ -59,6 +59,12 @@ pub fn list_sources() -> Vec<Source> {
             label: tr!("Pantalla {} ({}×{}) {}", "Display {} ({}×{}) {}", i + 1, w, h, name).trim_end().to_string(),
         });
     }
+    // The main screen first: it is the one picked when no source was saved. Its number stays,
+    // so that a saved choice still finds its screen.
+    let primary = Monitor::primary().ok().map(|m| SourceId::Monitor(m.as_raw_hmonitor() as isize));
+    if let Some(i) = out.iter().position(|s| Some(s.id) == primary) {
+        out[..=i].rotate_right(1);
+    }
     let own_pid = std::process::id();
     for w in Window::enumerate().unwrap_or_default() {
         let Ok(title) = w.title() else { continue };
@@ -862,6 +868,14 @@ mod tests {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
     use super::*;
+
+    #[test]
+    fn the_main_screen_comes_first() {
+        let Ok(primary) = Monitor::primary() else {
+            return eprintln!("skipped, no screen");
+        };
+        assert_eq!(list_sources().first().map(|s| s.id), Some(SourceId::Monitor(primary.as_raw_hmonitor() as isize)));
+    }
 
     #[test]
     fn a_store_app_is_the_process_inside_its_frame() {

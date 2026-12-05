@@ -128,7 +128,9 @@ fn stream(kind: InputKind, device_id: Option<&str>, shared: &InputShared, follow
             Some(event) => {
                 let _ = event.wait_for_event(20);
             }
-            None => thread::sleep(Duration::from_millis(5)),
+            // After 50 ms without a packet the system is silent (a loopback delivers nothing
+            // then): asked less often, which still leaves most of the 100 ms buffer free.
+            None => thread::sleep(Duration::from_millis(if last_sound.elapsed() >= Duration::from_millis(50) { 20 } else { 5 })),
         }
     }
     client.stop_stream()?;

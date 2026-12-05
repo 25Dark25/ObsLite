@@ -28,6 +28,7 @@ cargo test --locked
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
 | `win::duplication::a_display_is_duplicated_with_the_pointer` | Windows only, skipped where the screen cannot be duplicated (CI, remote sessions): the main display is duplicated with the pointer drawn on it, the first picture comes at once even on a still screen, and stopping ends the thread without an error. |
 | `win::capture::a_window_fills_its_screen_only_alone_on_it` | Windows only, skipped where no window can show on top: a window is taken as filling its screen (so the screen is duplicated instead of it) only when its rectangle is exactly the screen's and no other window shows over it there; its own dialog and a click-through overlay over it do not count. Not when another window shows over it, even small and in a corner, nor when it reaches past the screen (into another one, or as a maximized window does), nor minimized, hidden or closed. A full-screen window flashes for a moment. |
+| `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
 | `win::capture::a_closed_window_ends_its_capture` | Windows only, skipped where windows cannot be captured: Window Capture runs while its window is open and ends without an error once it is closed, so the window can look for a new one of the same name. |
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
 | `mp4::a_fragmented_file_becomes_a_regular_one_with_every_sample_in_place` | A fragmented MP4, with fragments laid out as Media Foundation and as GStreamer write them, becomes a regular one in place: one full index at the end, no fragment boxes left, and every sample's bytes, duration, keyframe flag and composition offset read back through the new index. |
@@ -66,7 +67,7 @@ cargo test --locked
 | `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Obs Lite). |
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
-| `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, and at 15 fps while a meter moves or a recording runs. |
+| `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, 4 times a second while recording with silent meters (the timer counts whole seconds), and at 15 fps while a meter moves, recording or not. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
 | `i18n::every_language_variant_is_recognized` | Each Windows language id picks its language (every Spanish variant is Spanish; zh-TW and zh-HK are Traditional Chinese, zh-CN and zh-SG Simplified; Portuguese from Brazil or Portugal is Brazilian Portuguese), and English for any other. |
 | `i18n::every_locale_is_recognized` | The same for POSIX locales (`es_ES.UTF-8`, `zh_TW`, `es`…), as read on Linux. |
@@ -893,3 +894,46 @@ recorded files (the colour in the middle of each frame, per second):
 Not verified: Windows 10 and the real Minecraft (the reporter's), and a laptop with two graphics
 cards (the window is captured on the card of its screen, as Display Capture does, so that screen
 can be duplicated).
+
+2026-12-05, release 0.9.6, Windows 11 (the release build of that branch), same PC as release 0.9.5,
+encoding on its Intel GPU (Quick Sync):
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60 | Quick Sync; 1920×1080 through Desktop Duplication, 446 frames encoded, 0 lagged |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 0 lagged; replay saved; 29 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| Window Capture of a window in full screen, self-test 8 s (`window=fstest`, the OpenGL program of the section above) | 444 frames encoded, 0 lagged, the picture moving every second of the file |
+| CPU and memory, self-test 20 s 1080p60 with a window changing colour every frame on screen, 3 runs each alternating with 0.9.5 (built from its commit) | 2.59–2.84 s of CPU and 207–215 MB at the peak, against 2.42–3.06 s and 207–215 MB for 0.9.5: the same (Display Capture is unchanged). The executable is 7,791,616 bytes (0.9.5: 7,768,064) |
+| Automated tests and clippy | 144 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
+
+Not verified for this release: Windows 10 and the real Minecraft (see the section above), and
+Linux outside CI (unchanged in this release; the Flatpak is built and validated there).
+
+2026-12-05, fewer wake-ups (desktop sound checked every 20 ms after 50 ms without a packet, the
+window drawn 4 times a second while recording with silent meters), Windows 11 on the same PC as
+release 0.9.6 (its screen on the Intel GPU, Quick Sync). Release builds of `main` and the change,
+CPU of the obs-lite process only, from 8 s after start for 17 s, 3 runs each alternating, desktop
+sound on and nothing playing:
+
+| Scenario | `main`, % of one core | The change | Where |
+|---|---|---|---|
+| Window open, preview on, still screen | 4.50 / 4.69 / 3.87 (4.35) | 3.88 / 2.35 / 3.97 (3.40) | The desktop sound's thread: 1.11 → 0.12 |
+| Window open, preview on, a square changing colour every frame on screen | 4.95 / 4.61 / 3.61 (4.39) | 4.61 / 3.25 / 2.53 (3.46) | The desktop sound's thread: 0.75 → 0.18 |
+| Recording 1080p60 from the window (*Ctrl+Alt+R*), the same square on screen | 15.88 / 23.13 / 21.20 (20.07) | 18.59 / 16.87 / 17.04 (17.50) | The window's thread: 2.67 → 0.99 |
+
+Private memory the same (98–100 MB with the window open, 276 MB recording). The executable is
+7,792,128 bytes against 7,791,616 (+512 bytes). A tone started after 10 s of silence showed on the
+meter in a screenshot taken 0.3 s later, and the recording timer kept counting. Three recordings of
+about 13.5 s from the window with each build, the square on screen: 807–819 frames, 60.0 fps in
+every file.
+
+2026-12-05, the system clipboard in text fields (eframe's `clipboard` feature), Windows 11 on the
+same PC, release builds:
+
+| Check | Result |
+|---|---|
+| A path put on the clipboard by another program, then *Ctrl+A* and *Ctrl+V* in *Settings › Output › Recording Path* | Pasted with the change; with `main` nothing happened (the old path stayed selected) |
+| *Ctrl+A* and *Ctrl+C* in that field, then the clipboard read by another program | The field's path |
+| Executable | 7,857,152 bytes against 7,791,616 for `main` (+64 KB) |
+
+Not verified: Linux outside CI (X11 and Wayland get their own clipboard crates, built in CI).

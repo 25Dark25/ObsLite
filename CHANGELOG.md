@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Obs Lite wakes up less often, so it uses less CPU: while recording with silent meters the
+  window is drawn 4 times a second instead of 15 (the timer counts whole seconds), and on Windows
+  the desktop sound is checked every 20 ms instead of every 5 ms once nothing has played for
+  50 ms. On the Windows test PC, with the window open and the preview on, 4.4 % of one core went
+  down to 3.4 %, and recording 1080p60 from the window 20.1 % to 17.5 %. Thanks to @luvmad.
+- The main screen comes first among the screens, so it is the one Obs Lite starts with when no
+  source was chosen yet; on a PC whose screens Windows lists in another order, it started with
+  another screen. The screens keep their numbers, so a saved choice still finds its screen.
+  Thanks to @luvmad.
+
+### Fixed
+
+- A folder path copied in another app can be pasted into *Settings › Output › Recording Path*
+  with Ctrl+V, and the path there can be copied out with Ctrl+C; before, both only worked inside
+  Obs Lite. The Windows executable grows by 64 KB. Thanks to @luvmad.
+
+## [0.9.6] - 2026-12-05
+
 ### Fixed
 
 - Window Capture records games in exclusive full screen, such as Minecraft Java, which it showed
@@ -524,7 +544,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...HEAD
+[0.9.6]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/25Dark25/ObsLite/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/25Dark25/ObsLite/compare/v0.9.2...v0.9.3

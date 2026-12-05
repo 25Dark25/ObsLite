@@ -60,7 +60,7 @@ measured on 2026-10-29 on the laptop above, Obs Lite built from `main`: both sho
 recording the whole screen with its audio, with VA-API on the Intel GPU at 12 Mbit/s, a keyframe
 every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less memory.
 
-> **Status: early (0.9.5).** Obs Lite has been tested on Windows on a single machine
+> **Status: early (0.9.6).** Obs Lite has been tested on Windows on a single machine
 > (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in a virtual machine (Ubuntu
 > 26.04, GNOME) and on a laptop (Pop!_OS 24.04, COSMIC, Intel and NVIDIA GPUs); see
 > [docs/TESTING.md](docs/TESTING.md) for what was and was not verified. It has
@@ -93,7 +93,7 @@ every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less
      Flathub the first time) and start *Obs Lite* from the applications menu. A newer bundle
      installs over it.
 2. Press *Start Recording* (*Iniciar Grabación* in Spanish), or `Ctrl+Alt+R`. By default it
-   records the first display Windows reports and desktop audio at 60 fps to your *Videos* folder.
+   records the main display and desktop audio at 60 fps to your *Videos* folder.
    On Linux, the desktop first asks which screen or window to share.
 
 ## Interface
@@ -210,7 +210,7 @@ The same interface and recordings, with what Linux desktops allow:
 
 Everything is set from the interface (*Settings* and the docks) and saved in
 `%APPDATA%\obs-lite\settings.json` (on Linux,
-`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: first display,
+`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: main display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
 notifications off, preview on, update check on, 20 s replay buffer.
@@ -294,14 +294,14 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify obs-lite-0.9.5-portable-windows-x64.zip.asc obs-lite-0.9.5-portable-windows-x64.zip
+   gpg --verify obs-lite-0.9.6-portable-windows-x64.zip.asc obs-lite-0.9.6-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum obs-lite-0.9.5-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash obs-lite-0.9.5-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum obs-lite-0.9.6-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash obs-lite-0.9.6-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With
