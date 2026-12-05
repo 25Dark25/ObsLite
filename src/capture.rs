@@ -63,6 +63,7 @@ pub struct AudioApp {
 #[derive(Clone)]
 pub struct RecordConfig {
     pub quality: Quality,
+    pub encoder: crate::config::EncoderChoice,
     pub resolution: Resolution,
     pub audio: bool,
     pub region: Option<Region>,

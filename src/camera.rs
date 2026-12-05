@@ -251,6 +251,7 @@ impl CameraShared {
 
     /// A captured picture: to the recording (if any), then to the preview.
     pub(crate) fn deliver(&self, frame: CameraFrame, repaint: Option<&eframe::egui::Context>) {
+        let _p = crate::profiler::scope("camera/deliver");
         if let Some(sink) = self.sink.lock().unwrap().as_ref() {
             sink(&frame);
         }

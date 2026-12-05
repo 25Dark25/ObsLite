@@ -141,6 +141,7 @@ fn capture_loop(device: &str, shared: &CameraShared, repaint: Option<&eframe::eg
             let Some(sample) = sample else { continue };
             // Never read past the picture: a sample that is not the size expected is skipped.
             let needed = width as usize * 4 * height as usize;
+            let _p = crate::profiler::scope("camera/convert");
             let buffer = sample.ConvertToContiguousBuffer()?;
             let mut bgra = Vec::with_capacity(width as usize * height as usize * 4);
             // Rows are `pitch` bytes apart starting from the top row; negative for bottom-up images.

@@ -180,6 +180,7 @@ impl Converter {
 
     /// Converts the canvas into output texture `slot`.
     pub fn convert(&self, slot: usize) -> Result<()> {
+        let _p = crate::profiler::scope("encoder/convert");
         self.processor.blit(&self.input, &self.outputs[slot].1)
     }
 
@@ -352,20 +353,7 @@ impl H264 {
                 let _ = codec.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
             }
 
-            let output = MFCreateMediaType()?;
-            output.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-            output.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
-            output.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
-            output.SetUINT64(&MF_MT_FRAME_SIZE, pack(size.0, size.1))?;
-            output.SetUINT64(&MF_MT_FRAME_RATE, pack(fps, 1))?;
-            output.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))?;
-            output.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
-            output.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
-            // Signalled in the stream, so players do not have to guess the colours.
-            output.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
-            output.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
-            output.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
-            output.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
+            let output = h264_type(size, fps, bitrate)?;
             mft.SetOutputType(0, &output, 0)?;
 
             let mut input = None;
@@ -467,6 +455,26 @@ impl H264 {
     /// The stream description for the MP4 writer, with the codec parameters once known.
     pub fn output_type(&self) -> Result<IMFMediaType> {
         unsafe { self.mft.GetOutputCurrentType(0) }
+    }
+}
+
+pub fn h264_type(size: (u32, u32), fps: u32, bitrate: u32) -> Result<IMFMediaType> {
+    unsafe {
+        let output = MFCreateMediaType()?;
+        output.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+        output.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
+        output.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
+        output.SetUINT64(&MF_MT_FRAME_SIZE, pack(size.0, size.1))?;
+        output.SetUINT64(&MF_MT_FRAME_RATE, pack(fps, 1))?;
+        output.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))?;
+        output.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+        output.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
+        // Signalled in the stream, so players do not have to guess the colours.
+        output.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+        output.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
+        output.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
+        output.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
+        Ok(output)
     }
 }
 

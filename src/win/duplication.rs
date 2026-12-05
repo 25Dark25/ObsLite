@@ -228,6 +228,7 @@ fn run(
     let mut next = Instant::now();
     // Invalid calls since the last picture.
     let mut invalid_calls = 0;
+    let mut last_frame = Instant::now();
     while !stop.load(Ordering::Acquire) {
         let now = Instant::now();
         if next > now {
@@ -252,9 +253,13 @@ fn run(
         };
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut resource = None;
-        match unsafe { dup.AcquireNextFrame(100, &mut info, &mut resource) } {
+        match unsafe { dup.AcquireNextFrame(0, &mut info, &mut resource) } {
             Ok(()) => {}
-            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => continue,
+            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
+                let still = now.duration_since(last_frame) > interval * 2;
+                next = now + if still { interval } else { interval.min(Duration::from_millis(4)) };
+                continue;
+            }
             // Also an invalid call for a duplication made while the screen was still changing mode
             // (unless it keeps coming). Made again after a moment: while a game changes mode, it
             // can be lost again at once.
@@ -268,6 +273,7 @@ fn run(
         }
         let acquired = Instant::now();
         invalid_calls = 0;
+        last_frame = acquired;
         // Asked after the picture was taken: one taken when it no longer applies is not used.
         if !keep() {
             let _ = unsafe { dup.ReleaseFrame() };
@@ -280,13 +286,17 @@ fn run(
             continue;
         }
         have_image = true;
-        let copied = resource.ok_or_else(|| "no picture".into()).and_then(|r| copy(&output, &r.cast()?, &mut picture));
+        let copied = {
+            let _p = crate::profiler::scope("capture/dxgi_copy");
+            resource.ok_or_else(|| "no picture".into()).and_then(|r| copy(&output, &r.cast()?, &mut picture))
+        };
         // Held as short as possible: Windows waits for it to draw the next desktop picture.
         let _ = unsafe { dup.ReleaseFrame() };
         copied.map_err(|e: BoxError| e.to_string())?;
         let picture = &picture.as_ref().expect("set by copy").0;
         if cursor {
             // A pointer that cannot be drawn leaves the picture without it.
+            let _p = crate::profiler::scope("capture/draw_pointer");
             let _ = pointer.draw(picture, &output);
         }
         on_frame(&output.device, &output.context, picture).map_err(|e| e.to_string())?;

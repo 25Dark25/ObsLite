@@ -337,6 +337,7 @@ impl Encoder {
     /// Draws the recorded part of a captured frame onto a picture nothing reads, which becomes
     /// the newest. With none free (the encoder far behind) the frame is skipped.
     pub fn push_frame(&self, frame: &FrameRef) {
+        let _p = crate::profiler::scope("encoder/push_frame");
         let size = (self.inner.input.0 as usize * self.inner.input.1 as usize * 4, self.inner.input);
         let mut pictures = self.inner.pictures.lock().unwrap();
         let Some(free) = free_picture(&mut pictures, size.0) else { return };
@@ -349,6 +350,7 @@ impl Encoder {
     /// Converts a frame on the GPU (a DMA-BUF) into the newest picture, there. The PipeWire
     /// buffer is let go once converted, so the desktop can draw into it again.
     pub fn push_gpu_frame(&self, frame: &gst::Sample) {
+        let _p = crate::profiler::scope("encoder/push_gpu_frame");
         if let Some(frames) = &self.frames {
             push_retimed(frames, frame);
         }
@@ -380,6 +382,7 @@ impl Encoder {
 
     /// Takes a webcam picture already scaled to `rect` (see `overlay_rect`).
     pub fn push_overlay(&self, rect: PixelRect, pixels: &[u8]) {
+        let _p = crate::profiler::scope("encoder/push_overlay");
         if let Some(camera) = &self.camera {
             // The compositor works at the recording's size, and scales the picture to its place there.
             let mut placed = camera.placed.lock().unwrap();
@@ -415,6 +418,7 @@ impl Encoder {
 
     /// Interleaved 16-bit stereo PCM from the mixer.
     pub fn push_audio(&self, pcm: Vec<u8>) {
+        let _p = crate::profiler::scope("encoder/push_audio");
         let Some((pipeline, src)) = &self.audio else { return };
         if let Some(e) = posted_error(pipeline) {
             self.audio_failed.store(true, Ordering::Release);

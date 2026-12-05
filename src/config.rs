@@ -18,6 +18,26 @@ pub enum Quality {
     High,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum EncoderChoice {
+    #[default]
+    Auto,
+    Nvenc,
+    MediaFoundation,
+}
+
+impl EncoderChoice {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Nvenc, Self::MediaFoundation];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => tr!("Automático (NVENC si está disponible)", "Automatic (NVENC when available)"),
+            Self::Nvenc => "NVIDIA NVENC (SDK)",
+            Self::MediaFoundation => tr!("Media Foundation (hardware o software)", "Media Foundation (hardware or software)"),
+        }
+    }
+}
+
 impl Quality {
     pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
 
@@ -152,6 +172,7 @@ pub struct Config {
     pub fps: u32,
     pub resolution: Resolution,
     pub quality: Quality,
+    pub encoder: EncoderChoice,
     pub cursor: bool,
     pub system_audio: bool,
     pub system_volume: f32,
@@ -197,6 +218,7 @@ impl Default for Config {
             fps: 60,
             resolution: Resolution::Native,
             quality: Quality::Medium,
+            encoder: EncoderChoice::Auto,
             cursor: true,
             system_audio: true,
             system_volume: 1.0,

@@ -116,6 +116,7 @@ impl Handler {
     }
 
     fn on_frame(&mut self, sample: &gst::Sample) -> Result<(), String> {
+        let _p = crate::profiler::scope("capture/frame");
         let shared = self.shared.clone();
         let (Some(buffer), Some(size)) = (sample.buffer(), frame_size(sample)) else { return Ok(()) };
         // PipeWire before 1.4 hands on empty buffers, flagged corrupted (GNOME sends them when only

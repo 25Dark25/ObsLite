@@ -31,6 +31,13 @@ use crate::capture::{Placement, placement};
 use crate::i18n::tr;
 use crate::media::{self, Clock, Muxer, Packet, TICKS_PER_SECOND};
 use super::mf::{Aac, Converter, H264, Media, Mp4, Scaler, VideoEvent};
+use super::nvenc::Nvenc;
+use crate::config::EncoderChoice;
+
+enum Video {
+    Nvenc(Nvenc),
+    Mf(Com<H264>),
+}
 
 /// Queued NV12 frames (200 ms at 60 fps, about 3 MB each at 1080p). If the encoder falls
 /// further behind, the oldest queued frame is dropped and counted as lagged.
@@ -47,6 +54,7 @@ pub struct EncoderSettings {
     pub output: (u32, u32),
     pub fps: u32,
     pub bitrate: u32,
+    pub encoder: crate::config::EncoderChoice,
     pub audio: bool,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
@@ -76,6 +84,7 @@ impl Muxer for Com<Mp4> {
     }
 
     fn write(&self, video: bool, packet: &Packet) -> Result<(), String> {
+        let _p = crate::profiler::scope("mux/write");
         self.0.write(video, packet).map_err(|e| e.to_string())
     }
 
@@ -184,6 +193,7 @@ impl Canvas {
     /// context, so handing it over earlier showed up as half-drawn frames. A GPU that cannot
     /// convert fails the recording: its frames would be empty (green).
     fn snapshot(&self, slot: usize) -> windows::core::Result<()> {
+        let _p = crate::profiler::scope("encoder/snapshot");
         let ctx = &self.context.0;
         unsafe {
             {
@@ -262,9 +272,17 @@ impl Encoder {
         media: Media,
     ) -> Result<Self, String> {
         let fps = s.fps.max(1);
-        let h264 = H264::new(device, s.output, fps, s.bitrate)
-            .map_err(|e| tr!("no se pudo iniciar el codificador H.264: {}", "could not start the H.264 encoder: {}", e))?;
-        let encoder_name = h264.name.clone();
+        let nvenc = (s.encoder != EncoderChoice::MediaFoundation).then(|| Nvenc::new(device, s.output, fps, s.bitrate));
+        let video = match nvenc {
+            Some(Ok(nvenc)) => Video::Nvenc(nvenc),
+            Some(Err(e)) if s.encoder == EncoderChoice::Nvenc => return Err(tr!("no se pudo iniciar NVENC: {}", "could not start NVENC: {}", e)),
+            _ => Video::Mf(Com(H264::new(device, s.output, fps, s.bitrate)
+                .map_err(|e| tr!("no se pudo iniciar el codificador H.264: {}", "could not start the H.264 encoder: {}", e))?)),
+        };
+        let encoder_name = match &video {
+            Video::Nvenc(_) => "NVIDIA NVENC".to_owned(),
+            Video::Mf(h264) => h264.0.name.clone(),
+        };
         let aac = if s.audio { Some(Aac::new().map_err(|e| e.to_string())?) } else { None };
         let audio_format = match &aac {
             Some(aac) => Some(Com(aac.output_type().map_err(|e| e.to_string())?)),
@@ -304,10 +322,12 @@ impl Encoder {
                 }
             }
         };
-        let h264 = Com(h264);
         spawn(&mut threads, "video-encoder", Box::new({
             let inner = inner.clone();
-            move || encode_video(&inner, h264)
+            move || match video {
+                Video::Nvenc(nvenc) => encode_nvenc(&inner, nvenc),
+                Video::Mf(h264) => encode_video(&inner, h264),
+            }
         }))?;
         spawn(&mut threads, "video-frames", Box::new({
             let inner = inner.clone();
@@ -340,6 +360,7 @@ impl Encoder {
     /// the part of it starting at `region`'s origin, or all of it, scaled to fit if the source
     /// changed size (a resized window).
     pub fn push_frame(&self, source: &ID3D11Texture2D, (w, h): (u32, u32), region: Option<(u32, u32)>) {
+        let _p = crate::profiler::scope("encoder/push_frame");
         let canvas = &self.inner.canvas;
         let (ctx, dst) = (&canvas.context.0, &canvas.texture.0);
         let _gpu = canvas.lock.lock().unwrap();
@@ -411,6 +432,7 @@ impl Encoder {
     /// Takes a webcam picture already scaled to `rect` (see `overlay_rect`) and draws it onto
     /// the canvas right away, so the camera keeps moving while the screen does not.
     pub fn push_overlay(&self, rect: PixelRect, pixels: &[u8]) {
+        let _p = crate::profiler::scope("encoder/push_overlay");
         let canvas = &self.inner.canvas;
         // In the same order as `push_frame`, which runs on another thread.
         let _gpu = canvas.lock.lock().unwrap();
@@ -424,6 +446,7 @@ impl Encoder {
     }
 
     pub fn push_audio(&self, pcm: Vec<u8>) {
+        let _p = crate::profiler::scope("encoder/push_audio");
         if let Some(tx) = &self.audio_tx {
             let _ = tx.send(pcm);
         }
@@ -630,6 +653,7 @@ fn encode_video(inner: &Inner, h264: Com<H264>) {
                     if inner.output.lock().unwrap().take_keyframe_request() {
                         h264.force_keyframe();
                     }
+                    let _p = crate::profiler::scope("encoder/h264_push");
                     let texture = inner.canvas.converter.0.texture(slot);
                     // The encoder would not ask again: stop, keeping what was encoded.
                     if let Err(e) = h264.push(texture, n as i64 * TICKS_PER_SECOND / fps, TICKS_PER_SECOND / fps) {
@@ -645,7 +669,7 @@ fn encode_video(inner: &Inner, h264: Com<H264>) {
                     }
                 }
             },
-            VideoEvent::HaveOutput => match h264.pull() {
+            VideoEvent::HaveOutput => match pull_timed(&h264) {
                 Ok(Some(packet)) => inner.output.lock().unwrap().video(packet, || h264.output_type().map(Com).map_err(|e| e.to_string())),
                 Ok(None) => {}
                 // Asking again would fail the same way, forever on the software encoder.
@@ -660,11 +684,39 @@ fn encode_video(inner: &Inner, h264: Com<H264>) {
     }
 }
 
+fn pull_timed(h264: &H264) -> windows::core::Result<Option<Packet>> {
+    let _p = crate::profiler::scope("encoder/h264_pull");
+    h264.pull()
+}
+
+fn encode_nvenc(inner: &Inner, mut nvenc: Nvenc) {
+    inner.clock.restart();
+    inner.started.store(true, Ordering::Release);
+    let fps = inner.fps as i64;
+    while let Some((n, slot)) = next_frame(inner) {
+        let keyframe = inner.output.lock().unwrap().take_keyframe_request();
+        let _p = crate::profiler::scope("encoder/nvenc");
+        let texture = inner.canvas.converter.0.texture(slot);
+        match nvenc.encode(texture, n as i64 * TICKS_PER_SECOND / fps, TICKS_PER_SECOND / fps, keyframe) {
+            Ok(packet) => {
+                inner.encoded.fetch_add(1, Ordering::Relaxed);
+                inner.output.lock().unwrap().video(packet, || nvenc.output_type().map(Com).map_err(|e| e.to_string()));
+            }
+            Err(e) => {
+                inner.output.lock().unwrap().record_error(e);
+                break;
+            }
+        }
+    }
+    nvenc.finish();
+}
+
 /// Encodes the mixer's PCM to AAC until the encoder is finished.
 fn encode_audio(inner: &Inner, aac: Com<Aac>, rx: Receiver<Vec<u8>>) {
     let mut aac = aac.0;
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     for pcm in rx {
+        let _p = crate::profiler::scope("encoder/aac_encode");
         match aac.encode(&pcm) {
             Ok(packets) => inner.output.lock().unwrap().audio(packets),
             Err(e) => {

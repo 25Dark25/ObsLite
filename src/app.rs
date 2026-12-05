@@ -27,7 +27,7 @@ use crate::i18n::{self, Language, tr};
 use crate::tray::{Tray, TrayCommand, TrayState};
 use crate::update::{self, Release};
 
-const PREVIEW_FPS: u32 = 5;
+const PREVIEW_FPS: u32 = 30;
 const DOCK_HEIGHT: f32 = 236.0;
 
 // OBS "Yami" theme palette.
@@ -166,7 +166,7 @@ pub struct App {
     ctx: egui::Context,
     /// When the window was last drawn, to tell when it is not shown (see `preview_hidden`).
     last_drawn: Instant,
-    texture: Option<TextureHandle>,
+    texture: Option<PreviewTexture>,
     texture_seq: Option<u64>,
     /// The selected window was closed: until when a new one of the same name is looked for, and
     /// when next.
@@ -181,6 +181,11 @@ pub struct App {
     status: Option<Status>,
     settings: Option<SettingsDialog>,
     cpu: CpuMeter,
+    profiler: crate::profiler::View,
+    #[cfg(windows)]
+    gl_preview: Option<crate::platform::gl_preview::GlPreview>,
+    #[cfg(windows)]
+    native_canvas: Option<Rect>,
     actions: Arc<Mutex<Vec<Action>>>,
     hotkeys: Option<GlobalHotkeys>,
     /// The global hotkeys are registered (see `sync_hotkeys`).
@@ -262,6 +267,11 @@ impl App {
             status: font_warning.map(|text| Status { text, file: None, error: true }),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
+            profiler: Default::default(),
+            #[cfg(windows)]
+            gl_preview: None,
+            #[cfg(windows)]
+            native_canvas: None,
             actions,
             hotkeys,
             hotkeys_bound: false,
@@ -303,6 +313,11 @@ impl App {
         app.restart_input(InputKind::System);
         app.restart_input(InputKind::Microphone);
         app.pick_saved_source();
+        #[cfg(windows)]
+        {
+            app.gl_preview = cc.gl.clone().and_then(crate::platform::gl_preview::GlPreview::new);
+            crate::platform::capture::GPU_PREVIEW.store(app.gl_preview.is_some(), Ordering::Relaxed);
+        }
         app.restart_preview(&cc.egui_ctx);
         app.restart_camera(&cc.egui_ctx);
         app.bind_hotkeys();
@@ -721,6 +736,7 @@ impl App {
             preview_fps: PREVIEW_FPS,
             record: Some(RecordConfig {
                 quality: self.config.quality,
+                encoder: self.config.encoder,
                 resolution: self.config.resolution,
                 audio: !inputs.is_empty(),
                 region: self.config.region,
@@ -901,6 +917,7 @@ impl App {
 
     /// Background bookkeeping; runs even while the window is minimized.
     fn poll(&mut self, ctx: &egui::Context) {
+        let _p = crate::profiler::scope("ui/poll");
         let actions: Vec<Action> = self.actions.lock().unwrap().drain(..).collect();
         for action in actions {
             self.handle(ctx, action);
@@ -1052,6 +1069,7 @@ impl App {
     }
 
     fn update_camera_texture(&mut self, ctx: &egui::Context) {
+        let _p = crate::profiler::scope("ui/update_camera_texture");
         let Some(camera) = &self.camera else { return };
         // Not drawn while the preview is disabled; it catches up when enabled again.
         if !self.config.preview && !self.picking_region {
@@ -1075,7 +1093,59 @@ impl App {
         }
     }
 
-    fn update_texture(&mut self, ctx: &egui::Context) {
+    #[cfg(windows)]
+    fn place_native_preview(&mut self, ctx: &egui::Context) {
+        let covered = |canvas: &Rect| {
+            ctx.memory(|m| {
+                m.areas().visible_layer_ids().iter().any(|l| l.order != egui::Order::Background && m.area_rect(l.id).is_some_and(|r| r.intersects(*canvas)))
+            })
+        };
+        let ppp = ctx.pixels_per_point();
+        let target = self
+            .native_canvas
+            .filter(|canvas| !covered(canvas))
+            .zip(self.active_session().or(self.preview.as_ref()))
+            .map(|(canvas, session)| {
+                let px = |v: f32| (v * ppp).round() as i32;
+                (session.shared.clone(), [px(canvas.min.x), px(canvas.min.y), px(canvas.width()), px(canvas.height())])
+            });
+        if let Some(window) = self.native_window {
+            crate::platform::native_preview::place(window, target);
+        }
+    }
+
+    fn update_texture(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let _p = crate::profiler::scope("ui/update_texture");
+        let Some(session) = self.active_session().or(self.preview.as_ref()) else {
+            #[cfg(windows)]
+            if self.texture.is_none()
+                && let Some(gl) = &mut self.gl_preview
+            {
+                gl.detach();
+            }
+            return;
+        };
+        #[cfg(windows)]
+        {
+            let shared = session.shared.clone();
+            if let Some(gl) = &mut self.gl_preview
+                && let Some(preview) = shared.gpu_preview.lock().unwrap().as_mut()
+            {
+                match gl.show(frame, preview) {
+                    Ok(Some((id, size))) => self.texture = Some(PreviewTexture::Gpu(id, size)),
+                    Ok(None) => {}
+                    Err(_) => {
+                        gl.detach();
+                        self.gl_preview = None;
+                        self.texture = None;
+                        crate::platform::capture::GPU_PREVIEW.store(false, Ordering::Relaxed);
+                    }
+                }
+                return;
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = frame;
         let Some(session) = self.active_session().or(self.preview.as_ref()) else { return };
         let (seq, image) = {
             let guard = session.shared.preview.lock().unwrap();
@@ -1087,8 +1157,8 @@ impl App {
         };
         self.texture_seq = Some(seq);
         match &mut self.texture {
-            Some(t) => t.set(image, TextureOptions::LINEAR),
-            None => self.texture = Some(ctx.load_texture("preview", image, TextureOptions::LINEAR)),
+            Some(PreviewTexture::Cpu(t)) => t.set(image, TextureOptions::LINEAR),
+            _ => self.texture = Some(PreviewTexture::Cpu(ctx.load_texture("preview", image, TextureOptions::LINEAR))),
         }
     }
 
@@ -1218,6 +1288,10 @@ impl App {
                     ui.close();
                     self.export_settings();
                 }
+                if ui.button("Profiler").clicked() {
+                    self.profiler.open = !self.profiler.open;
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button(tr!("Salir", "Exit")).clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1270,6 +1344,10 @@ impl App {
                 let msg = if self.selected.is_none() { tr!("Añade una fuente con el botón +", "Add a source with the + button") } else { "" };
                 painter.text(canvas.center(), Align2::CENTER_CENTER, msg, FontId::proportional(15.0), TEXT_MUTED);
             }
+        }
+        #[cfg(windows)]
+        if matches!(self.texture, Some(PreviewTexture::Gpu(..))) && !self.picking_region && self.config.region.is_none() && self.overlay().is_none() {
+            self.native_canvas = Some(canvas);
         }
         let Some(source) = source.filter(|_| self.texture.is_some()) else { return };
         let area = self.config.region.and_then(|r| r.fit(source));
@@ -2012,6 +2090,9 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 ui.label("MP4");
                 ui.end_row();
                 ui.label(tr!("Codificador", "Encoder"));
+                #[cfg(windows)]
+                combo(ui, "encoder", &mut c.encoder, &crate::config::EncoderChoice::ALL, |e| e.label().into(), 360.0);
+                #[cfg(not(windows))]
                 ui.label(tr!("H.264 por hardware (por software si la GPU no tiene)", "Hardware H.264 (software if the GPU has none)"));
                 ui.end_row();
             });
@@ -2091,6 +2172,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let _p = crate::profiler::scope("ui/logic");
         self.poll(ctx);
         self.save_changed_settings();
         let hidden = preview_hidden(ctx.input(|i| i.viewport().visible()), self.last_drawn.elapsed());
@@ -2119,11 +2201,16 @@ impl eframe::App for App {
         ctx.request_repaint_after(repaint_interval(self.active_session().is_some(), &self.meters));
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let _p = crate::profiler::scope("ui/frame");
         self.last_drawn = Instant::now();
         let ctx = ui.ctx().clone();
-        self.update_texture(&ctx);
+        self.update_texture(&ctx, frame);
         self.update_camera_texture(&ctx);
+        #[cfg(windows)]
+        {
+            self.native_canvas = None;
+        }
         let bar = egui::Frame::new().fill(GREY7).inner_margin(Margin::symmetric(8, 3));
         egui::Panel::top("menu").frame(bar).show(ui, |ui| self.menu_bar(ui));
         egui::Panel::bottom("status").frame(bar.inner_margin(Margin::symmetric(10, 4))).show(ui, |ui| self.status_bar(ui));
@@ -2137,9 +2224,19 @@ impl eframe::App for App {
             .show(ui, |ui| self.preview_area(ui));
         self.settings_dialog(&ctx);
         self.update_dialog(&ctx);
+        self.profiler.show(&ctx);
+        #[cfg(windows)]
+        self.place_native_preview(&ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        #[cfg(windows)]
+        {
+            crate::platform::native_preview::destroy();
+            if let Some(gl) = &mut self.gl_preview {
+                gl.detach();
+            }
+        }
         // Saved first, in case finishing the recording hangs.
         self.config.save();
         if let Some(path) = finish_on_exit(std::mem::replace(&mut self.rec, RecState::Idle)) {
@@ -2148,6 +2245,28 @@ impl eframe::App for App {
         }
         for job in self.jobs.drain(..) {
             let _ = job.join();
+        }
+    }
+}
+
+enum PreviewTexture {
+    Cpu(TextureHandle),
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Gpu(egui::TextureId, egui::Vec2),
+}
+
+impl PreviewTexture {
+    fn id(&self) -> egui::TextureId {
+        match self {
+            Self::Cpu(t) => t.id(),
+            Self::Gpu(id, _) => *id,
+        }
+    }
+
+    fn size_vec2(&self) -> egui::Vec2 {
+        match self {
+            Self::Cpu(t) => t.size_vec2(),
+            Self::Gpu(_, size) => *size,
         }
     }
 }
@@ -2202,7 +2321,13 @@ fn preview_hidden(visible: Option<bool>, since_drawn: Duration) -> bool {
 /// recording; a silent, idle window only needs the CPU figure, once a second (an input that
 /// starts to make sound wakes it at once, and the preview and camera wake it for new pictures).
 fn repaint_interval(active: bool, meters: &[f32]) -> Duration {
-    if active || meters.iter().any(|m| *m > METER_FLOOR) { Duration::from_millis(66) } else { Duration::from_secs(1) }
+    if meters.iter().any(|m| *m > METER_FLOOR) {
+        Duration::from_millis(66)
+    } else if active {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(1)
+    }
 }
 
 /// A file in `dir` named after the current time (after `prefix`): never one that exists or was
@@ -2826,6 +2951,11 @@ mod tests {
             status: None,
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
+            profiler: Default::default(),
+            #[cfg(windows)]
+            gl_preview: None,
+            #[cfg(windows)]
+            native_canvas: None,
             actions: Arc::new(Mutex::new(Vec::new())),
             hotkeys: None,
             hotkeys_bound: false,
@@ -3362,7 +3492,8 @@ mod tests {
         assert_eq!(repaint_interval(false, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
         assert_eq!(repaint_interval(false, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
         assert_eq!(repaint_interval(false, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
-        assert_eq!(repaint_interval(true, &[0.0; 3]), fast, "the recording timer runs");
+        assert_eq!(repaint_interval(true, &[0.0; 3]), Duration::from_millis(250), "the recording timer runs, in whole seconds");
+        assert_eq!(repaint_interval(true, &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
     }
 
     #[test]

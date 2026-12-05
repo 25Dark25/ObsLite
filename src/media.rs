@@ -415,6 +415,7 @@ impl Ring {
     /// told (or none after the first) would have it keep everything: once it holds twice its
     /// length, a keyframe is asked for.
     fn push_video(&mut self, packet: Packet) -> bool {
+        let _p = crate::profiler::scope("mux/push_video");
         if self.video.is_empty() && !packet.key {
             return false;
         }
@@ -439,6 +440,7 @@ impl Ring {
     }
 
     fn push_audio(&mut self, packet: Packet) {
+        let _p = crate::profiler::scope("mux/push_audio");
         self.audio.push_back(packet);
         self.trim_audio();
     }

@@ -113,6 +113,7 @@ impl InputShared {
 
     /// Captured interleaved stereo samples, for the meter and the mixer (denoised if asked).
     pub(crate) fn deliver(&self, mut samples: Vec<f32>) {
+        let _p = crate::profiler::scope("audio/deliver");
         let mut denoiser = self.denoiser.lock().unwrap();
         if self.denoise.load(Ordering::Relaxed) {
             samples = denoiser.get_or_insert_with(Denoiser::new).process(&samples);
@@ -200,6 +201,7 @@ impl Denoiser {
 
     /// Interleaved stereo in, interleaved stereo out, delayed by under one frame.
     fn process(&mut self, stereo: &[f32]) -> Vec<f32> {
+        let _p = crate::profiler::scope("audio/denoise");
         // RNNoise expects 16-bit sample values.
         self.pending.extend(stereo.as_chunks::<2>().0.iter().map(|[l, r]| (l + r) * 0.5 * 32768.0));
         let mut out = Vec::with_capacity(stereo.len() + DenoiseState::FRAME_SIZE * 2);
@@ -261,6 +263,7 @@ impl Mixer {
                             continue;
                         }
                         produced += frames as u64;
+                        let _p = crate::profiler::scope("audio/mix");
                         mix_block(&inputs, frames * CHANNELS, &mut mix, &mut backlogs);
                         if limiter.process(&mut mix) {
                             *limited_at.lock().unwrap() = Some(Instant::now());

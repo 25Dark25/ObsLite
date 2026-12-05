@@ -111,6 +111,7 @@ impl Scaler {
 
     /// Scales `picture` to `to`; the result comes to `on_picture`.
     pub fn push(&mut self, picture: &gst::Sample, to: (u32, u32)) {
+        let _p = crate::profiler::scope("gpu/push");
         if self.scaled_to != Some(to) {
             self.size.set_property("caps", rgba_caps(to));
             self.scaled_to = Some(to);

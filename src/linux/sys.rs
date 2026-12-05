@@ -201,6 +201,71 @@ pub fn http_get(_url: &str) -> Result<String, String> {
     Err(super::not_yet())
 }
 
+
+pub fn process_memory() -> Option<u64> {
+    let rollup = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
+    let kib: u64 = rollup.lines().find_map(|l| l.strip_prefix("Pss:"))?.trim().trim_end_matches("kB").trim().parse().ok()?;
+    Some(kib * 1024)
+}
+
+pub fn thread_cpu_times() -> Vec<(u32, String, u64)> {
+    let ticks_per_sec = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+    let ui = unsafe { libc::gettid() } as u32;
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return Vec::new() };
+    tasks
+        .flatten()
+        .filter_map(|task| {
+            let tid: u32 = task.file_name().to_str()?.parse().ok()?;
+            let stat = std::fs::read_to_string(task.path().join("stat")).ok()?;
+            let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+            let (user, system): (u64, u64) = (fields.get(11)?.parse().ok()?, fields.get(12)?.parse().ok()?);
+            let name = if tid == ui { "main (UI)".into() } else { std::fs::read_to_string(task.path().join("comm")).ok()?.trim().to_owned() };
+            Some((tid, name, (user + system) * 10_000_000 / ticks_per_sec))
+        })
+        .collect()
+}
+
+pub type Named = (String, u64);
+
+pub struct GpuCounters;
+
+impl GpuCounters {
+    pub fn new() -> Option<Self> {
+        Some(Self)
+    }
+
+    pub fn sample(&mut self) -> (Vec<Named>, Vec<Named>) {
+        let mut seen = std::collections::HashSet::new();
+        let (mut engines, mut memory): (HashMap<String, u64>, HashMap<String, u64>) = Default::default();
+        for fd in std::fs::read_dir("/proc/self/fdinfo").into_iter().flatten().flatten() {
+            let Ok(info) = std::fs::read_to_string(fd.path()) else { continue };
+            let field = |key: &str| info.lines().find_map(|l| l.strip_prefix(key)).map(str::trim);
+            let (Some(driver), Some(client)) = (field("drm-driver:"), field("drm-client-id:")) else { continue };
+            let gpu = format!("{driver} {}", field("drm-pdev:").unwrap_or(""));
+            if !seen.insert((gpu.clone(), client.to_owned())) {
+                continue;
+            }
+            for line in info.lines() {
+                let Some((key, value)) = line.split_once(':') else { continue };
+                let mut words = value.split_whitespace();
+                let Some(n) = words.next().and_then(|n| n.parse::<u64>().ok()) else { continue };
+                if let Some(engine) = key.strip_prefix("drm-engine-").filter(|e| !e.starts_with("capacity-")) {
+                    *engines.entry(format!("{engine} · {gpu}")).or_default() += n / 100;
+                } else if let Some(region) = key.strip_prefix("drm-resident-").or_else(|| key.strip_prefix("drm-memory-")) {
+                    let unit = match words.next() {
+                        Some("KiB") => 1 << 10,
+                        Some("MiB") => 1 << 20,
+                        Some("GiB") => 1 << 30,
+                        _ => 1,
+                    };
+                    *memory.entry(format!("{region} · {gpu}")).or_default() += n * unit;
+                }
+            }
+        }
+        (engines.into_iter().collect(), memory.into_iter().collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,4 +306,3 @@ mod tests {
         assert_eq!(shown("clip.mp4"), "/home/dark/Descargas/clip.mp4");
     }
 }
-

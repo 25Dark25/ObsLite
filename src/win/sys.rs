@@ -308,6 +308,150 @@ fn system_dir() -> Option<PathBuf> {
     dir.get(..len).filter(|d| !d.is_empty()).map(|d| PathBuf::from(OsString::from_wide(d)))
 }
 
+pub fn process_memory() -> Option<u64> {
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let mut counters = PROCESS_MEMORY_COUNTERS_EX { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut counters as *mut _ as *mut PROCESS_MEMORY_COUNTERS, counters.cb) }.ok()?;
+    Some(counters.PrivateUsage as u64)
+}
+
+pub fn thread_cpu_times() -> Vec<(u32, String, u64)> {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, HLOCAL, LocalFree};
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next};
+    use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId, GetThreadDescription, GetThreadTimes, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
+    let ticks = |t: FILETIME| ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64;
+    let mut threads = Vec::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return threads };
+        let (pid, ui) = (GetCurrentProcessId(), GetCurrentThreadId());
+        let mut entry = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut more = Thread32First(snapshot, &mut entry).is_ok();
+        while more {
+            if entry.th32OwnerProcessID == pid
+                && let Ok(thread) = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, entry.th32ThreadID)
+            {
+                let (mut created, mut exited, mut kernel, mut user) = Default::default();
+                if GetThreadTimes(thread, &mut created, &mut exited, &mut kernel, &mut user).is_ok() {
+                    let mut name = GetThreadDescription(thread)
+                        .map(|text| {
+                            let name = text.to_string().unwrap_or_default();
+                            let _ = LocalFree(Some(HLOCAL(text.0 as _)));
+                            name
+                        })
+                        .unwrap_or_default();
+                    if entry.th32ThreadID == ui {
+                        name = "main (UI)".into();
+                    }
+                    threads.push((entry.th32ThreadID, name, ticks(kernel) + ticks(user)));
+                }
+                let _ = CloseHandle(thread);
+            }
+            more = Thread32Next(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    threads
+}
+
+pub type Named = (String, u64);
+
+pub struct GpuCounters {
+    query: windows::Win32::System::Performance::PDH_HQUERY,
+    engines: windows::Win32::System::Performance::PDH_HCOUNTER,
+    dedicated: windows::Win32::System::Performance::PDH_HCOUNTER,
+    shared: windows::Win32::System::Performance::PDH_HCOUNTER,
+    adapters: Vec<(String, String)>,
+}
+
+impl GpuCounters {
+    pub fn new() -> Option<Self> {
+        use windows::Win32::System::Performance::{PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCollectQueryData, PdhOpenQueryW};
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        use windows::core::HSTRING;
+        unsafe {
+            let mut query = PDH_HQUERY::default();
+            if PdhOpenQueryW(None, 0, &mut query) != 0 {
+                return None;
+            }
+            let pid = GetCurrentProcessId();
+            let add = |path: String| {
+                let mut counter = PDH_HCOUNTER::default();
+                PdhAddEnglishCounterW(query, &HSTRING::from(path), 0, &mut counter);
+                counter
+            };
+            let counters = Self {
+                query,
+                engines: add(format!(r"\GPU Engine(pid_{pid}_*)\Running Time")),
+                dedicated: add(format!(r"\GPU Process Memory(pid_{pid}_*)\Dedicated Usage")),
+                shared: add(format!(r"\GPU Process Memory(pid_{pid}_*)\Shared Usage")),
+                adapters: adapter_names(),
+            };
+            PdhCollectQueryData(query);
+            Some(counters)
+        }
+    }
+
+    pub fn sample(&mut self) -> (Vec<Named>, Vec<Named>) {
+        use windows::Win32::System::Performance::PdhCollectQueryData;
+        if unsafe { PdhCollectQueryData(self.query) } != 0 {
+            return Default::default();
+        }
+        let engines = raw_values(self.engines)
+            .into_iter()
+            .map(|(instance, value)| {
+                let field = |key: &str| instance.split(key).nth(1).map(|s| s.split('_').next().unwrap_or(s)).unwrap_or("?");
+                (format!("{} #{} · {}", field("engtype_"), field("_eng_"), self.adapter(&instance)), value)
+            })
+            .collect();
+        let mut memory = Vec::new();
+        for (kind, counter) in [("dedicated", self.dedicated), ("shared", self.shared)] {
+            memory.extend(raw_values(counter).into_iter().map(|(instance, value)| (format!("{kind} · {}", self.adapter(&instance)), value)));
+        }
+        (engines, memory)
+    }
+
+    fn adapter(&self, instance: &str) -> String {
+        self.adapters.iter().find(|(luid, _)| instance.contains(luid.as_str())).map_or_else(|| "GPU".into(), |(_, name)| name.clone())
+    }
+}
+
+impl Drop for GpuCounters {
+    fn drop(&mut self) {
+        unsafe { windows::Win32::System::Performance::PdhCloseQuery(self.query) };
+    }
+}
+
+fn raw_values(counter: windows::Win32::System::Performance::PDH_HCOUNTER) -> Vec<(String, u64)> {
+    use windows::Win32::System::Performance::{PDH_RAW_COUNTER_ITEM_W, PdhGetRawCounterArrayW};
+    unsafe {
+        let (mut size, mut count) = (0u32, 0u32);
+        PdhGetRawCounterArrayW(counter, &mut size, &mut count, None);
+        if size == 0 {
+            return Vec::new();
+        }
+        let mut items: Vec<PDH_RAW_COUNTER_ITEM_W> = Vec::with_capacity(size as usize / size_of::<PDH_RAW_COUNTER_ITEM_W>() + 1);
+        if PdhGetRawCounterArrayW(counter, &mut size, &mut count, Some(items.as_mut_ptr())) != 0 {
+            return Vec::new();
+        }
+        items.set_len(count as usize);
+        items.iter().map(|item| (item.szName.to_string().unwrap_or_default(), item.RawValue.FirstValue.max(0) as u64)).collect()
+    }
+}
+
+fn adapter_names() -> Vec<(String, String)> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return Vec::new() };
+    (0..)
+        .map_while(|i| unsafe { factory.EnumAdapters1(i) }.ok())
+        .filter_map(|adapter| unsafe { adapter.GetDesc1() }.ok())
+        .map(|desc| {
+            let name = String::from_utf16_lossy(&desc.Description);
+            (format!("luid_0x{:08X}_0x{:08X}", desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart), name.trim_end_matches('\0').to_owned())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

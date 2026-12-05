@@ -30,8 +30,9 @@ use windows_future::AsyncActionCompletedHandler;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-    D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+    D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, ID3D11Device,
+    ID3D11DeviceContext, ID3D11Multithread, ID3D11ShaderResourceView, ID3D11Texture2D,
 };
 use windows::core::{BOOL, Interface};
 use windows_capture::window::Window;
@@ -58,6 +59,10 @@ pub fn list_sources() -> Vec<Source> {
             id: SourceId::Monitor(m.as_raw_hmonitor() as isize),
             label: tr!("Pantalla {} ({}×{}) {}", "Display {} ({}×{}) {}", i + 1, w, h, name).trim_end().to_string(),
         });
+    }
+    let primary = Monitor::primary().ok().map(|m| SourceId::Monitor(m.as_raw_hmonitor() as isize));
+    if let Some(i) = out.iter().position(|s| Some(s.id) == primary) {
+        out[..=i].rotate_right(1);
     }
     let own_pid = std::process::id();
     for w in Window::enumerate().unwrap_or_default() {
@@ -116,6 +121,7 @@ pub struct LastFrame {
 /// State shared between the capture thread, the audio mixer and the UI.
 pub struct Shared {
     pub preview: Mutex<Option<PreviewFrame>>,
+    pub gpu_preview: Mutex<Option<GpuPreview>>,
     /// Width in screen pixels the preview is drawn at; frames are scaled down to it, not further.
     pub preview_width: AtomicUsize,
     /// Set while the window is not shown (minimized, or covered where the system says so):
@@ -142,6 +148,18 @@ struct Flags {
     preview_interval: Option<Duration>,
 }
 
+pub static GPU_PREVIEW: AtomicBool = AtomicBool::new(false);
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+
+pub struct GpuPreview {
+    pub device: Com<ID3D11Device>,
+    pub slots: Vec<Com<ID3D11Texture2D>>,
+    pub size: [usize; 2],
+    pub generation: u64,
+    pub ready: Option<usize>,
+    pub shown: Option<usize>,
+}
+
 /// What is done with each captured picture, whichever way it was captured.
 struct Sink {
     flags: Flags,
@@ -150,6 +168,7 @@ struct Sink {
     region: Option<(u32, u32)>,
     /// CPU-readable copy for the preview, kept while the size stays the same.
     staging: Option<Com<ID3D11Texture2D>>,
+    mips: Option<(Com<ID3D11Texture2D>, Com<ID3D11ShaderResourceView>)>,
 }
 
 /// Windows Graphics Capture's side of a capture.
@@ -491,11 +510,12 @@ fn click_through(window: HWND) -> bool {
 
 impl Sink {
     fn new(flags: Flags) -> Self {
-        Self { flags, last_preview: None, region: None, staging: None }
+        Self { flags, last_preview: None, region: None, staging: None, mips: None }
     }
 
     /// Records, keeps for a screenshot and previews a captured picture.
     fn frame(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, texture: &ID3D11Texture2D) -> Result<(), BoxError> {
+        let _p = crate::profiler::scope("capture/frame");
         let shared = self.flags.shared.clone();
         shared.frames.fetch_add(1, Ordering::Relaxed);
         let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -524,6 +544,7 @@ impl Sink {
                         output,
                         fps,
                         bitrate: rec.quality.bitrate(output.0, output.1, fps),
+                        encoder: rec.encoder,
                         audio: rec.audio,
                         overlay: rec.overlay,
                     },
@@ -548,6 +569,7 @@ impl Sink {
         } else if shared.preview_hidden.load(Ordering::Relaxed) {
             // Nothing draws the preview meanwhile: its copy is not kept.
             self.staging = None;
+            self.mips = None;
         }
         Ok(())
     }
@@ -559,6 +581,85 @@ impl Sink {
         }
     }
 
+    fn share_preview(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        source: &ID3D11Texture2D,
+        subresource: u32,
+        mut desc: D3D11_TEXTURE2D_DESC,
+    ) -> Result<(), BoxError> {
+        let shared = &self.flags.shared;
+        let size = [desc.Width as usize, desc.Height as usize];
+        let mut guard = shared.gpu_preview.lock().unwrap();
+        if guard.as_ref().is_none_or(|p| p.size != size || p.device.0 != *device) {
+            desc.Usage = D3D11_USAGE_DEFAULT;
+            desc.CPUAccessFlags = 0;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
+            desc.MiscFlags = 0;
+            (desc.MipLevels, desc.ArraySize) = (1, 1);
+            let mut slots = Vec::new();
+            for _ in 0..3 {
+                let mut texture = None;
+                unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture))? };
+                slots.push(Com(texture.expect("CreateTexture2D returned no texture")));
+            }
+            let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+            *guard = Some(GpuPreview { device: Com(device.clone()), slots, size, generation, ready: None, shown: None });
+        }
+        let preview = guard.as_mut().expect("set above");
+        let slot = (0..preview.slots.len()).find(|s| Some(*s) != preview.ready && Some(*s) != preview.shown).expect("three slots, two taken at most");
+        unsafe {
+            context.CopySubresourceRegion(&preview.slots[slot].0, 0, 0, 0, 0, source, subresource, None);
+            context.Flush();
+        }
+        preview.ready = Some(slot);
+        drop(guard);
+        if super::native_preview::wake() {
+            return Ok(());
+        }
+        if let Some(ctx) = &shared.repaint {
+            crate::capture::repaint_for_picture(ctx);
+        }
+        Ok(())
+    }
+
+    fn mipmapped(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        texture: &ID3D11Texture2D,
+        mut desc: D3D11_TEXTURE2D_DESC,
+        level: u32,
+    ) -> Result<ID3D11Texture2D, BoxError> {
+        let same = self.mips.as_ref().is_some_and(|(m, _)| {
+            let mut have = D3D11_TEXTURE2D_DESC::default();
+            unsafe { m.0.GetDesc(&mut have) };
+            (have.Width, have.Height, have.Format, have.MipLevels) == (desc.Width, desc.Height, desc.Format, level + 1)
+        });
+        if !same {
+            self.mips = None;
+            desc.Usage = D3D11_USAGE_DEFAULT;
+            desc.CPUAccessFlags = 0;
+            desc.BindFlags = (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32;
+            desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32;
+            (desc.MipLevels, desc.ArraySize) = (level + 1, 1);
+            let (mut mips, mut view) = (None, None);
+            unsafe {
+                device.CreateTexture2D(&desc, None, Some(&mut mips))?;
+                let mips = mips.as_ref().expect("CreateTexture2D returned no texture");
+                device.CreateShaderResourceView(mips, None, Some(&mut view))?;
+            }
+            self.mips = Some((Com(mips.expect("checked above")), Com(view.expect("CreateShaderResourceView returned no view"))));
+        }
+        let (mips, view) = self.mips.as_ref().expect("set above");
+        unsafe {
+            context.CopySubresourceRegion(&mips.0, 0, 0, 0, 0, texture, 0, None);
+            context.GenerateMips(&view.0);
+        }
+        Ok(mips.0.clone())
+    }
+
     /// Scales the picture down to the size the preview is drawn at.
     fn update_preview(
         &mut self,
@@ -567,10 +668,27 @@ impl Sink {
         texture: &ID3D11Texture2D,
         mut desc: D3D11_TEXTURE2D_DESC,
     ) -> Result<(), BoxError> {
+        let _p = crate::profiler::scope("capture/preview");
         let (w, h) = (desc.Width as usize, desc.Height as usize);
         if w == 0 || h == 0 {
             return Ok(());
         }
+        let pw = self.flags.shared.preview_width.load(Ordering::Relaxed).clamp(64.min(w), w);
+        let ph = (h * pw / w).max(1);
+        let level = (0..16).take_while(|k| w >> (k + 1) >= pw && h >> (k + 1) >= ph).count() as u32;
+        let mipmapped = (level > 0).then(|| self.mipmapped(device, context, texture, desc, level).ok()).flatten();
+        let (source, subresource) = match &mipmapped {
+            Some(mips) => {
+                (desc.Width, desc.Height) = ((w >> level) as u32, (h >> level) as u32);
+                (mips, level)
+            }
+            None => (texture, 0),
+        };
+        if GPU_PREVIEW.load(Ordering::Relaxed) {
+            self.staging = None;
+            return self.share_preview(device, context, source, subresource, desc);
+        }
+        let (w, h) = (desc.Width as usize, desc.Height as usize);
         let same = self.staging.as_ref().is_some_and(|s| {
             let mut have = D3D11_TEXTURE2D_DESC::default();
             unsafe { s.0.GetDesc(&mut have) };
@@ -587,13 +705,23 @@ impl Sink {
         let staging = &self.staging.as_ref().expect("set above").0;
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         let rgba = unsafe {
-            context.CopyResource(staging, texture);
-            context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            use windows::Win32::Graphics::Direct3D11::D3D11_MAP_FLAG_DO_NOT_WAIT;
+            use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAS_STILL_DRAWING;
+            context.CopySubresourceRegion(staging, 0, 0, 0, 0, source, subresource, None);
+            context.Flush();
+            let mut tries = 0;
+            loop {
+                match context.Map(staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32, Some(&mut mapped)) {
+                    Ok(()) => break,
+                    Err(e) if e.code() == DXGI_ERROR_WAS_STILL_DRAWING && tries < 200 => {
+                        tries += 1;
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
             let pitch = mapped.RowPitch as usize;
             let bgra = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * h);
-            let shared = &self.flags.shared;
-            let pw = shared.preview_width.load(Ordering::Relaxed).clamp(64.min(w), w);
-            let ph = (h * pw / w).max(1);
             let rgba = (downscale(bgra, (w, h), pitch, (pw, ph)), [pw, ph]);
             context.Unmap(staging, 0);
             rgba
@@ -650,6 +778,7 @@ impl Session {
     pub fn start(opts: SessionOptions, repaint: Option<eframe::egui::Context>) -> Result<Self, String> {
         let shared = Arc::new(Shared {
             preview: Mutex::new(None),
+            gpu_preview: Mutex::new(None),
             preview_width: AtomicUsize::new(PREVIEW_DEFAULT_WIDTH),
             preview_hidden: AtomicBool::new(false),
             frames: AtomicU64::new(0),
@@ -736,6 +865,7 @@ fn keep_last_frame(
     source: &ID3D11Texture2D,
 ) -> windows::core::Result<()> {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
+    let _p = crate::profiler::scope("capture/keep_last_frame");
     unsafe { source.GetDesc(&mut desc) };
     let mut last = shared.last_frame.lock().unwrap();
     if last.as_ref().is_none_or(|l| l.0.size != (desc.Width, desc.Height)) {
@@ -994,5 +1124,58 @@ mod tests {
             assert_eq!(min_interval_supported(), first);
         });
         asked.join().unwrap();
+    }
+
+    #[test]
+    fn the_preview_is_scaled_down_on_the_gpu_first() {
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+        use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_SHADER_RESOURCE, D3D11_SDK_VERSION, D3D11_SUBRESOURCE_DATA, D3D11CreateDevice};
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+        let (mut device, mut context) = (None, None);
+        let created = unsafe {
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, Default::default(), Default::default(), None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context))
+        };
+        if created.is_err() {
+            return eprintln!("skipped, no GPU");
+        }
+        let (device, context) = (device.unwrap(), context.unwrap());
+        let (w, h) = (1024usize, 512usize);
+        let pixels: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { [255u8; 4] } else { [0, 0, 0, 255] }).collect();
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: w as u32,
+            Height: h as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            ..Default::default()
+        };
+        let data = D3D11_SUBRESOURCE_DATA { pSysMem: pixels.as_ptr().cast(), SysMemPitch: (w * 4) as u32, SysMemSlicePitch: 0 };
+        let mut texture = None;
+        unsafe { device.CreateTexture2D(&desc, Some(&data), Some(&mut texture)) }.unwrap();
+        let shared = Arc::new(Shared {
+            preview: Mutex::new(None),
+            gpu_preview: Mutex::new(None),
+            preview_width: AtomicUsize::new(200),
+            preview_hidden: AtomicBool::new(false),
+            frames: AtomicU64::new(0),
+            clock: Arc::new(Clock::new()),
+            encoder_ready: Arc::new(AtomicBool::new(false)),
+            encoder: Mutex::new(None),
+            outputs: Arc::default(),
+            sizes: Mutex::new(None),
+            last_frame: Mutex::new(None),
+            repaint: None,
+        });
+        let mut sink = Sink::new(Flags { shared: shared.clone(), record: None, fps: 60, preview_interval: Some(Duration::ZERO) });
+        sink.update_preview(&device, &context, &texture.unwrap(), desc).unwrap();
+        assert!(sink.mips.is_some());
+        let preview = shared.preview.lock().unwrap().take().unwrap();
+        assert_eq!(preview.size, [200, 100]);
+        let pixel = |x: usize, y: usize| &preview.rgba[(y * 200 + x) * 4..][..4];
+        assert_eq!(pixel(10, 50), [255, 255, 255, 255]);
+        assert_eq!(pixel(190, 50), [0, 0, 0, 255]);
     }
 }

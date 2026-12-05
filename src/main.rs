@@ -9,6 +9,7 @@ mod capture;
 mod config;
 mod media;
 mod mp4;
+mod profiler;
 mod hotkeys;
 mod tray;
 mod update;
@@ -95,6 +96,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
             preview_fps: if preview { 5 } else { 0 },
             record: Some(capture::RecordConfig {
                 quality: config::Quality::Medium,
+                encoder: config::EncoderChoice::Auto,
                 resolution,
                 audio: true,
                 region,
