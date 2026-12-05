@@ -32,12 +32,13 @@ jobs:
         with:
           persist-credentials: false
       # The base plugins (videoconvert, appsrc, videotestsrc…) are what obs-lite needs at run
-      # time; the tests build real pipelines with them.
+      # time; the tests build real pipelines with them. PipeWire also exercises the camera
+      # provider's disconnected-connection regression test, without needing a desktop.
       - name: Install GStreamer
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base
+          sudo apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire
       - name: Install Rust ${{ matrix.toolchain }}
         run: |
           rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component clippy
