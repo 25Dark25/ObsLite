@@ -1028,3 +1028,31 @@ once the encoder runs, so that time was missing from the start of the file.
 
 Not verified: a laptop whose screen is on its second graphics card (the list is then made again
 for that card at the first recording, as before).
+
+2026-12-05, frames lost while the screen keeps changing, Windows 11 on the same laptop (Intel UHD
+drives a 1920x1080 144 Hz screen, Quick Sync), recording 1080p60 from the window while typing and
+scrolling in VSCodium for 30 s. Diagnostic builds (not committed) logged each wait of more than a
+few milliseconds.
+
+| Build | Frames encoded / lost | What the log showed |
+|---|---|---|
+| `main` | 1364 / 457 | Converting a frame waited 20-360 ms for the device's lock (`ID3D11Multithread`); the conversion itself took under 1 ms; pointer drawing, screen copy, preview and screenshot copy held it under 12 ms |
+| `main`, encoder timed | 1372 / 464 | The hardware encoder's `ProcessInput` took as long as those waits, at the same moments |
+| The encoder on a device of its own (frames shared, no copies) | 1355 / 479 | The encoder no longer waited, but the frame producer still did: the encoder had been waiting for the same lock |
+| `AcquireNextFrame` without waiting, with the encoder on its own device | 1904 / 0 | No waits |
+| `AcquireNextFrame` without waiting only | 1854 / 0 | No waits; the file has no gaps (30.90 s) |
+
+The encoder's own device was left out: it is not needed, and it cost as much CPU. After a review,
+the change also keeps looking for the picture on steady steps (a step from the last look drifted
+a little each time), and sleeps at most 100 ms at a time, so stopping the 5 fps preview to start a
+recording takes no longer than before.
+
+| Check | Result |
+|---|---|
+| Recording 1080p60 from the window, a square changing colour every 16 ms, 20 s, 3 runs each alternating: frames lost | `main` 6.18 / 6.17 / 7.00 s of 23.1 s (28 %), without waiting 0 / 0 / 0, this change 0 / 0 / 0 |
+| The same: CPU cycles | `main` 527.9 / 566.5 / 597.4 million a second (563.9), without waiting 624.7 / 614.2 / 688.8 (642.6), this change 617.2 / 591.5 / 559.0 (589.2): 4.5 % more, mostly in the encoder's threads, now encoding every frame. Per frame encoded, 9.8 million against 13.0 for `main` (a quarter less). In the three batches the build without waiting was 11-20 % above `main` (the tweaks should not lower it), so the rise is about 5-15 %, and per frame a fifth to a quarter less |
+| CPU cycles, window open, preview on, 20 s | Earlier runs: `main` 102.2 / 92.8 / 86.4 (93.8), without waiting 72.9 / 70.0 / 82.6 (75.2); this batch: without waiting 69.6 / 70.4 / 74.6 (71.5), this change 71.9 / 70.6 / 70.6 (71.0). The screen capture thread 28-50 against 20-27 |
+| Executable | The same size (8,231,424 bytes) |
+| Automated tests and clippy | 145 passed (including the screen duplication test); clippy clean |
+
+Not verified: other graphics cards (the wait depends on the driver); a screen at 60 Hz.
