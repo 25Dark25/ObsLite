@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A folder path copied in another app can be pasted into *Settings › Output › Recording Path*
   with Ctrl+V, and the path there can be copied out with Ctrl+C; before, both only worked inside
-  Obs Lite. The executable grows by 64 KB. Thanks to @luvmad.
+  Obs Lite. The Windows executable grows by 64 KB. Thanks to @luvmad.
 
 ## [0.9.6] - 2026-12-05
 
