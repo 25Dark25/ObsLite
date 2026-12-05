@@ -129,8 +129,10 @@ fn stream(kind: InputKind, device_id: Option<&str>, shared: &InputShared, follow
                 let _ = event.wait_for_event(20);
             }
             // After 50 ms without a packet the system is silent (a loopback delivers nothing
-            // then): asked less often, which still leaves most of the 100 ms buffer free.
-            None => thread::sleep(Duration::from_millis(if last_sound.elapsed() >= Duration::from_millis(50) { 20 } else { 5 })),
+            // then): asked every 10 ms, not 5. Not longer: the first packets of a new sound
+            // would then wait so long that the mixer, which keeps only a 10 ms cushion, would cut
+            // a few ms out of that sound a second later, a click in the file.
+            None => thread::sleep(Duration::from_millis(if last_sound.elapsed() >= Duration::from_millis(50) { 10 } else { 5 })),
         }
     }
     client.stop_stream()?;
