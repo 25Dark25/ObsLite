@@ -5,8 +5,9 @@
 use std::cell::Cell;
 use std::mem::ManuallyDrop;
 use std::path::Path;
+use std::sync::Mutex;
 
-use windows::Win32::Foundation::{E_FAIL, RECT};
+use windows::Win32::Foundation::{E_FAIL, LUID, RECT};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_VIDEO_ENCODER, D3D11_BOX, D3D11_VIDEO_COLOR,
     D3D11_VIDEO_COLOR_0, D3D11_VIDEO_COLOR_RGBA, ID3D11DeviceContext, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC,
@@ -18,7 +19,7 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11VideoProcessorInputView, ID3D11VideoProcessorOutputView,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC};
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIDevice, IDXGIFactory1};
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVGOPSize,
     CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, ICodecAPI, IMF2DBuffer, IMFActivate,
@@ -309,7 +310,14 @@ impl H264 {
         for (activate, hardware) in candidates {
             match unsafe { Self::open(device, &activate, hardware, size, fps, bitrate) } {
                 Ok(encoder) => return Ok(encoder),
-                Err(e) => last_error = e.to_string(),
+                Err(e) => {
+                    // The list may be out of date (a new graphics driver): the next recording
+                    // lists them again.
+                    if hardware {
+                        *LISTED.lock().unwrap() = None;
+                    }
+                    last_error = e.to_string();
+                }
             }
         }
         Err(last_error)
@@ -470,14 +478,39 @@ impl H264 {
     }
 }
 
+/// The hardware H.264 encoders of one GPU (its adapter), with Media Foundation kept started for
+/// them. Listing them took half a second at the start of every recording, and over a second the
+/// first time (the GPU's encoder libraries load), while the screen was not being recorded: they
+/// are listed once, before the first recording (see `list_hardware_encoders_early`).
+struct Listed {
+    adapter: LUID,
+    encoders: Vec<IMFActivate>,
+    _media: Media,
+}
+
+// Media Foundation's activation objects are free-threaded.
+unsafe impl Send for Listed {}
+
+static LISTED: Mutex<Option<Listed>> = Mutex::new(None);
+
+/// Encoders of the GPU the device (and so every frame) lives on.
 unsafe fn hardware_encoders(device: &ID3D11Device) -> Result<Vec<IMFActivate>> {
-    unsafe {
-        // Encoders of the GPU the device (and so every frame) lives on.
-        let desc = device.cast::<IDXGIDevice>()?.GetAdapter()?.GetDesc()?;
+    let adapter = unsafe { device.cast::<IDXGIDevice>()?.GetAdapter()?.GetDesc()? }.AdapterLuid;
+    hardware_encoders_of(adapter)
+}
+
+fn hardware_encoders_of(adapter: LUID) -> Result<Vec<IMFActivate>> {
+    // Held while listing: a recording that starts meanwhile waits for this list.
+    let mut listed = LISTED.lock().unwrap();
+    if let Some(listed) = listed.as_ref().filter(|l| l.adapter == adapter) {
+        return Ok(listed.encoders.clone());
+    }
+    let media = Media::start()?;
+    let encoders = unsafe {
         let mut attributes = None;
         MFCreateAttributes(&mut attributes, 1)?;
         let attributes = attributes.expect("MFCreateAttributes returned nothing");
-        let luid = std::slice::from_raw_parts((&raw const desc.AdapterLuid).cast::<u8>(), size_of_val(&desc.AdapterLuid));
+        let luid = std::slice::from_raw_parts((&raw const adapter).cast::<u8>(), size_of_val(&adapter));
         attributes.SetBlob(&MFT_ENUM_ADAPTER_LUID, luid)?;
         let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_NV12 };
         let output = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_H264 };
@@ -485,8 +518,22 @@ unsafe fn hardware_encoders(device: &ID3D11Device) -> Result<Vec<IMFActivate>> {
         let mut count = 0;
         let flags = MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER;
         MFTEnum2(MFT_CATEGORY_VIDEO_ENCODER, flags, Some(&input), Some(&output), &attributes, &mut array, &mut count)?;
-        Ok(take_activates(array, count))
-    }
+        take_activates(array, count)
+    };
+    *listed = Some(Listed { adapter, encoders: encoders.clone(), _media: media });
+    Ok(encoders)
+}
+
+/// Lists the hardware encoders of Windows' default graphics card, the one the screen is on unless
+/// a laptop has two, in the background, so that the first recording starts at once.
+pub fn list_hardware_encoders_early() {
+    let _ = std::thread::Builder::new().name("list-encoders".into()).spawn(|| unsafe {
+        // The list outlives this thread.
+        super::sys::init_com();
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return };
+        let Ok(desc) = factory.EnumAdapters1(0).and_then(|a| a.GetDesc1()) else { return };
+        let _ = hardware_encoders_of(desc.AdapterLuid);
+    });
 }
 
 unsafe fn software_encoders() -> Result<Vec<IMFActivate>> {
