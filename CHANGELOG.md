@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- When saving the settings fails just as a recording starts (a full disk, or another program
+  holding the settings file for a moment), Obs Lite no longer forgets that recording once a later
+  save works: if Obs Lite then closes without finishing it, it is still repaired at the next
+  start. In the same way, a recording already repaired is no longer looked at again. Thanks to
+  @louisdibiasi.
+- An error writing the sound of the first moments of a recording now stops the recording and is
+  reported, like any other write error, and what was recorded until then is kept; before, it was
+  ignored and the recording was reported as saved without that sound. Thanks to @louisdibiasi.
+- When a sound device stops (unplugged, say), its meter drops to silence instead of staying lit
+  at its last level, and the window no longer keeps redrawing for it. Thanks to @louisdibiasi.
+
 ## [0.9.7] - 2026-12-05
 
 ### Changed
