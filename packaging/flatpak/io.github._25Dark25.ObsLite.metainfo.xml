@@ -49,6 +49,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.9.6" date="2026-12-05">
+      <description>
+        <p>On Windows, Window Capture records games in exclusive full screen, such as Minecraft Java, which it showed as one frozen picture. Linux is unchanged.</p>
+      </description>
+    </release>
     <release version="0.9.5" date="2026-12-04">
       <description>
         <p>The preview can be turned off from its right-click menu, to use less CPU with the window open. The Audio Mixer has stereo meters that hold their peaks, and its volume goes up to +12 dB, with 100 % in the middle of the slider. The webcam can be moved and resized while recording. On Windows, Display Capture also records games in exclusive full screen, and long window names are shortened.</p>
