@@ -93,7 +93,7 @@ every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less
      Flathub the first time) and start *Obs Lite* from the applications menu. A newer bundle
      installs over it.
 2. Press *Start Recording* (*Iniciar Grabación* in Spanish), or `Ctrl+Alt+R`. By default it
-   records the first display Windows reports and desktop audio at 60 fps to your *Videos* folder.
+   records the main display and desktop audio at 60 fps to your *Videos* folder.
    On Linux, the desktop first asks which screen or window to share.
 
 ## Interface
@@ -210,7 +210,7 @@ The same interface and recordings, with what Linux desktops allow:
 
 Everything is set from the interface (*Settings* and the docks) and saved in
 `%APPDATA%\obs-lite\settings.json` (on Linux,
-`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: first display,
+`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: main display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
 notifications off, preview on, update check on, 20 s replay buffer.
