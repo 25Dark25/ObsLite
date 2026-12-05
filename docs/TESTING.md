@@ -937,3 +937,41 @@ same PC, release builds:
 | Executable | 7,857,152 bytes against 7,791,616 for `main` (+64 KB) |
 
 Not verified: Linux outside CI (X11 and Wayland get their own clipboard crates, built in CI).
+
+2026-12-05, the desktop sound checked every 10 ms instead of every 20 ms once nothing has played
+for 50 ms, Windows 11 on the same PC, release builds. With 20 ms, the first packets of a sound that
+starts after real silence (no program holding an audio stream open) could wait up to about 30 ms.
+The mixer, which keeps only 10 ms beyond the least an input needed in the last second, then cut up
+to 5 ms out of that sound about a second later: a click in the file. A simulation of the capture
+loop (10 ms packets, the poll loop) and of the mixer (`mix_block`, a tick every 10 or 15.6 ms), over
+400 sound onsets at random moments each:
+
+| Poll in silence | Onsets with audio cut | Most cut |
+|---|---|---|
+| 5 ms (0.9.6) | 0 % | 0 ms |
+| 20 ms | 9–14 % | 5.4 ms |
+| 10 ms | 0 %, also with up to 3 ms of scheduling delay | 0 ms |
+
+CPU cycles of each thread (`QueryThreadCycleTime`, exact, unlike the sampled thread times above)
+with the window open, the preview on and nothing playing, from 8 s after start for 30 s, 3 runs each
+alternating:
+
+| Build | The desktop sound's thread, millions of cycles a second | About, % of one core at 2.4 GHz |
+|---|---|---|
+| 0.9.6, every 5 ms | 22.9 / 27.4 / 27.9 (26.1) | 1.1 % |
+| `main`, every 20 ms | 5.6 / 6.2 / 5.8 (5.9) | 0.25 % |
+| The change, every 10 ms | 13.8 / 13.5 / 14.4 (13.9) | 0.6 % |
+
+Recording 1080p60 from the window (*Ctrl+Alt+R*) with a square changing colour every frame on
+screen, 3 runs each alternating, CPU of the obs-lite process: 0.9.6 21.69 / 24.78 / 24.06 (23.51) %
+of one core, the change 22.69 / 22.21 / 21.36 (22.09) %; the window's thread 2.35 / 2.52 / 2.61
+against 0.99 / 0.72 / 0.45. Private memory the same (275–276 MB). The executable is the same size
+as `main`'s. `cargo test` (145 passed) and clippy clean.
+
+The same with real sound: a temporary build that logged each first packet after silence and each
+cut, a self-test of 80 s while a 440 Hz tone of 4 s played 14 times with 1.2 s of silence between:
+
+| Poll in silence | First packet after silence | Cuts |
+|---|---|---|
+| 20 ms | 10 ms of sound 6 times, 20 ms 7 times, 30 ms once | One of 4.7 ms, in the middle of a tone |
+| 10 ms | 10 ms of sound all 14 times | None |
