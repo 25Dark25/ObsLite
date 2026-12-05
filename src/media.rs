@@ -253,7 +253,9 @@ impl<M: Muxer> Outputs<M> {
             match Paced::create(path, video, self.audio_format.as_ref(), packet.time) {
                 Ok(file) => {
                     for audio in self.pending_audio.drain(..) {
-                        let _ = file.write(false, &audio);
+                        if let Err(e) = file.write(false, &audio) {
+                            self.error.get_or_insert(e);
+                        }
                     }
                     (self.file, self.file_start, self.file_end, self.resuming) = (Some(file), packet.time, packet.time, false);
                 }
@@ -725,6 +727,23 @@ mod tests {
         let error = outputs.take_file().unwrap().finish().unwrap_err();
         assert!(calls.lock().unwrap().finished, "the file keeps what was recorded until then");
         assert!(error.contains("disk full") && error.contains("rec.mp4"), "{error}");
+    }
+
+    #[test]
+    fn audio_waiting_for_the_first_keyframe_reports_a_write_failure() {
+        let calls = Arc::new(Mutex::new(Calls { fail_write: true, ..Calls::default() }));
+        let mut outputs = Outputs::<Broken>::default();
+        outputs.start_file(PathBuf::from("rec.mp4"));
+        outputs.audio(vec![packet(0, true)]);
+        outputs.video(packet(0, true), || Ok(calls.clone()));
+        // The first video packet is held until the next frame. Only the buffered audio has
+        // reached the muxer, and its error must already stop the recording.
+        assert!(outputs.failed(), "the buffered audio write failed without telling the app");
+        // Even a transient failure must not be reported as a successful save later.
+        calls.lock().unwrap().fail_write = false;
+        let error = outputs.take_file().unwrap().finish().unwrap_err();
+        assert!(error.contains("disk full") && error.contains("rec.mp4"), "{error}");
+        assert!(calls.lock().unwrap().finished, "the partial file is still finalized");
     }
 
     #[test]
