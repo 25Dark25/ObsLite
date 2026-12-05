@@ -81,12 +81,12 @@ impl Tray {
         let on_command = std::sync::Arc::new(on_command);
         let repaint = ctx.clone();
         let on_menu = on_command.clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
             if let Some((_, command)) = ITEMS.iter().find(|(id, _)| event.id == MenuId::new(id)) {
                 on_menu(*command);
                 repaint.request_repaint();
             }
-        }));
+        })));
         let repaint = ctx.clone();
         TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
