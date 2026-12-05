@@ -2198,11 +2198,18 @@ fn preview_hidden(visible: Option<bool>, since_drawn: Duration) -> bool {
     visible == Some(false) || since_drawn > Duration::from_secs(3)
 }
 
-/// How soon to draw again. Meters move at 15 fps while there is sound, and the timer while
-/// recording; a silent, idle window only needs the CPU figure, once a second (an input that
-/// starts to make sound wakes it at once, and the preview and camera wake it for new pictures).
+/// How soon to draw again. Meters move at 15 fps while there is sound; the recording timer
+/// counts whole seconds, so a quarter of a second keeps it on time; a silent, idle window only
+/// needs the CPU figure, once a second (an input that starts to make sound wakes it at once, and
+/// the preview and camera wake it for new pictures).
 fn repaint_interval(active: bool, meters: &[f32]) -> Duration {
-    if active || meters.iter().any(|m| *m > METER_FLOOR) { Duration::from_millis(66) } else { Duration::from_secs(1) }
+    if meters.iter().any(|m| *m > METER_FLOOR) {
+        Duration::from_millis(66)
+    } else if active {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(1)
+    }
 }
 
 /// A file in `dir` named after the current time (after `prefix`): never one that exists or was
@@ -3362,7 +3369,8 @@ mod tests {
         assert_eq!(repaint_interval(false, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
         assert_eq!(repaint_interval(false, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
         assert_eq!(repaint_interval(false, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
-        assert_eq!(repaint_interval(true, &[0.0; 3]), fast, "the recording timer runs");
+        assert_eq!(repaint_interval(true, &[0.0; 3]), Duration::from_millis(250), "the recording timer counts whole seconds");
+        assert_eq!(repaint_interval(true, &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
     }
 
     #[test]

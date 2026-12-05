@@ -66,7 +66,7 @@ cargo test --locked
 | `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Obs Lite). |
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
-| `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, and at 15 fps while a meter moves or a recording runs. |
+| `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, 4 times a second while recording with silent meters (the timer counts whole seconds), and at 15 fps while a meter moves, recording or not. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
 | `i18n::every_language_variant_is_recognized` | Each Windows language id picks its language (every Spanish variant is Spanish; zh-TW and zh-HK are Traditional Chinese, zh-CN and zh-SG Simplified; Portuguese from Brazil or Portugal is Brazilian Portuguese), and English for any other. |
 | `i18n::every_locale_is_recognized` | The same for POSIX locales (`es_ES.UTF-8`, `zh_TW`, `es`…), as read on Linux. |
@@ -907,3 +907,21 @@ encoding on its Intel GPU (Quick Sync):
 
 Not verified for this release: Windows 10 and the real Minecraft (see the section above), and
 Linux outside CI (unchanged in this release; the Flatpak is built and validated there).
+
+2026-12-05, fewer wake-ups (desktop sound checked every 20 ms after 50 ms without a packet, the
+window drawn 4 times a second while recording with silent meters), Windows 11 on the same PC as
+release 0.9.6 (its screen on the Intel GPU, Quick Sync). Release builds of `main` and the change,
+CPU of the obs-lite process only, from 8 s after start for 17 s, 3 runs each alternating, desktop
+sound on and nothing playing:
+
+| Scenario | `main`, % of one core | The change | Where |
+|---|---|---|---|
+| Window open, preview on, still screen | 4.50 / 4.69 / 3.87 (4.35) | 3.88 / 2.35 / 3.97 (3.40) | The desktop sound's thread: 1.11 → 0.12 |
+| Window open, preview on, a square changing colour every frame on screen | 4.95 / 4.61 / 3.61 (4.39) | 4.61 / 3.25 / 2.53 (3.46) | The desktop sound's thread: 0.75 → 0.18 |
+| Recording 1080p60 from the window (*Ctrl+Alt+R*), the same square on screen | 15.88 / 23.13 / 21.20 (20.07) | 18.59 / 16.87 / 17.04 (17.50) | The window's thread: 2.67 → 0.99 |
+
+Private memory the same (98–100 MB with the window open, 276 MB recording). The executable is
+7,792,128 bytes against 7,791,616 (+512 bytes). A tone started after 10 s of silence showed on the
+meter in a screenshot taken 0.3 s later, and the recording timer kept counting. Three recordings of
+about 13.5 s from the window with each build, the square on screen: 807–819 frames, 60.0 fps in
+every file.
