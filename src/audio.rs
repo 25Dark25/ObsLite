@@ -157,17 +157,30 @@ impl Input {
     /// Starts capturing from `device_id`, or the system default device when `None`. `repaint` is
     /// woken when the input goes from silence to sound.
     pub fn start(kind: InputKind, device_id: Option<String>, gain: f32, repaint: Option<eframe::egui::Context>) -> Self {
+        let device = device_id.clone();
+        Self::start_with(kind, device_id, gain, repaint, move |shared| {
+            crate::platform::audio::capture(kind, device.as_deref(), shared).map_err(|e| e.to_string())
+        })
+    }
+
+    /// Runs the capture on its own thread; tests supply an input without opening a device.
+    fn start_with(
+        kind: InputKind,
+        device_id: Option<String>,
+        gain: f32,
+        repaint: Option<eframe::egui::Context>,
+        capture: impl FnOnce(&InputShared) -> Result<(), String> + Send + 'static,
+    ) -> Self {
         let shared = Arc::new(InputShared::new(gain, repaint));
         let thread = thread::Builder::new()
             .name(format!("audio-{kind:?}"))
             .spawn({
                 let shared = shared.clone();
-                let device_id = device_id.clone();
                 move || {
-                    if let Err(e) = crate::platform::audio::capture(kind, device_id.as_deref(), &shared) {
-                        *shared.error.lock().unwrap() = Some(e.to_string());
+                    if let Err(e) = capture(&shared) {
+                        *shared.error.lock().unwrap() = Some(e);
                     }
-                    shared.peak.store(0, Ordering::Relaxed);
+                    shared.silent();
                 }
             })
             .expect("spawn audio thread");
@@ -387,6 +400,20 @@ mod tests {
         let input = InputShared::new(gain, None);
         input.buffer.lock().unwrap().extend(samples);
         Arc::new(input)
+    }
+
+    #[test]
+    fn an_ended_input_leaves_both_meters_silent() {
+        for fails in [false, true] {
+            let mut input = Input::start_with(InputKind::Microphone, None, 1.0, None, move |shared| {
+                shared.deliver(vec![0.5, -0.75]);
+                assert_eq!(shared.stereo_peaks(), (0.5, 0.75));
+                if fails { Err("device disconnected".into()) } else { Ok(()) }
+            });
+            input.thread.take().unwrap().join().unwrap();
+            assert_eq!(input.shared.stereo_peaks(), (0.0, 0.0), "frozen meters after capture ended (error: {fails})");
+            assert_eq!(input.shared.error().as_deref(), fails.then_some("device disconnected"));
+        }
     }
 
     #[test]
