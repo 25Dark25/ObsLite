@@ -177,11 +177,13 @@ mod tests {
     #[test]
     fn listing_cameras_leaves_no_closed_connection_on_the_shared_provider() {
         gst::init().unwrap();
-        // Where GStreamer's PipeWire plugin is (not in CI).
+        // Where GStreamer's PipeWire plugin is installed, including Linux CI.
         let Some(provider) = gst::DeviceProviderFactory::by_name("pipewiredeviceprovider") else { return };
-        // Any file stands in for the portal's connection, which is closed once listed.
-        let (reader, _writer) = std::io::pipe().unwrap();
-        devices_on(&OwnedFd::from(reader));
+        // A disconnected socket stands in for a portal connection that failed. Keeping a
+        // pipe's writer open left the provider waiting forever for a PipeWire response.
+        let (connection, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        drop(peer);
+        devices_on(&OwnedFd::from(connection));
         // The provider is one for the whole process: whatever lists devices next would use it.
         assert_eq!(provider.property::<i32>("fd"), -1);
     }
