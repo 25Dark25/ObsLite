@@ -11,9 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Obs Lite wakes up less often, so it uses less CPU: while recording with silent meters the
   window is drawn 4 times a second instead of 15 (the timer counts whole seconds), and on Windows
-  the desktop sound is checked every 20 ms instead of every 5 ms once nothing has played for
-  50 ms. On the Windows test PC, with the window open and the preview on, 4.4 % of one core went
-  down to 3.4 %, and recording 1080p60 from the window 20.1 % to 17.5 %. Thanks to @luvmad.
+  the desktop sound is checked every 10 ms instead of every 5 ms once nothing has played for
+  50 ms. On the Windows test PC the desktop sound's thread went from 1.1 % to 0.6 % of one core,
+  and while recording 1080p60 from the window the window's thread went from 2.5 % to 0.7 %.
+  Thanks to @luvmad.
 - The main screen comes first among the screens, so it is the one Obs Lite starts with when no
   source was chosen yet; on a PC whose screens Windows lists in another order, it started with
   another screen. The screens keep their numbers, so a saved choice still finds its screen.
