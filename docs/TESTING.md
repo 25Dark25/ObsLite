@@ -981,7 +981,7 @@ change:
 
 | Check | Result |
 |---|---|
-| Main window and *Settings* (General, Output) in German, screenshots side by side | The same, pixel for pixel to the eye |
+| Main window and *Settings* (General, Output) in German, screenshots side by side | The same to the eye |
 | The same in Japanese | The same layout; Japanese text now sits on the same line as Latin text next to it (with `main` it sat a few pixels higher, e.g. "画面キャプチャに Obs Lite を映さない") |
 | A path put on the clipboard by another program, then *Ctrl+A* and *Ctrl+V* in *Settings › Output › Recording Path*; then *Ctrl+A* and *Ctrl+C* | Pasted; the clipboard then held the field's path |
 | CPU of the obs-lite process, 3 runs each alternating, % of one core: window open, preview on, still screen | `main` 3.16 / 3.80 / 3.43 (3.46), the change 4.52 / 3.35 / 3.61 (3.83) |
