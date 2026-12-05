@@ -70,11 +70,16 @@ pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
 }
 
 /// As gettext does: the first of LC_ALL, LC_MESSAGES and LANG that is set, unless LANGUAGE (a
-/// list of preferences, which desktops set) names one; it is ignored for the plain C locale.
+/// list of preferences, which desktops set) names an available language; it is ignored for
+/// the plain C locale.
 fn messages_locale(lc_all: Option<String>, lc_messages: Option<String>, lang: Option<String>, language: Option<String>) -> String {
     let locale = [lc_all, lc_messages, lang].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or_default();
     let plain = locale.is_empty() || locale == "C" || locale.starts_with("C.") || locale == "POSIX";
-    match language.as_deref().and_then(|l| l.split(':').find(|s| !s.is_empty())) {
+    let preferences = language.as_deref().unwrap_or_default();
+    let available = preferences.split(':').find(|s| Language::from_supported_locale(s).is_some());
+    // An entirely unsupported list still falls back to English, rather than the base locale.
+    let chosen = available.or_else(|| preferences.split(':').find(|s| !s.is_empty()));
+    match chosen {
         Some(first) if !plain => first.to_owned(),
         _ => locale,
     }
@@ -214,6 +219,22 @@ mod tests {
         // The plain C locale means English messages whatever LANGUAGE says.
         assert_eq!(messages_locale(None, None, s("C.UTF-8"), s("es")), "C.UTF-8");
         assert_eq!(messages_locale(None, None, None, s("es")), "");
+    }
+
+    #[test]
+    fn the_first_available_language_in_the_preference_list_is_used() {
+        for (preferences, expected) in [
+            ("sv:de", Language::German),
+            ("nl::fr_CA:de", Language::French),
+            ("sv:en_US.UTF-8:de", Language::English),
+            ("sv:C:de", Language::English),
+            ("sv:nl", Language::English),
+            ("::", Language::Italian),
+            ("zh_HK:de", Language::ChineseTraditional),
+        ] {
+            let locale = messages_locale(None, None, Some("it_IT.UTF-8".into()), Some(preferences.into()));
+            assert_eq!(Language::from_locale(&locale), expected, "LANGUAGE={preferences}");
+        }
     }
 
     #[test]
