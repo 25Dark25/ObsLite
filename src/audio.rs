@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use nnnoiseless::DenoiseState;
 
 use crate::media::Clock;
+use crate::i18n::tr;
 
 pub use crate::platform::audio::list_devices;
 
@@ -177,8 +178,12 @@ impl Input {
             .spawn({
                 let shared = shared.clone();
                 move || {
-                    if let Err(e) = capture(&shared) {
-                        *shared.error.lock().unwrap() = Some(e);
+                    let result = capture(&shared);
+                    if !shared.stopped() {
+                        let why = result.err().unwrap_or_else(|| {
+                            tr!("la entrada de audio dejó de enviar muestras", "the audio input stopped sending samples").to_owned()
+                        });
+                        *shared.error.lock().unwrap() = Some(why);
                     }
                     shared.silent();
                 }
@@ -420,7 +425,34 @@ mod tests {
             });
             input.thread.take().unwrap().join().unwrap();
             assert_eq!(input.shared.stereo_peaks(), (0.0, 0.0), "frozen meters after capture ended (error: {fails})");
-            assert_eq!(input.shared.error().as_deref(), fails.then_some("device disconnected"));
+            if fails {
+                assert_eq!(input.shared.error().as_deref(), Some("device disconnected"));
+            } else {
+                assert!(input.shared.error().is_some(), "a clean but unexpected exit was not reported");
+            }
+        }
+    }
+
+    #[test]
+    fn an_unexpected_clean_audio_exit_is_reported_for_retry() {
+        // A Linux appsink reaching EOS returns Ok, but this is a dead input, not silence.
+        let mut input = Input::start_with(InputKind::Microphone, None, 1.0, None, |_| Ok(()));
+        input.thread.take().unwrap().join().unwrap();
+        assert!(input.shared.error().is_some(), "Settings and the next recording would never retry this input");
+    }
+
+    #[test]
+    fn stopping_an_audio_input_does_not_report_a_failure() {
+        for fails in [false, true] {
+            let input = Input::start_with(InputKind::Microphone, None, 1.0, None, move |shared| {
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                if fails { Err("device closed".into()) } else { Ok(()) }
+            });
+            let shared = input.shared.clone();
+            drop(input);
+            assert!(shared.error().is_none(), "the requested stop was reported as an input failure");
         }
     }
 

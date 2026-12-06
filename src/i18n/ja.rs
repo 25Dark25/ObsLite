@@ -1,6 +1,7 @@
 //! Japanese.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("the audio input stopped sending samples", "音声入力からサンプルが送信されなくなりました"),
     ("OK", "OK"),
     ("Cancel", "キャンセル"),
     ("Tray icon unavailable: {}", "トレイアイコンを使用できません: {}"),

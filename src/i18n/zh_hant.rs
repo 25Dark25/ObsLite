@@ -1,6 +1,7 @@
 //! Chinese (Traditional).
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("the audio input stopped sending samples", "音訊輸入已停止傳送取樣"),
     ("OK", "確定"),
     ("Cancel", "取消"),
     ("Tray icon unavailable: {}", "系統匣圖示無法使用：{}"),
