@@ -719,8 +719,17 @@ footer .langs a[aria-current]{color:var(--text-2)}
     b.addEventListener("click", function () { copy(b.dataset.copy, b, {{j:copied}}); });
   });
 
-  // Switching language keeps the download choice and section (the update notice's ?file=zip#download).
-  document.querySelectorAll("a[hreflang]").forEach(function (a) { a.href = a.getAttribute("href") + location.search + location.hash; });
+  // Switching language keeps the download choice and the current section, even after an
+  // in-page link changes it (the update notice opens ?file=zip#download).
+  function keepLanguageLocation() {
+    document.querySelectorAll("a[hreflang], #lang-hint-text a").forEach(function (a) {
+      var target = new URL(a.getAttribute("href"), location.href);
+      target.search = location.search; target.hash = location.hash;
+      a.href = target.href;
+    });
+  }
+  keepLanguageLocation();
+  window.addEventListener("hashchange", keepLanguageLocation);
 
   // A language picked by hand is remembered: the main page then opens in it, not the browser's.
   document.addEventListener("click", function (e) {
