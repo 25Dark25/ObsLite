@@ -62,7 +62,7 @@ cargo test --locked
 | `config::exporting_to_a_folder_that_cannot_be_written_says_so` | An export that cannot be written returns an error, shown in the status bar, instead of failing silently. |
 | `config::exporting_through_a_path_alias_preserves_the_recording_to_repair` | Exporting over the settings through a path alias (`..`, a directory or file symlink on Unix, or different filename case on Windows) preserves even another instance's newer recording to repair; a separate backup still excludes it. |
 | `config::exporting_over_the_settings_in_use_reports_failure_and_keeps_recovery_state` | An export over the current settings reports a failed write, keeps the previous file, and preserves the recording to repair on a successful retry. |
-| `config::settings_edited_by_hand_stay_within_limits` | Values from the file are brought within limits: replay length 5–600 s, 1–240 fps, volumes 0–2 (silence to +12 dB), and an absolute recordings folder (else the default). |
+| `config::settings_edited_by_hand_stay_within_limits` | Values from the file are brought within limits: replay length 5–600 s, 1–240 fps, a preview of 1–30 fps, volumes 0–2 (silence to +12 dB), and an absolute recordings folder (else the default). |
 | `app::a_chosen_device_that_is_not_connected_stays_chosen` | A chosen audio device that is not connected stays in the settings; the default device is used until it is back, then it is used again. |
 | `app::mute_silences_regardless_of_volume` | Mute wins over any volume. |
 | `app::the_volume_slider_moves_only_when_dragged_by_its_handle` | With simulated mouse and keyboard input: a press on the rail beside the handle changes nothing, not even where the handle is drawn while held, nor does a drag started there; a drag from the handle moves it by as much as the pointer, without jumping to it; a double click goes back to 100 %; reached with Tab, the arrow keys step it on whole steps, so up and down again is exactly 100 %. |
@@ -155,6 +155,8 @@ cargo test --locked
 | `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds, or set where global hotkeys are unavailable, does not leave Mic/Aux silent for good. |
 | `app::right_alt_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
+| `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
+| `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
 | `app::ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened` | A mute hotkey after the settings draft was taken stays in effect when OK applies the edited preferences. |
 | `app::a_failed_background_save_is_retried_without_another_edit` | A failed background settings write leaves the old file intact and is retried after the obstruction is removed, without another slider change. |
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |
@@ -1096,3 +1098,17 @@ encoding on its Intel GPU (Quick Sync):
 
 Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, and Linux
 outside CI (the clipboard and the egui update; the Flatpak is built and validated there).
+
+2026-12-06, Preview FPS setting (Settings › Video), Windows 11, the same PC (Intel UHD drives the
+screen, RTX 4060), release builds, a window moving a square every 16 ms on screen:
+
+| Check | Result |
+|---|---|
+| Self-test 10 s 1080p60 with `preview=5`, `10`, `15` and `30`, 3 runs each | Quick Sync; 0 lagged in all 12; preview pictures 49, 95–97, 141–143 and 262–269 (before a frame half a capture frame early counted: 39–40, 74–84, 100–105 and 178–181) |
+| Window open, preview on, not recording, 15 s, at 5 fps, 4 runs each alternating with `main` | CPU in % of one core: `main` 7.2 / 5.8 / 7.1 / 7.8 (7.0), this change 9.2 / 8.2 / 7.1 / 10.6 (8.8): it makes 5 pictures a second where `main` skipped some |
+| The same at 10, 15 and 30 fps, 3 runs each | 10 fps 15.2 / 10.1 / 13.7 (13.0), 15 fps 16.5 / 16.2 / 15.5 (16.0), 30 fps 24.7 / 20.9 / 22.3 (22.6). Private memory 99.9–102.6 MB at every rate, as `main` |
+| Executable | 8,262,656 bytes (`main`: 8,260,096) |
+| Automated tests and clippy | 170 passed (three ignored) on Windows, with `main` merged in; clippy clean |
+
+Not verified: Linux outside CI; a recording from the window at 30 preview fps (the self-test
+records with the same capture thread making the preview pictures).

@@ -65,17 +65,21 @@ fn main() -> eframe::Result {
 /// Usage: `--selftest [seconds] [out.mp4] [pause] [720] [replay] [preview] [shot]`. With `pause`,
 /// the middle third of the recording is paused, so the file should be one third shorter. With
 /// `replay`, the last 3 s are also saved from the replay buffer, next to `out.mp4` as
-/// `out-replay.mp4`. With `preview`, preview pictures are made as in the app. With `shot`, a
-/// screenshot is taken halfway, next to `out.mp4` as `out-shot.png`. With `region`, a 960×540
-/// region from (480, 270) is recorded; with `webcam`, a magenta 320×240 picture stands for a
-/// webcam in the bottom-right corner. With `window=TEXT`, the first window whose name has TEXT in
+/// `out-replay.mp4`. With `preview`, preview pictures are made as in the app, 5 a second
+/// (`preview=30` for 30). With `shot`, a screenshot is taken halfway, next to `out.mp4` as
+/// `out-shot.png`. With `region`, a 960×540 region from (480, 270) is recorded; with `webcam`, a
+/// magenta 320×240 picture stands for a webcam in the bottom-right corner. With `window=TEXT`, the first window whose name has TEXT in
 /// it is recorded instead of the monitor.
 fn selftest(args: &[String]) -> Result<(), String> {
     let seconds = selftest_seconds(args.first().map(String::as_str));
     let out = args.get(1).map_or_else(|| PathBuf::from("selftest.mp4"), PathBuf::from);
     let pause = args.iter().any(|a| a == "pause");
     let replay = args.iter().any(|a| a == "replay");
-    let preview = args.iter().any(|a| a == "preview");
+    let preview = match args.iter().find(|a| *a == "preview" || a.starts_with("preview=")) {
+        Some(a) if a == "preview" => Some(5),
+        Some(a) => Some(a["preview=".len()..].parse().ok().filter(|n| (1..=30).contains(n)).ok_or(format!("{a}: 1 to 30"))?),
+        None => None,
+    };
     let shot = args.iter().any(|a| a == "shot");
     let region = args.iter().any(|a| a == "region").then_some(config::Region { x: 480, y: 270, width: 960, height: 540 });
     let webcam = args.iter().any(|a| a == "webcam");
@@ -92,7 +96,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
             source: source.id,
             fps: 60,
             cursor: true,
-            preview_fps: if preview { 5 } else { 0 },
+            preview_fps: preview.unwrap_or(0),
             record: Some(capture::RecordConfig {
                 quality: config::Quality::Medium,
                 resolution,

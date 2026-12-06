@@ -120,7 +120,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*.
 - **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture), *Output*
   (recording path and quality, maximum replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled
-  output resolution and FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
+  output resolution, FPS and preview FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
   *Cancel* discards.
 - **Status bar**: messages, CPU usage, dropped frames and the recording indicator with elapsed time.
 - **File**: *Take Screenshot*, *Show Recordings* and *Export Settings*, which saves a copy of the
@@ -185,8 +185,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   and opens again (not while recording or while the replay buffer runs), and *Web* next to it for the website. "Don't
   remind me" stops the dialog until the next release; the status-bar link opens it again. Nothing is downloaded unless
   asked; Settings › General turns the start-up check off.
-- Sharp preview at 5 fps: frames are scaled down to the size the preview is drawn at, averaging
-  every pixel, so text stays legible.
+- Sharp preview at 5 fps (up to 30 in Settings › Video, which uses more CPU; recordings are not
+  affected): frames are scaled down to the size the preview is drawn at, averaging every pixel,
+  so text stays legible.
 
 ## Linux
 

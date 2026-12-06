@@ -147,6 +147,8 @@ pub struct Config {
     pub notifications: bool,
     /// Show the capture in the preview; off, no preview pictures are made, as when minimized.
     pub preview: bool,
+    /// Preview pictures a second: more is smoother and uses more CPU. Recordings are not affected.
+    pub preview_fps: u32,
     /// Ask GitHub for a newer release at start-up.
     pub check_updates: bool,
     /// Release whose start-up dialog the user asked not to see again.
@@ -194,6 +196,7 @@ impl Default for Config {
             minimize_to_tray: false,
             notifications: false,
             preview: true,
+            preview_fps: 5,
             check_updates: true,
             skipped_version: None,
             output_dir: dirs::video_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from(".")),
@@ -305,6 +308,7 @@ impl Config {
     fn within_range(mut self) -> Self {
         self.replay_seconds = self.replay_seconds.clamp(5, 600);
         self.fps = self.fps.clamp(1, 240);
+        self.preview_fps = self.preview_fps.clamp(1, 30);
         for volume in [&mut self.system_volume, &mut self.mic_volume, &mut self.app_volume] {
             *volume = volume.clamp(0.0, MAX_VOLUME);
         }
@@ -655,14 +659,14 @@ mod tests {
             write_replacing(&path, json.as_bytes()).unwrap();
             Config::load_from(&path)
         };
-        let wild = load(r#"{"replay_seconds": 86400, "fps": 0, "mic_volume": 5.0, "output_dir": ""}"#.to_owned());
-        let huge = load(r#"{"replay_seconds": 1, "fps": 3000000000, "system_volume": -1.0, "output_dir": "videos"}"#.to_owned());
+        let wild = load(r#"{"replay_seconds": 86400, "fps": 0, "preview_fps": 0, "mic_volume": 5.0, "output_dir": ""}"#.to_owned());
+        let huge = load(r#"{"replay_seconds": 1, "fps": 3000000000, "preview_fps": 240, "system_volume": -1.0, "output_dir": "videos"}"#.to_owned());
         let fine = load(serde_json::json!({"replay_seconds": 90, "fps": 30, "mic_volume": 0.5, "output_dir": absolute}).to_string());
         fs::remove_dir_all(&dir).unwrap();
         // A day of video in memory, and recordings wherever obs-lite was started from.
-        assert_eq!((wild.replay_seconds, wild.fps, wild.mic_volume), (600, 1, MAX_VOLUME));
+        assert_eq!((wild.replay_seconds, wild.fps, wild.preview_fps, wild.mic_volume), (600, 1, 1, MAX_VOLUME));
         assert_eq!(wild.output_dir, Config::default().output_dir);
-        assert_eq!((huge.replay_seconds, huge.fps, huge.system_volume), (5, 240, 0.0));
+        assert_eq!((huge.replay_seconds, huge.fps, huge.preview_fps, huge.system_volume), (5, 240, 30, 0.0));
         assert_eq!(huge.output_dir, Config::default().output_dir);
         assert_eq!((fine.replay_seconds, fine.fps, fine.mic_volume, fine.output_dir), (90, 30, 0.5, absolute));
     }

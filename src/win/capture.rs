@@ -547,7 +547,7 @@ impl Sink {
 
         if let Some(interval) = self.flags.preview_interval
             && !shared.preview_hidden.load(Ordering::Relaxed)
-            && self.last_preview.is_none_or(|t| t.elapsed() >= interval)
+            && self.last_preview.is_none_or(|t| crate::capture::preview_is_due(t.elapsed(), interval, self.flags.fps))
         {
             self.last_preview = Some(Instant::now());
             let _ = self.update_preview(device, context, texture, desc);

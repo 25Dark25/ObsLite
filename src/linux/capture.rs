@@ -206,7 +206,7 @@ impl Handler {
     /// The size to make a preview picture of a `size` frame at, if one is due.
     fn preview_due(&mut self, size: Size) -> Option<Size> {
         let interval = self.preview_interval?;
-        if self.shared.preview_hidden.load(Ordering::Relaxed) || self.last_preview.is_some_and(|t| t.elapsed() < interval) {
+        if self.shared.preview_hidden.load(Ordering::Relaxed) || self.last_preview.is_some_and(|t| !crate::capture::preview_is_due(t.elapsed(), interval, self.fps)) {
             return None;
         }
         self.last_preview = Some(Instant::now());

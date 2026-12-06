@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key down (not on Korean layouts, which give the key another code; there the next press and
   release turns it off). With AltGr on Right Alt, typing an AltGr character turns the microphone
   on for as long as AltGr is held.
+- Preview FPS in Settings › Video: 5 (the default), 10, 15 or 30 preview pictures a second;
+  recordings are not affected. The preview now keeps the rate it is set to (before, it skipped
+  some pictures, so the default 5 made fewer). With the screen in motion and the window open, the
+  test PC used 7.0 % of a CPU core before, and now 8.8 % at 5 and 22.6 % at 30.
 - On Windows, *File › Check for updates…* looks for a new release when asked, also with the
   start-up check turned off, and says whether Obs Lite is up to date or the check failed. Thanks
   to @louisdibiasi.
