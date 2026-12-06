@@ -152,6 +152,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Microphone noise suppression (RNNoise)", "Soppressione del rumore del microfono (RNNoise)"),
     ("Output (Scaled) Resolution", "Risoluzione di uscita (ridimensionata)"),
     ("Common FPS Values", "Valori FPS comuni"),
+    ("Preview FPS", "FPS dell'anteprima"),
     ("Global Hotkeys", "Scorciatoie globali"),
     (
         "They work even when Obs Lite is minimized or in the background.",

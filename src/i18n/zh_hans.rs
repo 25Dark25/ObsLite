@@ -137,6 +137,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Microphone noise suppression (RNNoise)", "麦克风降噪（RNNoise）"),
     ("Output (Scaled) Resolution", "输出（缩放）分辨率"),
     ("Common FPS Values", "常用 FPS 值"),
+    ("Preview FPS", "预览 FPS"),
     ("Global Hotkeys", "全局快捷键"),
     ("They work even when Obs Lite is minimized or in the background.", "即使 Obs Lite 已最小化或在后台也能使用。"),
     (

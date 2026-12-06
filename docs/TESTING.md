@@ -61,7 +61,7 @@ cargo test --locked
 | `config::exported_settings_next_to_the_executable_make_it_portable` | Settings exported as `settings.json` next to the executable are found there and load the same settings, without the recording the exporting copy still has to repair (which that copy keeps). |
 | `config::exporting_to_a_folder_that_cannot_be_written_says_so` | An export that cannot be written returns an error, shown in the status bar, instead of failing silently. |
 | `config::exporting_over_the_settings_in_use_reports_failure_and_keeps_recovery_state` | An export over the current settings reports a failed write, keeps the previous file, and preserves the recording to repair on a successful retry. |
-| `config::settings_edited_by_hand_stay_within_limits` | Values from the file are brought within limits: replay length 5–600 s, 1–240 fps, volumes 0–2 (silence to +12 dB), and an absolute recordings folder (else the default). |
+| `config::settings_edited_by_hand_stay_within_limits` | Values from the file are brought within limits: replay length 5–600 s, 1–240 fps, a preview of 1–30 fps, volumes 0–2 (silence to +12 dB), and an absolute recordings folder (else the default). |
 | `app::a_chosen_device_that_is_not_connected_stays_chosen` | A chosen audio device that is not connected stays in the settings; the default device is used until it is back, then it is used again. |
 | `app::mute_silences_regardless_of_volume` | Mute wins over any volume. |
 | `app::the_volume_slider_moves_only_when_dragged_by_its_handle` | With simulated mouse and keyboard input: a press on the rail beside the handle changes nothing, not even where the handle is drawn while held, nor does a drag started there; a drag from the handle moves it by as much as the pointer, without jumping to it; a double click goes back to 100 %; reached with Tab, the arrow keys step it on whole steps, so up and down again is exactly 100 %. |
@@ -150,6 +150,7 @@ cargo test --locked
 | `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds, or set where global hotkeys are unavailable, does not leave Mic/Aux silent for good. |
 | `app::right_alt_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
+| `app::ok_in_settings_applies_the_preview_rate` | The preview starts at 5 pictures a second, and OK applies the rate chosen in Settings › Video. |
 | `app::ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened` | A mute hotkey after the settings draft was taken stays in effect when OK applies the edited preferences. |
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |
 
@@ -1090,3 +1091,16 @@ encoding on its Intel GPU (Quick Sync):
 
 Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, and Linux
 outside CI (the clipboard and the egui update; the Flatpak is built and validated there).
+
+2026-12-06, Preview FPS setting (Settings › Video), Windows 11, the same PC (Intel UHD drives the
+screen, RTX 4060), release builds, a window moving a square every 16 ms on screen:
+
+| Check | Result |
+|---|---|
+| Self-test 10 s 1080p60 with `preview=5`, `10`, `15` and `30`, 3 runs each | Quick Sync; 0 lagged in all 12; preview pictures 39–40, 74–84, 100–105 and 178–181; CPU of the process 1.2–2.1 s for 10 s at every rate (the differences are within the noise) |
+| Window open, preview on, not recording, 15 s, 3 runs each | CPU in % of one core: 5 fps 7.3 / 6.6 / 4.5 (6.1), 10 fps 9.4 / 8.2 / 8.2 (8.6), 15 fps 10.6 / 9.6 / 11.7 (10.6), 30 fps 19.1 / 14.6 / 15.9 (16.5). Private memory 100.6–102.8 MB at every rate |
+| Executable | 8,251,392 bytes (`main`: 8,248,320) |
+| Automated tests and clippy | 162 passed (three ignored) on Windows; clippy clean |
+
+Not verified: Linux outside CI; a recording from the window at 30 preview fps (the self-test
+records with the same capture thread making the preview pictures).

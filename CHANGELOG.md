@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key down (not on Korean layouts, which give the key another code; there the next press and
   release turns it off). With AltGr on Right Alt, typing an AltGr character turns the microphone
   on for as long as AltGr is held.
+- Preview FPS in Settings › Video: 5 (the default), 10, 15 or 30 preview pictures a second.
+  Recordings are not affected. With the screen in motion, the window used about 6 % of a CPU core
+  at 5 and 16 % at 30.
 
 ### Fixed
 

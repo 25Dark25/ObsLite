@@ -27,7 +27,6 @@ use crate::i18n::{self, Language, tr};
 use crate::tray::{Tray, TrayCommand, TrayState};
 use crate::update::{self, Release};
 
-const PREVIEW_FPS: u32 = 5;
 const DOCK_HEIGHT: f32 = 236.0;
 
 // OBS "Yami" theme palette.
@@ -543,9 +542,9 @@ impl App {
         let Some(source) = self.selected else { return };
         let opts = SessionOptions {
             source,
-            fps: PREVIEW_FPS,
+            fps: self.config.preview_fps,
             cursor: self.config.cursor,
-            preview_fps: PREVIEW_FPS,
+            preview_fps: self.config.preview_fps,
             record: None,
         };
         match Session::start(opts, Some(ctx.clone())) {
@@ -761,7 +760,7 @@ impl App {
             source,
             fps: self.config.fps,
             cursor: self.config.cursor,
-            preview_fps: PREVIEW_FPS,
+            preview_fps: self.config.preview_fps,
             record: Some(RecordConfig {
                 quality: self.config.quality,
                 resolution: self.config.resolution,
@@ -1170,6 +1169,7 @@ impl App {
         c.mic_denoise = new.mic_denoise;
         c.resolution = new.resolution;
         c.fps = new.fps;
+        c.preview_fps = new.preview_fps;
         c.hotkeys = new.hotkeys;
         let c = &self.config;
         // Also when a chosen device was plugged in or out since its input started.
@@ -1196,6 +1196,11 @@ impl App {
             mic.shared.set_denoise(self.config.mic_denoise);
         }
         self.apply_capture_visibility();
+        // A recording keeps its preview rate until it stops.
+        if old.preview_fps != self.config.preview_fps {
+            let ctx = self.ctx.clone();
+            self.restart_preview(&ctx);
+        }
         self.config.save();
     }
 
@@ -2130,6 +2135,9 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 ui.label(tr!("Valores comunes de FPS", "Common FPS Values"));
                 combo(ui, "fps", &mut c.fps, &[30, 60], |f| f.to_string(), 200.0);
                 ui.end_row();
+                ui.label(tr!("FPS de la vista previa", "Preview FPS"));
+                combo(ui, "preview_fps", &mut c.preview_fps, &[5, 10, 15, 30], |f| f.to_string(), 200.0);
+                ui.end_row();
             });
         }
         SettingsPage::Hotkeys => {
@@ -3028,6 +3036,17 @@ mod tests {
         app.apply_settings(draft);
         assert!(app.config.mic_muted, "OK restored the old mute state");
         assert!(app.config.notifications, "the edited setting was not applied");
+    }
+
+    #[test]
+    fn ok_in_settings_applies_the_preview_rate() {
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        assert_eq!(app.config.preview_fps, 5, "the default");
+        let mut draft = app.config.clone();
+        draft.preview_fps = 30;
+        app.apply_settings(draft);
+        assert_eq!(app.config.preview_fps, 30);
     }
 
     #[test]

@@ -149,6 +149,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Microphone noise suppression (RNNoise)", "マイクのノイズ抑制 (RNNoise)"),
     ("Output (Scaled) Resolution", "出力 (スケーリング) 解像度"),
     ("Common FPS Values", "一般的な FPS 値"),
+    ("Preview FPS", "プレビューの FPS"),
     ("Global Hotkeys", "グローバルホットキー"),
     (
         "They work even when Obs Lite is minimized or in the background.",
