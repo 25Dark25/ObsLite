@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the folder picker of Settings › Output and the *File › Export Settings* dialog now
+  belong to the Obs Lite window: they stay in front of it, and Obs Lite no longer looks frozen
+  behind them. Thanks to @louisdibiasi.
+- On Windows, the preview keeps the rate set in Preview FPS when frames come a little late: at 30
+  it showed about 24 pictures a second, now 29. Thanks to @louisdibiasi.
+- On Windows, a preview turned on again shows the source as it is now, even when the source
+  changed while the preview was off and has stayed still since; before, it could keep showing the
+  old picture. Thanks to @louisdibiasi.
+- When the settings file cannot be written, OK in Settings now says so in the status bar instead
+  of closing as if it worked. The choices still apply, are saved as soon as the file can be
+  written, and the message then goes away. Thanks to @louisdibiasi.
+
 ## [0.9.8] - 2026-12-06
 
 ### Added

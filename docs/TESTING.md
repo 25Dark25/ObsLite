@@ -158,27 +158,14 @@ cargo test --locked
 | `app::right_alt_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
 | `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
-| `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
+| `capture::a_preview_picture_is_due_half_a_capture_frame_early` | Linux (Windows uses the rule below): a frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
+| `win::capture::a_late_frame_does_not_push_the_preview_clock_back` | Windows: a frame that comes after a preview picture was due makes the picture, and the next one is due one preview interval after the one that was due, not after the late frame, so late frames do not lower the preview rate. |
+| `win::capture::a_preview_resuming_after_a_stall_does_not_try_to_catch_up` | Windows: after frames stopped for longer than a preview interval, the next frame starts a new schedule instead of making several pictures to catch up. |
 | `app::ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened` | A mute hotkey after the settings draft was taken stays in effect when OK applies the edited preferences. |
 | `app::a_failed_background_save_is_retried_without_another_edit` | A failed background settings write leaves the old file intact and is retried after the obstruction is removed, without another slider change. |
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |
 
 ## Results
-
-### Windows file dialogs
-
-Open **Settings → Output → Browse** and **File → Export Settings**. Switch away and back
-while each dialog is open. The dialog should stay above Obs Lite whenever Obs Lite is active.
-Close the picker once with Cancel and once by selecting a local folder with spaces or accented
-characters. Check that focus returns to Obs Lite and that only the selection updates the draft.
-
-On Windows 11, an optimized diagnostic build alternated the owner handle off and on for four
-folder-picker runs per mode. With no owner, the main window stayed enabled while the picker
-blocked its UI. With the owner set, the picker belonged to Obs Lite and Windows disabled the
-main window until dismissal. Cancelling to the first app redraw took 350–380 ms without the
-owner and 112–119 ms with it. Time to first visibility overlapped (262–313 ms and
-278–296 ms, respectively). The export dialog also took ownership and re-enabled the app on
-Cancel. The owned picker returned a selection from a test folder containing spaces and an accent.
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
@@ -1147,9 +1134,8 @@ encoding on its Intel GPU (Quick Sync):
 Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, and Linux
 outside CI (push-to-talk with a desktop's portal; the Flatpak is built and validated there).
 
-### Windows preview timing
-
-On Windows 11, an optimized diagnostic build recorded a moving test window at 60 fps
+2026-12-06, the Windows preview on its own clock (#205), measured by the contributor on Windows 11:
+an optimized diagnostic build recorded a moving test window at 60 fps
 with audio off. Each pair alternated the existing scheduler and a scheduler that advances
 the next preview deadline from the previous deadline. The capture source and recording
 settings were held constant.
@@ -1169,3 +1155,24 @@ All 16 recordings decoded at 1002×564 with frame timestamps 16.667 ms apart to 
 decimal places, and none had a black interval at the detection threshold. A general
 freeze detector flagged three clips. Tracking the moving circle in those decoded clips
 found a longest stationary span of 50 ms in each.
+
+2026-12-06, file pickers owned by the Obs Lite window (#204), checked by the contributor on Windows
+11. Open **Settings → Output → Browse** and **File → Export Settings**. Switch away and back while
+each dialog is open. The dialog should stay above Obs Lite whenever Obs Lite is active. Close the
+picker once with Cancel and once by selecting a local folder with spaces or accented characters.
+Check that focus returns to Obs Lite and that only the selection updates the draft.
+
+An optimized diagnostic build alternated the owner handle off and on for four folder-picker runs per
+mode. With no owner, the main window stayed enabled while the picker blocked its UI. With the owner
+set, the picker belonged to Obs Lite and Windows disabled the main window until dismissal.
+Cancelling to the first app redraw took 350–380 ms without the owner and 112–119 ms with it. Time to
+first visibility overlapped (262–313 ms and 278–296 ms, respectively). The export dialog also took
+ownership and re-enabled the app on Cancel. The owned picker returned a selection from a test folder
+containing spaces and an accent.
+
+2026-12-06, a still preview shown again (#206), checked by the contributor on Windows 11 with a
+15 fps preview and a test window that turns from blue to green and then stays still while the
+preview is off. In three alternating pairs during 60 fps recordings, the old code still showed
+blue two seconds after the preview was turned on again; with the change it turned green every
+time, and also when not recording. The six recordings decoded at 1002×564 with frame
+timestamps 16.667 ms apart and the same blue-to-green change.
