@@ -162,7 +162,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Screenshots** as full-resolution PNG, with the region and webcam applied.
 - **Microphone noise suppression** with RNNoise, like OBS's filter.
 - **Configurable global hotkeys** for start/stop, pause/resume, the replay buffer, saving a replay,
-  screenshot and muting Mic/Aux, from any application. Defaults: `Ctrl+Alt+R` and `Ctrl+Alt+P`.
+  screenshot, muting Mic/Aux and push-to-talk (Mic/Aux heard only while the hotkey is held), from
+  any application. Defaults: `Ctrl+Alt+R` and `Ctrl+Alt+P`.
 - **Hidden from capture**: like OBS's option, the Obs Lite window never appears in recordings or
   in its own preview.
 - **System tray icon**, with an option to minimize to the tray.
@@ -193,6 +194,8 @@ The same interface and recordings, with what Linux desktops allow:
   again asks again. Works on Wayland and X11 (through PipeWire).
 - **Global hotkeys** go through the desktop, which keeps them: Obs Lite proposes its combinations
   and GNOME asks to confirm them; they can be changed in the system's keyboard settings.
+  Push-to-talk needs a desktop that tells when a shortcut is let go; otherwise Mic/Aux stays on
+  after the first press.
 - **Webcam**: the desktop asks for permission the first time a camera is chosen.
 - **Encoding** with GStreamer: VA-API (Intel/AMD) or NVENC if the GPU has them, otherwise x264.
   With VA-API the desktop's frames go to the encoder without leaving the GPU, the region and the

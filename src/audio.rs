@@ -93,7 +93,7 @@ impl InputShared {
         self.denoise.store(on, Ordering::Relaxed);
     }
 
-    fn gain(&self) -> f32 {
+    pub(crate) fn gain(&self) -> f32 {
         f32::from_bits(self.gain.load(Ordering::Relaxed))
     }
 
@@ -185,6 +185,14 @@ impl Input {
             })
             .expect("spawn audio thread");
         Self { kind, device: device_id, shared, thread: Some(thread) }
+    }
+}
+
+#[cfg(test)]
+impl Input {
+    /// An input with no device behind it, for tests elsewhere.
+    pub(crate) fn idle(kind: InputKind) -> Self {
+        Self::start_with(kind, None, 1.0, None, |_| Ok(()))
     }
 }
 

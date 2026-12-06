@@ -41,6 +41,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Pause / Resume Recording", "暂停 / 继续录制"),
     ("Take Screenshot", "截图"),
     ("Mute / Unmute Mic/Aux", "静音 / 取消静音 麦克风/辅助"),
+    ("Push-to-Talk Mic/Aux", "按住讲话 麦克风/辅助"),
+    ("Push-to-Talk has no key on the desktop: Mic/Aux is always heard", "按住讲话在桌面上没有按键：麦克风/辅助始终可以听到"),
     ("Start / Stop Replay Buffer", "开始 / 停止回放缓存"),
     ("Save Replay", "保存回放"),
     ("Hotkeys unavailable (used by another application?): {}", "快捷键不可用（是否被其他应用占用？）：{}"),
