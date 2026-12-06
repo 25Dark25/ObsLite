@@ -567,13 +567,15 @@ impl Sink {
             }
         }
 
+        // Read once: shown again between two reads, a frame would be neither previewed nor marked stale.
+        let hidden = shared.preview_hidden.load(Ordering::Relaxed);
         if let Some(interval) = self.flags.preview_interval
-            && !shared.preview_hidden.load(Ordering::Relaxed)
+            && !hidden
             && let Some(next) = next_preview_deadline(Instant::now(), self.next_preview, interval, self.flags.fps)
         {
             self.next_preview = Some(next);
             let _ = self.update_preview(device, context, texture, desc);
-        } else if shared.preview_hidden.load(Ordering::Relaxed) {
+        } else if hidden {
             // Nothing draws the preview meanwhile: its copy is not kept.
             self.staging = None;
             if kept && self.flags.preview_interval.is_some() {
