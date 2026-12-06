@@ -70,7 +70,10 @@ every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less
 
 ## Requirements
 
-- Windows 11. Windows 10 has not been tested.
+- Windows 10 version 2004 or later, or Windows 11. A user reports hours of recording on Windows 10
+  22H2 without problems. There, Window Capture shows a yellow border around the captured window on
+  screen (not in the recording), which apps can't remove; not while the window fills its screen (a
+  game in full screen), nor with Display Capture.
 - A GPU with a working driver (NVIDIA, Intel or AMD). Its hardware H.264 encoder is used; without
   one, the Windows software encoder takes over (more CPU). Tested: Intel Quick Sync, and the
   software encoder.
