@@ -2135,21 +2135,23 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
         SettingsPage::Hotkeys => {
             group_title(ui, tr!("Atajos globales", "Global Hotkeys"));
             let Hotkeys { record, pause, screenshot, mute_mic, push_to_talk, replay, save_replay } = &mut c.hotkeys;
+            // Only push-to-talk can be a modifier key alone: held, it types nothing; a toggle
+            // on Right Alt would fire on every AltGr character.
             let rows = [
-                (tr!("Iniciar / Detener Grabación", "Start / Stop Recording"), record),
-                (tr!("Pausar / Reanudar Grabación", "Pause / Resume Recording"), pause),
-                (tr!("Iniciar / Detener búfer de repetición", "Start / Stop Replay Buffer"), replay),
-                (tr!("Guardar repetición", "Save Replay"), save_replay),
-                (tr!("Hacer captura de pantalla", "Take Screenshot"), screenshot),
-                (tr!("Silenciar / Activar Mic/Aux", "Mute / Unmute Mic/Aux"), mute_mic),
-                (tr!("Pulsar para hablar Mic/Aux", "Push-to-Talk Mic/Aux"), push_to_talk),
+                (tr!("Iniciar / Detener Grabación", "Start / Stop Recording"), record, false),
+                (tr!("Pausar / Reanudar Grabación", "Pause / Resume Recording"), pause, false),
+                (tr!("Iniciar / Detener búfer de repetición", "Start / Stop Replay Buffer"), replay, false),
+                (tr!("Guardar repetición", "Save Replay"), save_replay, false),
+                (tr!("Hacer captura de pantalla", "Take Screenshot"), screenshot, false),
+                (tr!("Silenciar / Activar Mic/Aux", "Mute / Unmute Mic/Aux"), mute_mic, false),
+                (tr!("Pulsar para hablar Mic/Aux", "Push-to-Talk Mic/Aux"), push_to_talk, true),
             ];
             grid("hotkeys").show(ui, |ui| {
                 let mut slots = Vec::new();
                 let mut set = None;
-                for (i, (label, slot)) in rows.into_iter().enumerate() {
+                for (i, (label, slot, alone)) in rows.into_iter().enumerate() {
                     ui.label(label);
-                    if hotkey_field(ui, i, slot, capturing) {
+                    if hotkey_field(ui, i, slot, capturing, alone) {
                         set = Some(i);
                     }
                     slots.push(slot);
@@ -2767,7 +2769,8 @@ fn hotkey_hint(hotkey: &Option<String>) -> String {
 
 /// OBS-style hotkey field: click it, then press the combination; Escape cancels, × clears.
 /// One hotkey's button; true when a new combination was just set.
-fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, capturing: &mut Option<usize>) -> bool {
+/// `alone`: a modifier key pressed and let go by itself is taken too (push-to-talk).
+fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool) -> bool {
     let mut set = false;
     ui.horizontal(|ui| {
         let waiting = *capturing == Some(row);
@@ -2784,11 +2787,13 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
             *slot = None;
         }
         if waiting {
-            // Ctrl, Alt and Shift arrive as key presses of their own before the actual key.
+            // Ctrl, Alt and Shift arrive as key presses of their own before the actual key. One let
+            // go with no key pressed since is a key alone: a combination was taken at its key.
             let pressed = ui.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Key { key: egui::Key::Escape, pressed: true, .. } => Some(None),
                     egui::Event::Key { key, pressed: true, modifiers, .. } => hotkeys::format(*modifiers, *key).map(Some),
+                    egui::Event::Key { key, pressed: false, .. } if alone => hotkeys::format_alone(*key).map(Some),
                     _ => None,
                 })
             });
@@ -3460,6 +3465,31 @@ mod tests {
         // Another Escape, with no wait, closes it.
         settings_pass(&ctx, &mut app, vec![escape]);
         assert!(app.settings.is_none());
+    }
+
+    #[test]
+    fn right_alt_alone_is_taken_only_for_push_to_talk() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let key = |pressed| egui::Event::Key { key: egui::Key::AltRight, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        let ctx = egui::Context::default();
+        // Rows: Start / Stop Recording is the first, push-to-talk the last (6).
+        for (row, wanted) in [(0, None), (6, cfg!(windows).then_some("AltRight"))] {
+            let mut app = test_app();
+            app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(row) });
+            settings_pass(&ctx, &mut app, Vec::new());
+            settings_pass(&ctx, &mut app, vec![key(true)]);
+            settings_pass(&ctx, &mut app, vec![key(false)]);
+            let dialog = app.settings.as_ref().unwrap();
+            let hotkeys = &dialog.draft.hotkeys;
+            let set = if row == 0 { hotkeys.record.as_deref() } else { hotkeys.push_to_talk.as_deref() };
+            if wanted.is_some() {
+                assert_eq!(set, wanted);
+                assert!(dialog.capturing.is_none(), "the wait ended");
+            } else {
+                assert_eq!(set, Some("Ctrl+Alt+R"), "Start / Stop Recording took Right Alt alone");
+                assert_eq!(dialog.capturing, Some(row), "still waiting for a combination");
+            }
+        }
     }
 
     #[test]
