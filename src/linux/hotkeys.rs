@@ -24,6 +24,11 @@ pub fn supports(key: Key) -> bool {
     keysym(key).is_some()
 }
 
+/// The desktop's shortcuts always need a key besides the modifiers.
+pub fn alone(_key: Key) -> bool {
+    false
+}
+
 /// The key's name in the shortcuts specification (XKB keysym names).
 fn keysym(key: Key) -> Option<String> {
     let name = key.name();

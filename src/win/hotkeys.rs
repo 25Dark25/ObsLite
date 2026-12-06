@@ -1,16 +1,207 @@
-//! Global hotkeys through RegisterHotKey (the global-hotkey crate).
+//! Global hotkeys through RegisterHotKey (the global-hotkey crate), and a modifier key alone
+//! (Right Alt, Right Ctrl) through raw input, which RegisterHotKey cannot take.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
 
 use eframe::egui::Key;
 use global_hotkey::hotkey::{self, Code, HotKey};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_RCONTROL, VK_RMENU};
+use windows::Win32::UI::Input::{
+    GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE, RIM_TYPEKEYBOARD,
+    RegisterRawInputDevices,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG, PostMessageW, RI_KEY_BREAK, RI_KEY_E0,
+    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT, WM_QUIT, WM_TIMER,
+};
+use windows::core::w;
 
 use crate::hotkeys::Binding;
 
 /// Whether `key` can be part of a global hotkey.
 pub fn supports(key: Key) -> bool {
     code(key).is_some()
+}
+
+/// Whether `key` can be a hotkey by itself, for push-to-talk: the right-hand Alt and Ctrl, which
+/// type nothing when held.
+pub fn alone(key: Key) -> bool {
+    matches!(key, Key::AltRight | Key::ControlRight)
+}
+
+/// The scan code of a hotkey that is a key alone ("AltRight"); raw input sends it with the E0
+/// flag for the right-hand key.
+fn lone_scan_code(text: &str) -> Option<u16> {
+    match Key::from_name(text)? {
+        Key::AltRight => Some(0x38),
+        Key::ControlRight => Some(0x1D),
+        _ => None,
+    }
+}
+
+/// Turns raw key events into presses and releases of the keys watched alone.
+struct LoneKeys {
+    /// Scan code and binding index of each key watched.
+    keys: Vec<(u16, usize)>,
+    held: Vec<bool>,
+    /// Whether Windows has said a held key is down: some layouts (Korean) give Right Alt and Right
+    /// Ctrl other key codes, and then only raw input tells when they are let go.
+    seen_down: Vec<bool>,
+}
+
+impl LoneKeys {
+    fn new(keys: Vec<(u16, usize)>) -> Self {
+        let held = vec![false; keys.len()];
+        Self { keys, seen_down: held.clone(), held }
+    }
+
+    /// The binding index and whether it went down, for a key event that changes a watched key.
+    /// A held key repeats its press, and AltGr comes with a left Ctrl of its own: neither counts.
+    fn event(&mut self, scan_code: u16, flags: u16) -> Option<(usize, bool)> {
+        if u32::from(flags) & RI_KEY_E0 == 0 {
+            return None;
+        }
+        let down = u32::from(flags) & RI_KEY_BREAK == 0;
+        let watched = self.keys.iter().position(|&(code, _)| code == scan_code)?;
+        if self.held[watched] == down {
+            return None;
+        }
+        self.held[watched] = down;
+        self.seen_down[watched] = false;
+        Some((self.keys[watched].1, down))
+    }
+
+    fn any_held(&self) -> bool {
+        self.held.contains(&true)
+    }
+
+    /// The binding indexes of held keys that `is_down` says are up although no release came: one
+    /// let go on another desktop (a UAC prompt, Ctrl+Alt+Del) never reaches raw input. Only keys
+    /// `is_down` has seen down since they were pressed.
+    fn missed_releases(&mut self, is_down: impl Fn(u16) -> bool) -> Vec<usize> {
+        let mut released = Vec::new();
+        for i in 0..self.keys.len() {
+            let (scan_code, index) = self.keys[i];
+            if !self.held[i] {
+                continue;
+            }
+            if is_down(scan_code) {
+                self.seen_down[i] = true;
+            } else if self.seen_down[i] {
+                self.held[i] = false;
+                self.seen_down[i] = false;
+                released.push(index);
+            }
+        }
+        released
+    }
+}
+
+/// Whether Windows says the key with this scan code (one of `lone_scan_code`'s) is down now.
+fn key_is_down(scan_code: u16) -> bool {
+    let key = if scan_code == 0x38 { VK_RMENU } else { VK_RCONTROL };
+    // The top bit is set while the key is down.
+    let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
+    state < 0
+}
+
+/// How often a held key is checked, in case its release never comes (as global-hotkey does).
+const HELD_CHECK_MS: u32 = 50;
+
+/// Watches keys alone: Windows sends this thread every key going down or up (raw input, with no
+/// hook), only while one is set. Nothing is polled, except a held key every 50 ms until it is let
+/// go. Dropping it stops the thread.
+struct LoneListener {
+    window: isize,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LoneListener {
+    fn start(keys: Vec<(u16, usize)>, on_key: Arc<dyn Fn(usize, bool) + Send + Sync>) -> Result<Self, String> {
+        let (ready, started) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("hotkeys-alone".into())
+            .spawn(move || {
+                // A message-only window: never shown, it only receives the keyboard's raw input.
+                let window = match unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) } {
+                    Ok(window) => window,
+                    Err(e) => return drop(ready.send(Err(e.to_string()))),
+                };
+                // Generic desktop page, keyboard; also while another window has the focus. There is
+                // one keyboard registration per process, so this replaces winit's: eframe uses only
+                // winit's mouse device events (check that again when updating eframe or winit).
+                let keyboard = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: window };
+                if let Err(e) = unsafe { RegisterRawInputDevices(&[keyboard], size_of::<RAWINPUTDEVICE>() as u32) } {
+                    let _ = unsafe { DestroyWindow(window) };
+                    return drop(ready.send(Err(e.to_string())));
+                }
+                let _ = ready.send(Ok(window.0 as isize));
+                let mut keys = LoneKeys::new(keys);
+                let mut message = MSG::default();
+                while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
+                    let was_held = keys.any_held();
+                    if message.message == WM_INPUT
+                        && let Some((scan_code, flags)) = read_key(message.lParam)
+                        && let Some((index, down)) = keys.event(scan_code, flags)
+                    {
+                        on_key(index, down);
+                    } else if message.message == WM_TIMER {
+                        for index in keys.missed_releases(key_is_down) {
+                            on_key(index, false);
+                        }
+                    }
+                    match (was_held, keys.any_held()) {
+                        (false, true) => drop(unsafe { SetTimer(Some(window), 1, HELD_CHECK_MS, None) }),
+                        (true, false) => drop(unsafe { KillTimer(Some(window), 1) }),
+                        _ => {}
+                    }
+                    // The window's own procedure frees the input's data.
+                    unsafe { DispatchMessageW(&message) };
+                }
+                let remove = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_REMOVE, hwndTarget: HWND::default() };
+                let _ = unsafe { RegisterRawInputDevices(&[remove], size_of::<RAWINPUTDEVICE>() as u32) };
+                let _ = unsafe { DestroyWindow(window) };
+            })
+            .map_err(|e| e.to_string())?;
+        match started.recv() {
+            Ok(Ok(window)) => Ok(Self { window, thread: Some(thread) }),
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                Err(e)
+            }
+            Err(_) => Err("the key listener ended".into()),
+        }
+    }
+}
+
+impl Drop for LoneListener {
+    fn drop(&mut self) {
+        // Wait for the thread only if it was told to stop; otherwise it is left to itself.
+        let told = unsafe { PostMessageW(Some(HWND(self.window as _)), WM_QUIT, WPARAM(0), LPARAM(0)) }.is_ok();
+        if let Some(thread) = self.thread.take()
+            && told
+        {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The scan code and flags of a keyboard's raw input, or `None` for any other device.
+fn read_key(input: LPARAM) -> Option<(u16, u16)> {
+    let mut data = RAWINPUT::default();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    let read = unsafe {
+        GetRawInputData(HRAWINPUT(input.0 as _), RID_INPUT, Some(&mut data as *mut RAWINPUT as _), &mut size, size_of::<RAWINPUTHEADER>() as u32)
+    };
+    if read == u32::MAX || data.header.dwType != RIM_TYPEKEYBOARD.0 {
+        return None;
+    }
+    let keyboard = unsafe { data.data.keyboard };
+    Some((keyboard.MakeCode, keyboard.Flags))
 }
 
 /// Parses "Ctrl+Alt+R" into a hotkey that can be registered.
@@ -58,6 +249,9 @@ pub struct GlobalHotkeys {
     manager: GlobalHotKeyManager,
     /// Registered hotkeys and the index of their binding, shared with the event handler.
     bound: Arc<Mutex<Vec<(HotKey, usize)>>>,
+    on_key: Arc<dyn Fn(usize, bool) + Send + Sync>,
+    /// Watches the keys bound alone, while there are any.
+    lone: Option<LoneListener>,
 }
 
 impl GlobalHotkeys {
@@ -68,13 +262,15 @@ impl GlobalHotkeys {
         let manager = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
         let bound: Arc<Mutex<Vec<(HotKey, usize)>>> = Arc::default();
         let handler_bound = bound.clone();
+        let on_key: Arc<dyn Fn(usize, bool) + Send + Sync> = Arc::new(on_key);
+        let handler_on_key = on_key.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
             let index = handler_bound.lock().unwrap().iter().find(|(hotkey, _)| hotkey.id() == event.id).map(|(_, i)| *i);
             if let Some(index) = index {
-                on_key(index, event.state == HotKeyState::Pressed);
+                handler_on_key(index, event.state == HotKeyState::Pressed);
             }
         }));
-        Ok(Self { manager, bound })
+        Ok(Self { manager, bound, on_key, lone: None })
     }
 
     /// Replaces the registered hotkeys; returns the ones that could not be registered.
@@ -82,13 +278,28 @@ impl GlobalHotkeys {
         self.unbind();
         let mut bound = Vec::new();
         let mut failed = Vec::new();
+        let mut lone = Vec::new();
         for (index, binding) in bindings.iter().enumerate() {
+            // A key alone only for push-to-talk, even if settings.json gives one to another hotkey.
+            if binding.id == crate::hotkeys::PUSH_TO_TALK
+                && let Some(scan_code) = lone_scan_code(&binding.text)
+            {
+                lone.push((scan_code, index));
+                continue;
+            }
             match parse(&binding.text) {
                 Some(hotkey) if self.manager.register(hotkey).is_ok() => bound.push((hotkey, index)),
                 _ => failed.push(binding.text.clone()),
             }
         }
         *self.bound.lock().unwrap() = bound;
+        if !lone.is_empty() {
+            let texts: Vec<String> = lone.iter().map(|&(_, index)| bindings[index].text.clone()).collect();
+            match LoneListener::start(lone, self.on_key.clone()) {
+                Ok(listener) => self.lone = Some(listener),
+                Err(_) => failed.extend(texts),
+            }
+        }
         failed
     }
 
@@ -104,6 +315,7 @@ impl GlobalHotkeys {
 
     /// Releases every hotkey, so the combinations reach the focused window again.
     pub fn unbind(&mut self) {
+        self.lone = None;
         let bound = std::mem::take(&mut *self.bound.lock().unwrap());
         let hotkeys: Vec<HotKey> = bound.iter().map(|(hotkey, _)| *hotkey).collect();
         let _ = self.manager.unregister_all(&hotkeys);
@@ -125,6 +337,45 @@ mod tests {
         for key in [Key::ArrowDown, Key::ArrowLeft, Key::ArrowRight, Key::Equals, Key::OpenBracket, Key::CloseBracket, Key::Backtick] {
             assert!(supports(key), "{key:?}");
         }
+    }
+
+    #[test]
+    fn right_alt_and_right_ctrl_can_be_hotkeys_alone() {
+        assert_eq!(lone_scan_code("AltRight"), Some(0x38));
+        assert_eq!(lone_scan_code("ControlRight"), Some(0x1D));
+        assert_eq!(lone_scan_code("AltLeft"), None);
+        assert_eq!(lone_scan_code("Ctrl+Alt+R"), None);
+        assert!(alone(Key::AltRight) && alone(Key::ControlRight));
+        assert!(!alone(Key::AltLeft) && !alone(Key::ShiftRight) && !alone(Key::F9));
+    }
+
+    #[test]
+    fn a_key_alone_goes_down_once_and_up_once() {
+        let (e0, up) = (RI_KEY_E0 as u16, RI_KEY_BREAK as u16);
+        let mut keys = LoneKeys::new(vec![(0x38, 6)]);
+        assert_eq!(keys.event(0x38, e0), Some((6, true)), "Right Alt pressed");
+        assert_eq!(keys.event(0x38, e0), None, "held: Windows repeats the press");
+        // AltGr also sends a left Ctrl, and a left Alt has no E0: neither is the key watched.
+        assert_eq!(keys.event(0x1D, 0), None);
+        assert_eq!(keys.event(0x38, 0), None);
+        assert_eq!(keys.event(0x38, e0 | up), Some((6, false)), "let go");
+        assert_eq!(keys.event(0x38, e0 | up), None);
+    }
+
+    #[test]
+    fn a_key_alone_let_go_out_of_sight_is_let_go() {
+        let e0 = RI_KEY_E0 as u16;
+        let mut keys = LoneKeys::new(vec![(0x38, 6), (0x1D, 2)]);
+        assert!(!keys.any_held());
+        assert_eq!(keys.event(0x38, e0), Some((6, true)));
+        assert!(keys.any_held());
+        // Windows has not said it is down yet (another layout may give it another key code).
+        assert_eq!(keys.missed_releases(|_| false), Vec::<usize>::new());
+        assert_eq!(keys.missed_releases(|_| true), Vec::<usize>::new(), "still down");
+        // Let go on another desktop: no release came, but Windows says it is up.
+        assert_eq!(keys.missed_releases(|_| false), vec![6]);
+        assert!(!keys.any_held());
+        assert_eq!(keys.event(0x38, e0), Some((6, true)), "the next press counts");
     }
 
     #[test]

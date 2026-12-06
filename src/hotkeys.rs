@@ -5,12 +5,14 @@ use eframe::egui::{Key, Modifiers};
 
 pub use crate::platform::hotkeys::GlobalHotkeys;
 
-/// A hotkey to register: a stable id (for desktops that store shortcuts), what it does, and
-/// the combination as text.
+/// The binding id of push-to-talk, the only hotkey that can be a key alone (Windows).
+pub const PUSH_TO_TALK: &str = "push-to-talk";
+
+/// A hotkey to register: a stable id (the Linux portal stores shortcuts by it; Windows tells
+/// push-to-talk by it), what it does, and the combination as text.
 pub struct Binding {
-    // Only desktops that keep the shortcuts themselves (the Linux portal) use these two.
-    #[cfg_attr(windows, allow(dead_code))]
     pub id: &'static str,
+    // Only desktops that keep the shortcuts themselves (the Linux portal) use it.
     #[cfg_attr(windows, allow(dead_code))]
     pub description: String,
     pub text: String,
@@ -39,6 +41,12 @@ pub fn format(mods: Modifiers, key: Key) -> Option<String> {
     }
     text.push_str(key.name());
     Some(text)
+}
+
+/// The text for a key pressed and let go by itself in Settings, for push-to-talk: a modifier key
+/// alone where the platform can watch one (Right Alt, Right Ctrl on Windows).
+pub fn format_alone(key: Key) -> Option<String> {
+    crate::platform::hotkeys::alone(key).then(|| key.name().to_owned())
 }
 
 #[cfg(test)]
