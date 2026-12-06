@@ -1105,10 +1105,10 @@ screen, RTX 4060), release builds, a window moving a square every 16 ms on scree
 | Check | Result |
 |---|---|
 | Self-test 10 s 1080p60 with `preview=5`, `10`, `15` and `30`, 3 runs each | Quick Sync; 0 lagged in all 12; preview pictures 49, 95–97, 141–143 and 262–269 (before a frame half a capture frame early counted: 39–40, 74–84, 100–105 and 178–181) |
-| Window open, preview on, not recording, 15 s, 3 runs each, before that change | CPU in % of one core: 5 fps 6.1, 10 fps 8.6, 15 fps 10.6, 30 fps 16.5 (averages). Private memory 100.6–102.8 MB at every rate |
-| Executable | 8,251,904 bytes (`main`: 8,248,320) |
+| Window open, preview on, not recording, 15 s, at 5 fps, 4 runs each alternating with `main` | CPU in % of one core: `main` 7.2 / 5.8 / 7.1 / 7.8 (7.0), this change 9.2 / 8.2 / 7.1 / 10.6 (8.8): it makes 5 pictures a second where `main` skipped some |
+| The same at 10, 15 and 30 fps, 3 runs each | 10 fps 15.2 / 10.1 / 13.7 (13.0), 15 fps 16.5 / 16.2 / 15.5 (16.0), 30 fps 24.7 / 20.9 / 22.3 (22.6). Private memory 99.9–102.6 MB at every rate, as `main` |
+| Executable | 8,262,656 bytes (`main`: 8,260,096) |
 | Automated tests and clippy | 163 passed (three ignored) on Windows; clippy clean |
 
-Not verified: the CPU with the window open since a frame half a capture frame early counts (to be
-measured with nothing else running); Linux outside CI; a recording from the window at 30 preview
-fps (the self-test records with the same capture thread making the preview pictures).
+Not verified: Linux outside CI; a recording from the window at 30 preview fps (the self-test
+records with the same capture thread making the preview pictures).
