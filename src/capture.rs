@@ -1,6 +1,8 @@
 //! Capture sources, recording settings and picture helpers shared by every platform. The
 //! capture session itself is platform code (`platform::capture`).
 
+use std::time::{Duration, Instant};
+
 use crate::camera::Place;
 use crate::config::{Quality, Region, Resolution};
 use crate::i18n::tr;
@@ -15,7 +17,7 @@ pub use crate::platform::capture::forget_choice;
 /// repaints (to let layout settle), which a picture does not need; pictures arrive several times
 /// a second, so the second one would be most of the idle drawing.
 pub fn repaint_for_picture(ctx: &eframe::egui::Context) {
-    ctx.request_repaint_after(std::time::Duration::from_millis(1));
+    ctx.request_repaint_after(Duration::from_millis(1));
 }
 
 /// The part of a `size` source that is recorded or captured: all of it without a region. A region
@@ -34,12 +36,24 @@ pub fn recorded_area(region: Option<Region>, size: (u32, u32)) -> Result<Option<
 /// Preview width until the UI reports how wide the preview is drawn.
 pub(crate) const PREVIEW_DEFAULT_WIDTH: usize = 640;
 
-/// Whether a preview picture is due `since` the last one, with frames captured `fps` times a
-/// second. A frame up to half a capture frame early counts: frames come a little early or late,
-/// and a preview at the capture rate would otherwise skip about every other one.
-#[cfg(any(target_os = "linux", test))]
-pub(crate) fn preview_is_due(since: std::time::Duration, interval: std::time::Duration, fps: u32) -> bool {
-    since + std::time::Duration::from_secs_f64(0.5 / f64::from(fps.max(1))) >= interval
+/// When the next preview picture is due if the frame captured `now` makes one, or `None` if it
+/// does not, with frames captured `fps` times a second and the last picture due at `next`. A frame
+/// up to half a capture frame early counts: frames come a little early or late, and a preview at
+/// the capture rate would otherwise skip about every other one. The schedule advances on the
+/// preview's own clock, so late frames do not lower its rate; after a whole interval without a
+/// picture it starts again from `now` instead of catching up.
+pub(crate) fn next_preview_deadline(
+    now: Instant,
+    next: Option<Instant>,
+    interval: Duration,
+    fps: u32,
+) -> Option<Instant> {
+    let due = next.unwrap_or(now);
+    if now + Duration::from_secs_f64(0.5 / f64::from(fps.max(1))) < due {
+        return None;
+    }
+    let following = due + interval;
+    Some(if following > now { following } else { now + interval })
 }
 
 // Windows lists displays and windows itself; on Linux the portal picks them.
@@ -182,8 +196,11 @@ mod tests {
 
     #[test]
     fn a_preview_picture_is_due_half_a_capture_frame_early() {
-        let ms = std::time::Duration::from_millis;
-        let fps30 = std::time::Duration::from_secs_f64(1.0 / 30.0);
+        let ms = Duration::from_millis;
+        let fps30 = Duration::from_secs_f64(1.0 / 30.0);
+        let start = Instant::now();
+        // Whether a frame `since` the last picture makes the next one.
+        let preview_is_due = |since, interval, fps| next_preview_deadline(start + since, Some(start + interval), interval, fps).is_some();
         // A preview at the capture rate: a frame 3 ms early still counts.
         assert!(preview_is_due(ms(30), fps30, 30));
         // A 60 fps recording with a 30 fps preview: the next frame (16.7 ms) is not due, the one
@@ -191,8 +208,34 @@ mod tests {
         assert!(!preview_is_due(ms(17), fps30, 60));
         assert!(preview_is_due(ms(32), fps30, 60));
         // The default 5 a second at 60.
-        assert!(!preview_is_due(ms(183), std::time::Duration::from_millis(200), 60));
-        assert!(preview_is_due(ms(196), std::time::Duration::from_millis(200), 60));
+        assert!(!preview_is_due(ms(183), Duration::from_millis(200), 60));
+        assert!(preview_is_due(ms(196), Duration::from_millis(200), 60));
+    }
+
+    #[test]
+    fn a_late_frame_does_not_push_the_preview_clock_back() {
+        let start = Instant::now();
+        let interval = Duration::from_secs_f64(1.0 / 30.0);
+        let mut next = None;
+        let mut shown = Vec::new();
+        for ms in (0..=198).step_by(22) {
+            if let Some(deadline) = next_preview_deadline(start + Duration::from_millis(ms), next, interval, 60) {
+                next = Some(deadline);
+                shown.push(ms);
+            }
+        }
+        assert_eq!(shown, [0, 44, 66, 110, 132, 176, 198]);
+    }
+
+    #[test]
+    fn a_preview_resuming_after_a_stall_does_not_try_to_catch_up() {
+        let start = Instant::now();
+        let interval = Duration::from_millis(200);
+        let next = next_preview_deadline(start, None, interval, 60);
+        let resumed = start + Duration::from_secs(2);
+        let next = next_preview_deadline(resumed, next, interval, 60);
+        assert_eq!(next, Some(resumed + interval));
+        assert_eq!(next_preview_deadline(resumed + Duration::from_millis(17), next, interval, 60), None);
     }
 
     #[test]
@@ -285,7 +328,7 @@ mod tests {
         let (w, h) = (1920, 1080);
         let bgra: Vec<u8> = (0..w * h * 4).map(|i| (i * 7 % 251) as u8).collect();
         for (name, f) in [("new", downscale as fn(&[u8], (usize, usize), usize, (usize, usize)) -> Vec<u8>), ("reference", reference_downscale)] {
-            let start = std::time::Instant::now();
+            let start = Instant::now();
             for _ in 0..50 {
                 std::hint::black_box(f(&bgra, (w, h), w * 4, (868, 488)));
             }
