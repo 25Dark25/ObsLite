@@ -1144,3 +1144,26 @@ encoding on its Intel GPU (Quick Sync):
 
 Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, and Linux
 outside CI (push-to-talk with a desktop's portal; the Flatpak is built and validated there).
+
+### Windows preview timing
+
+On Windows 11, an optimized diagnostic build recorded a moving test window at 60 fps
+with audio off. Each pair alternated the existing scheduler and a scheduler that advances
+the next preview deadline from the previous deadline. The capture source and recording
+settings were held constant.
+
+| Preview setting | Pairs | UI texture updates/s before | UI texture updates/s after |
+| --- | ---: | ---: | ---: |
+| 5 fps | 2 | 4.79–4.90 | 5.00 |
+| 15 fps | 3 | 13.43–13.91 | 14.98–15.01 |
+| 30 fps | 3 | 24.46–24.56 | 29.06–29.30 |
+
+The input to the preview averaged 36.6–38.4 frames/s across the runs. The preview still
+depends on when that input arrives. Its longest observed gaps were 105 ms before and
+109 ms after at 15 fps, and 76 ms before and 78 ms after at 30 fps. These are UI texture
+updates. Physical screen presentation was outside this measurement.
+
+All 16 recordings decoded at 1002×564 with frame timestamps 16.667 ms apart to three
+decimal places, and none had a black interval at the detection threshold. A general
+freeze detector flagged three clips. Tracking the moving circle in those decoded clips
+found a longest stationary span of 50 ms in each.

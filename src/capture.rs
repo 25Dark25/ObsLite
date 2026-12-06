@@ -37,6 +37,7 @@ pub(crate) const PREVIEW_DEFAULT_WIDTH: usize = 640;
 /// Whether a preview picture is due `since` the last one, with frames captured `fps` times a
 /// second. A frame up to half a capture frame early counts: frames come a little early or late,
 /// and a preview at the capture rate would otherwise skip about every other one.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn preview_is_due(since: std::time::Duration, interval: std::time::Duration, fps: u32) -> bool {
     since + std::time::Duration::from_secs_f64(0.5 / f64::from(fps.max(1))) >= interval
 }
