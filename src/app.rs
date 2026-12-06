@@ -1011,11 +1011,13 @@ impl App {
         // Minimize to tray: the window stays minimized (a hidden window would stop eframe from
         // handling hotkeys and tray clicks) and only loses its taskbar button.
         let minimized = ctx.input(|i| i.viewport().minimized);
-        if self.config.minimize_to_tray && !self.hidden && minimized == Some(true) {
+        // If creating the tray icon failed, the taskbar must still offer a way back.
+        let minimize_to_tray = self.config.minimize_to_tray && self.tray.is_some();
+        if minimize_to_tray && !self.hidden && minimized == Some(true) {
             self.set_taskbar_button(false);
             self.hidden = true;
-        } else if self.hidden && minimized == Some(false) {
-            // Restored some other way, e.g. Alt+Tab.
+        } else if self.hidden && (!minimize_to_tray || minimized == Some(false)) {
+            // Restored some other way (e.g. Alt+Tab), or no longer minimizing to the tray.
             self.set_taskbar_button(true);
             self.hidden = false;
         }
@@ -3511,6 +3513,31 @@ mod tests {
         let status = app.status.as_ref().expect("a status");
         assert!(status.text.contains("ajustes"), "status: {}", status.text);
         assert!(matches!(app.rec, RecState::Idle));
+    }
+
+    #[test]
+    fn a_missing_tray_keeps_the_minimized_window_on_the_taskbar() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.minimize_to_tray = true;
+        let mut input = egui::RawInput::default();
+        input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().minimized = Some(true);
+        let mut output = ctx.run_ui(input, |ui| app.poll(ui.ctx()));
+        output.textures_delta.clear(); // No renderer in this test.
+        assert!(!app.hidden, "without a tray icon, minimizing must keep the taskbar button");
+    }
+
+    #[test]
+    fn turning_off_minimize_to_tray_restores_a_hidden_taskbar_button() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.minimize_to_tray = false;
+        app.hidden = true;
+        let mut input = egui::RawInput::default();
+        input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().minimized = Some(true);
+        let mut output = ctx.run_ui(input, |ui| app.poll(ui.ctx()));
+        output.textures_delta.clear(); // No renderer in this test.
+        assert!(!app.hidden, "the taskbar button stays hidden after the option is turned off");
     }
 
     #[test]
