@@ -685,7 +685,6 @@ fn refresh_preview(shared: &Shared) {
     }
 }
 
-
 /// The thread a session captures on.
 enum Control {
     /// Windows Graphics Capture: windows, and screens that cannot be duplicated.
