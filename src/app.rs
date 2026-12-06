@@ -2253,7 +2253,11 @@ impl eframe::App for App {
         // A disabled preview makes no pictures either, except while a region is being picked on it.
         let no_preview = hidden || (!self.config.preview && !self.picking_region);
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
-            session.shared.preview_hidden.store(no_preview, Ordering::Relaxed);
+            session.shared.preview_hidden.store(no_preview, Ordering::Release);
+            #[cfg(windows)]
+            if !no_preview && (self.texture.is_some() || self.active_session().is_some()) {
+                session.refresh_preview_if_needed();
+            }
         }
         if let Some(camera) = &self.camera {
             camera.shared.hidden.store(no_preview, Ordering::Relaxed);
