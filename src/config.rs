@@ -324,10 +324,9 @@ impl Config {
         serde_json::from_value(serde_json::Value::Object(readable.collect())).ok()
     }
 
-    pub fn save(&mut self) {
-        if let Some(p) = path() {
-            let _ = self.save_to(p);
-        }
+    /// Whether the settings reached disk; a failed background save can be retried.
+    pub fn save(&mut self) -> bool {
+        path().is_some_and(|p| self.save_to(p).is_ok())
     }
 
     /// Another obs-lite may run with the same settings and have started a recording since this
