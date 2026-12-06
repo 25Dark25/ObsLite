@@ -1,5 +1,6 @@
-//! Looks up the latest obs-lite release on GitHub once at start-up. Settings › General can turn
-//! it off. The user is told, with a link to the website; a copy installed with the installer can
+//! Looks up the latest obs-lite release on GitHub at start-up or from File › Check for updates.
+//! Settings › General can turn the start-up check off. The user is told, with a link to the
+//! website; a copy installed with the installer can
 //! also update itself, when the user asks: the new installer is downloaded, checked against its
 //! SHA-256 from GitHub and run once Obs Lite has closed.
 
@@ -28,7 +29,7 @@ pub struct Installer {
 }
 
 /// The latest release, if it is newer than this build. Errors (no network, rate limit…) are
-/// returned so the caller can ignore them.
+/// returned so automatic checks can stay quiet and requested checks can report them.
 pub fn newer_release() -> Result<Option<Release>, String> {
     let json = crate::platform::sys::http_get(LATEST)?;
     let release = parse(&json).ok_or("unexpected response")?;

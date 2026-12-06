@@ -99,6 +99,12 @@ enum Updating {
     Failed(String),
 }
 
+struct UpdateCheck {
+    result: Receiver<Result<Option<Release>, String>>,
+    /// A requested check reports its outcome and ignores “Don't remind me”.
+    manual: bool,
+}
+
 struct Status {
     text: String,
     file: Option<PathBuf>,
@@ -214,9 +220,9 @@ pub struct App {
     tray_commands: Arc<Mutex<Vec<TrayCommand>>>,
     /// Minimized to the tray.
     hidden: bool,
-    /// A newer release, once the start-up check has answered.
+    /// A newer release, once an update check has answered.
     update: Option<Release>,
-    update_check: Option<Receiver<Option<Release>>>,
+    update_check: Option<UpdateCheck>,
     /// The dialog telling of `update` is open.
     update_dialog: bool,
     updating: Updating,
@@ -308,14 +314,7 @@ impl App {
         let _ = std::fs::remove_file(update::installer_path());
         // The Flatpak has no network access, for privacy; Linux users follow the Releases page.
         if cfg!(windows) && app.config.check_updates {
-            let (tx, rx) = mpsc::channel();
-            let ctx = cc.egui_ctx.clone();
-            thread::spawn(move || {
-                // Offline or rate-limited: say nothing.
-                let _ = tx.send(update::newer_release().ok().flatten());
-                ctx.request_repaint();
-            });
-            app.update_check = Some(rx);
+            app.check_for_updates(&cc.egui_ctx, false);
         }
         let commands = app.tray_commands.clone();
         match Tray::new(&cc.egui_ctx, crate::ICON_RGBA, 64, move |c| commands.lock().unwrap().push(c)) {
@@ -942,6 +941,25 @@ impl App {
         });
     }
 
+    /// Checks in the background, including when the automatic start-up check is disabled.
+    fn check_for_updates(&mut self, ctx: &egui::Context, manual: bool) {
+        if manual {
+            self.set_status(tr!("Buscando actualizaciones…", "Checking for updates…"), None, false);
+        }
+        if let Some(check) = &mut self.update_check {
+            // Reuse a pending start-up request instead of making a second GitHub request.
+            check.manual |= manual;
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let _ = tx.send(update::newer_release());
+            ctx.request_repaint();
+        });
+        self.update_check = Some(UpdateCheck { result: rx, manual });
+    }
+
     /// Background bookkeeping; runs even while the window is minimized.
     fn poll(&mut self, ctx: &egui::Context) {
         let actions: Vec<Action> = self.actions.lock().unwrap().drain(..).collect();
@@ -960,17 +978,39 @@ impl App {
             self.set_push_to_talk(false);
             self.set_status(tr!("Pulsar para hablar no tiene tecla en el escritorio: Mic/Aux se oye siempre", "Push-to-Talk has no key on the desktop: Mic/Aux is always heard"), None, true);
         }
-        if let Some(rx) = &self.update_check
-            && let Ok(mut release) = rx.try_recv()
-        {
-            // Only a copy where the installer put it can be updated by the installer.
-            if let Some(release) = &mut release
-                && !update::installed()
-            {
-                release.installer = None;
+        if let Some(check) = &self.update_check {
+            let result = match check.result.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(tr!("La búsqueda de actualizaciones se detuvo.", "The update check stopped.").to_owned())),
+            };
+            if let Some(result) = result {
+                let manual = self.update_check.take().unwrap().manual;
+                match result {
+                    Ok(mut release) => {
+                        // Only a copy where the installer put it can be updated by the installer.
+                        if let Some(release) = &mut release
+                            && !update::installed()
+                        {
+                            release.installer = None;
+                        }
+                        self.update_dialog = release.as_ref().is_some_and(|r| manual || self.config.skipped_version.as_ref() != Some(&r.version));
+                        if manual {
+                            let text = match &release {
+                                Some(r) => tr!("Nueva versión {} disponible", "New version {} available", r.version),
+                                None => tr!("Obs Lite está actualizado.", "Obs Lite is up to date.").to_owned(),
+                            };
+                            self.set_status(text, None, false);
+                        }
+                        self.update = release;
+                        if matches!(self.updating, Updating::Failed(_)) {
+                            self.updating = Updating::No;
+                        }
+                    }
+                    Err(e) if manual => self.set_status(tr!("No se pudieron buscar actualizaciones: {}", "Could not check for updates: {}", e), None, true),
+                    Err(_) => {} // An offline start-up check stays quiet.
+                }
             }
-            self.update_dialog = release.as_ref().is_some_and(|r| self.config.skipped_version.as_ref() != Some(&r.version));
-            (self.update, self.update_check) = (release, None);
         }
         if let Updating::Downloading(rx) = &self.updating
             && let Ok(result) = rx.try_recv()
@@ -1298,6 +1338,17 @@ impl App {
                 if ui.button(tr!("Exportar ajustes…", "Export Settings…")).clicked() {
                     ui.close();
                     self.export_settings();
+                }
+                if cfg!(windows) {
+                    let label = if self.update_check.is_some() {
+                        tr!("Buscando actualizaciones…", "Checking for updates…")
+                    } else {
+                        tr!("Buscar actualizaciones…", "Check for updates…")
+                    };
+                    if ui.add_enabled(!matches!(self.updating, Updating::Downloading(_)), Button::new(label)).clicked() {
+                        self.check_for_updates(ui.ctx(), true);
+                        ui.close();
+                    }
                 }
                 ui.separator();
                 if ui.button(tr!("Salir", "Exit")).clicked() {
@@ -3235,18 +3286,74 @@ mod tests {
             let mut app = test_app();
             app.config.skipped_version = skipped.map(str::to_owned);
             let (tx, rx) = mpsc::channel();
-            tx.send(Some(release.clone())).unwrap();
-            app.update_check = Some(rx);
+            tx.send(Ok(Some(release.clone()))).unwrap();
+            app.update_check = Some(UpdateCheck { result: rx, manual: false });
             app.poll(&ctx);
             assert_eq!(app.update_dialog, dialog, "skipped version: {skipped:?}");
             assert_eq!(app.update.as_ref(), Some(&release), "the status bar link is always shown");
         }
         let mut app = test_app();
         let (tx, rx) = mpsc::channel();
-        tx.send(None).unwrap();
-        app.update_check = Some(rx);
+        tx.send(Ok(None)).unwrap();
+        app.update_check = Some(UpdateCheck { result: rx, manual: false });
         app.poll(&ctx);
         assert!(!app.update_dialog, "no newer release");
+    }
+
+    #[test]
+    fn a_requested_update_check_reuses_a_pending_check_and_shows_a_skipped_release() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.check_updates = false;
+        app.updating = Updating::Failed("previous download failed".into());
+        app.config.skipped_version = Some("9.0.0".into());
+        let (tx, rx) = mpsc::channel();
+        app.update_check = Some(UpdateCheck { result: rx, manual: false });
+        app.check_for_updates(&ctx, true);
+        tx.send(Ok(Some(Release { version: "9.0.0".into(), installer: None }))).unwrap();
+        app.poll(&ctx);
+        assert!(app.update_dialog, "an explicit check shows even a skipped release");
+        assert_eq!(app.update.unwrap().version, "9.0.0", "the pending request was reused");
+        assert!(!app.config.check_updates, "the start-up preference is unchanged");
+        assert_eq!(app.config.skipped_version.as_deref(), Some("9.0.0"));
+        assert!(app.update_check.is_none());
+        assert!(matches!(app.updating, Updating::No), "a fresh result clears an earlier download failure");
+    }
+
+    #[test]
+    fn a_requested_update_check_reports_success_failure_and_a_stopped_worker() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let ctx = egui::Context::default();
+        for (result, expected, error) in [
+            (Some(Ok(None)), "Obs Lite is up to date.", false),
+            (Some(Err("offline".into())), "Could not check for updates: offline", true),
+            (None, "Could not check for updates: The update check stopped.", true),
+        ] {
+            let mut app = test_app();
+            app.update = Some(Release { version: "9.0.0".into(), installer: None });
+            let (tx, rx) = mpsc::channel();
+            app.update_check = Some(UpdateCheck { result: rx, manual: true });
+            app.poll(&ctx);
+            assert!(app.status.is_none(), "a pending check has no result yet");
+            if let Some(result) = result {
+                tx.send(result).unwrap();
+            }
+            drop(tx);
+            app.poll(&ctx);
+            let status = app.status.unwrap();
+            assert_eq!(status.text, expected);
+            assert_eq!(status.error, error);
+            assert_eq!(app.update.is_some(), error, "a failed check keeps the known release; an up-to-date result clears it");
+            assert!(app.update_check.is_none(), "another check can now be requested");
+        }
+        let mut app = test_app();
+        let (tx, rx) = mpsc::channel();
+        tx.send(Err("offline".into())).unwrap();
+        app.update_check = Some(UpdateCheck { result: rx, manual: false });
+        app.poll(&ctx);
+        assert!(app.status.is_none(), "automatic checks remain quiet on failure");
+        i18n::set(Language::Spanish);
     }
 
     #[test]

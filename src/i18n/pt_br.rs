@@ -1,6 +1,12 @@
 //! Brazilian Portuguese.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("Check for updates…", "Verificar atualizações…"),
+    ("Checking for updates…", "Verificando atualizações…"),
+    ("Obs Lite is up to date.", "O Obs Lite está atualizado."),
+    ("Could not check for updates: {}", "Não foi possível verificar atualizações: {}"),
+    ("The update check stopped.", "A verificação de atualizações foi interrompida."),
+
     ("OK", "OK"),
     ("Cancel", "Cancelar"),
     ("Tray icon unavailable: {}", "Ícone da bandeja do sistema indisponível: {}"),
