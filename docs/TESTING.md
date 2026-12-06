@@ -163,6 +163,21 @@ cargo test --locked
 
 ## Results
 
+### Windows file dialogs
+
+Open **Settings → Output → Browse** and **File → Export Settings**. Switch away and back
+while each dialog is open. The dialog should stay above Obs Lite whenever Obs Lite is active.
+Close the picker once with Cancel and once by selecting a local folder with spaces or accented
+characters. Check that focus returns to Obs Lite and that only the selection updates the draft.
+
+On Windows 11, an optimized diagnostic build alternated the owner handle off and on for four
+folder-picker runs per mode. With no owner, the main window stayed enabled while the picker
+blocked its UI. With the owner set, the picker belonged to Obs Lite and Windows disabled the
+main window until dismissal. Cancelling to the first app redraw took 350–380 ms without the
+owner and 112–119 ms with it. Time to first visibility overlapped (262–313 ms and
+278–296 ms, respectively). The export dialog also took ownership and re-enabled the app on
+Cancel. The owned picker returned a selection from a test folder containing spaces and an accent.
+
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 

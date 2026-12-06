@@ -882,8 +882,8 @@ impl App {
 
     /// Saves the newest frame of the current source as a PNG in the recordings folder.
     /// File › Export Settings: a copy of the settings in use wherever the user chooses.
-    fn export_settings(&mut self) {
-        let mut dialog = rfd::FileDialog::new().set_file_name("settings.json").add_filter("JSON", &["json"]);
+    fn export_settings(&mut self, frame: &eframe::Frame) {
+        let mut dialog = file_dialog(frame).set_file_name("settings.json").add_filter("JSON", &["json"]);
         if let Some(folder) = crate::config::export_folder() {
             dialog = dialog.set_directory(folder);
         }
@@ -1327,7 +1327,7 @@ impl App {
 
     // ------------------------------------------------------------------ main window
 
-    fn menu_bar(&mut self, ui: &mut egui::Ui) {
+    fn menu_bar(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(tr!("Archivo", "File"), |ui| {
                 if ui.button(tr!("Hacer captura de pantalla", "Take Screenshot")).clicked() {
@@ -1344,7 +1344,7 @@ impl App {
                 }
                 if ui.button(tr!("Exportar ajustes…", "Export Settings…")).clicked() {
                     ui.close();
-                    self.export_settings();
+                    self.export_settings(frame);
                 }
                 if cfg!(windows) {
                     let label = if self.update_check.is_some() {
@@ -1901,7 +1901,7 @@ impl App {
 
     // ------------------------------------------------------------------ settings dialog
 
-    fn settings_dialog(&mut self, ctx: &egui::Context) {
+    fn settings_dialog(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if self.settings.is_none() {
             return;
         }
@@ -1949,7 +1949,7 @@ impl App {
                             ui.add_space(6.0);
                         }
                         ui.add_enabled_ui(!recording, |ui| {
-                            settings_page(ui, dialog, &self.system_devices, &self.mic_devices);
+                            settings_page(ui, dialog, &self.system_devices, &self.mic_devices, frame);
                         });
                     });
                 });
@@ -2088,7 +2088,13 @@ fn open_url(url: &str) {
     let _ = url;
 }
 
-fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Device], mic: &[Device]) {
+fn file_dialog(frame: &eframe::Frame) -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new();
+    // Windows keeps an owned modal dialog above its owner and disables input to the owner.
+    if cfg!(windows) { dialog.set_parent(frame) } else { dialog }
+}
+
+fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Device], mic: &[Device], frame: &eframe::Frame) {
     let SettingsDialog { draft: c, page, capturing } = dialog;
     let grid = |id: &str| egui::Grid::new(id).num_columns(2).spacing([16.0, 10.0]);
     match page {
@@ -2141,7 +2147,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         c.output_dir = PathBuf::from(path);
                     }
                     if ui.button(tr!("Examinar", "Browse")).clicked()
-                        && let Some(dir) = rfd::FileDialog::new().set_directory(&c.output_dir).pick_folder()
+                        && let Some(dir) = file_dialog(frame).set_directory(&c.output_dir).pick_folder()
                     {
                         c.output_dir = dir;
                     }
@@ -2267,13 +2273,13 @@ impl eframe::App for App {
         ctx.request_repaint_after(repaint_interval(self.active_session().is_some(), &self.meters));
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.last_drawn = Instant::now();
         let ctx = ui.ctx().clone();
         self.update_texture(&ctx);
         self.update_camera_texture(&ctx);
         let bar = egui::Frame::new().fill(GREY7).inner_margin(Margin::symmetric(8, 3));
-        egui::Panel::top("menu").frame(bar).show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("menu").frame(bar).show(ui, |ui| self.menu_bar(ui, frame));
         egui::Panel::bottom("status").frame(bar.inner_margin(Margin::symmetric(10, 4))).show(ui, |ui| self.status_bar(ui));
         egui::Panel::bottom("docks")
             .frame(egui::Frame::new().fill(GREY7).inner_margin(Margin::symmetric(4, 4)))
@@ -2283,7 +2289,7 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(GREY8).inner_margin(Margin::same(6)))
             .show(ui, |ui| self.preview_area(ui));
-        self.settings_dialog(&ctx);
+        self.settings_dialog(&ctx, frame);
         self.update_dialog(&ctx);
     }
 
@@ -3571,7 +3577,8 @@ mod tests {
 
     /// One pass of the settings dialog with `events` as input.
     fn settings_pass(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) {
-        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.settings_dialog(ui.ctx()));
+        let frame = eframe::Frame::_new_kittest();
+        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.settings_dialog(ui.ctx(), &frame));
         output.textures_delta.clear();
     }
 
