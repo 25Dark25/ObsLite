@@ -3526,6 +3526,7 @@ mod tests {
                 let mut app = test_app();
                 app.settings = Some(SettingsDialog { draft: Config::default(), page, capturing });
                 let ctx = egui::Context::default();
+                apply_theme(&ctx); // the spacing users see
                 let frame = eframe::Frame::_new_kittest();
                 let mut shapes = Vec::new();
                 // The first passes size the dialog.
