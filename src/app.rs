@@ -1207,8 +1207,7 @@ impl App {
         }
         self.settings_checked = Instant::now();
         let Ok(now) = serde_json::to_string(&self.config) else { return };
-        if now != self.saved_settings {
-            self.config.save();
+        if now != self.saved_settings && self.config.save() {
             self.saved_settings = serde_json::to_string(&self.config).unwrap_or(now);
         }
     }
@@ -3014,6 +3013,31 @@ mod tests {
         let saved = Config::load();
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
         assert!(saved.mic_muted && saved.system_volume == 0.25, "not saved");
+    }
+
+    #[test]
+    fn a_failed_background_save_is_retried_without_another_edit() {
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut app = test_app();
+        assert!(app.config.save());
+        app.saved_settings = serde_json::to_string(&app.config).unwrap();
+        app.config.system_volume = 0.25;
+        // The settings disk is temporarily unwritable. Its old contents must remain.
+        let blocked = path.with_extension(format!("{}.new", std::process::id()));
+        std::fs::create_dir(&blocked).unwrap();
+        app.settings_checked -= Duration::from_secs(2);
+        app.save_changed_settings();
+        let during_failure = Config::load().system_volume;
+        std::fs::remove_dir(&blocked).unwrap();
+        // No further slider movement: the once-a-second save must still try again.
+        app.settings_checked -= Duration::from_secs(2);
+        app.save_changed_settings();
+        let after_retry = Config::load().system_volume;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(during_failure, 1.0);
+        assert_eq!(after_retry, 0.25, "the failed write was marked saved and never retried");
     }
 
     #[test]

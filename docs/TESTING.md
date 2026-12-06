@@ -152,6 +152,7 @@ cargo test --locked
 | `app::right_alt_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
 | `app::ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened` | A mute hotkey after the settings draft was taken stays in effect when OK applies the edited preferences. |
+| `app::a_failed_background_save_is_retried_without_another_edit` | A failed background settings write leaves the old file intact and is retried after the obstruction is removed, without another slider change. |
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |
 
 ## Results
