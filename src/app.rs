@@ -1150,9 +1150,27 @@ impl App {
         self.sync_hotkeys();
     }
 
-    fn apply_settings(&mut self, mut new: Config) {
-        new.output_dir = typed_output_dir(new.output_dir, &self.config.output_dir);
-        let old = std::mem::replace(&mut self.config, new);
+    fn apply_settings(&mut self, new: Config) {
+        let old = self.config.clone();
+        // Only Settings' fields come from its draft. Hotkeys and completed jobs can change
+        // the live mute and recording state while the dialog is open.
+        let c = &mut self.config;
+        c.output_dir = typed_output_dir(new.output_dir, &c.output_dir);
+        c.language = new.language;
+        c.minimize_to_tray = new.minimize_to_tray;
+        c.notifications = new.notifications;
+        c.check_updates = new.check_updates;
+        c.hide_from_capture = new.hide_from_capture;
+        c.quality = new.quality;
+        c.replay_seconds = new.replay_seconds;
+        c.system_audio = new.system_audio;
+        c.system_device = new.system_device;
+        c.mic = new.mic;
+        c.mic_device = new.mic_device;
+        c.mic_denoise = new.mic_denoise;
+        c.resolution = new.resolution;
+        c.fps = new.fps;
+        c.hotkeys = new.hotkeys;
         let c = &self.config;
         // Also when a chosen device was plugged in or out since its input started.
         let on_other = |input: &Option<Input>, wanted: Option<&str>| input.as_ref().is_some_and(|i| i.device.as_deref() != wanted);
@@ -2980,6 +2998,7 @@ mod tests {
 
     #[test]
     fn a_volume_or_mute_change_is_saved_without_waiting_for_exit() {
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = test_app();
         app.saved_settings = serde_json::to_string(&app.config).unwrap();
         // Signing out or shutting down Windows ends Obs Lite without its exit, which saved them.
@@ -2990,6 +3009,20 @@ mod tests {
         let saved = Config::load();
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
         assert!(saved.mic_muted && saved.system_volume == 0.25, "not saved");
+    }
+
+    #[test]
+    fn ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened() {
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        // The dialog holds a copy while recording hotkeys remain active.
+        let mut draft = app.config.clone();
+        draft.notifications = true;
+        app.handle(&egui::Context::default(), Action::ToggleMicMute);
+        assert!(app.config.mic_muted);
+        app.apply_settings(draft);
+        assert!(app.config.mic_muted, "OK restored the old mute state");
+        assert!(app.config.notifications, "the edited setting was not applied");
     }
 
     #[test]

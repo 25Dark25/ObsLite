@@ -160,8 +160,8 @@ impl GlobalHotkeys {
                 None => failed.push(binding.text.clone()),
             }
         }
-        self.state.unassigned.lock().unwrap().clear();
         *self.state.ids.lock().unwrap() = bindings.iter().map(|b| b.id).collect();
+        self.state.unassigned.lock().unwrap().clear();
         self.state.enabled.store(true, Ordering::Release);
         if shortcuts.is_empty() {
             // None left: the desktop must stop taking the old combinations from other apps.
@@ -216,7 +216,7 @@ fn in_order(last: &mut HashMap<String, Duration>, id: &str, time: Duration) -> b
 }
 
 async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>, proposed: Vec<&'static str>) -> ashpd::Result<()> {
-    let previous = state.session.lock().unwrap().take();
+    let Ok(previous) = take_current_session(&state.session, &state.generation, generation) else { return Ok(()) };
     if let Some(previous) = previous {
         let _ = previous.close().await;
     }
@@ -239,15 +239,18 @@ async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>, pro
     let bound = portal.bind_shortcuts(&session, &shortcuts, None, Default::default()).await?.response()?;
     let answer: Vec<(&str, &str)> = bound.shortcuts().iter().map(|s| (s.id(), s.trigger_description())).collect();
     let missing = without_a_key(&proposed, &answer);
-    if !missing.is_empty() {
+    {
+        // Only for the current binding: `bind` replaces the ids, then clears this, under the
+        // same lock order, so an older listener answered late cannot leave its indexes here.
         let ids = state.ids.lock().unwrap();
-        *state.unassigned.lock().unwrap() = missing.iter().filter_map(|id| ids.iter().position(|known| known == id)).collect();
+        if state.generation.load(Ordering::Acquire) == generation && !missing.is_empty() {
+            *state.unassigned.lock().unwrap() = missing.iter().filter_map(|id| ids.iter().position(|known| known == id)).collect();
+        }
     }
     let mut last = HashMap::new();
-    loop {
-        // Until a newer binding replaces this one (and closes its session): waiting for the next
-        // activation alone kept the thread, and the stream, until the next shortcut press.
-        let Either::Left((Some((id, time, down)), _)) = select(events.next(), Superseded { state, generation }).await else { break };
+    // Until a newer binding replaces this one (and closes its session): waiting for the next
+    // activation alone kept the thread, and the stream, until the next shortcut press.
+    while let Either::Left((Some((id, time, down)), _)) = select(events.next(), Superseded { state, generation }).await {
         if !state.enabled.load(Ordering::Acquire) || !in_order(&mut last, &id, time) {
             continue;
         }
@@ -259,9 +262,34 @@ async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>, pro
     Ok(())
 }
 
+/// Takes the session to replace only for the current binding. The generation check and the
+/// take share the same lock as storing a new session: a late older thread must not close it.
+fn take_current_session<T>(session: &Mutex<Option<T>>, current: &AtomicU64, generation: u64) -> Result<Option<T>, ()> {
+    let mut stored = session.lock().unwrap();
+    if current.load(Ordering::Acquire) != generation {
+        return Err(());
+    }
+    Ok(stored.take())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_listener_cannot_take_the_newer_bindings_session() {
+        let current = AtomicU64::new(2);
+        // The second listener created its session before the first thread got scheduled.
+        let session = Mutex::new(Some("second binding"));
+        let late = take_current_session(&session, &current, 1);
+        assert!(late.is_err(), "the old listener would close the new session");
+        assert_eq!(*session.lock().unwrap(), Some("second binding"));
+        // The next current listener still closes that session when replacing it.
+        current.store(3, Ordering::Release);
+        assert_eq!(take_current_session(&session, &current, 3), Ok(Some("second binding")));
+        assert!(session.lock().unwrap().is_none());
+        assert_eq!(take_current_session(&session, &current, 3), Ok(None));
+    }
 
     #[test]
     fn hotkeys_become_portal_triggers() {

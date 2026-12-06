@@ -39,7 +39,7 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 
 | | Obs Lite | OBS Studio |
 |---|---|---|
-| Linux Flatpak: download / installed | 3.7 MB / 11.7 MB | 225 MB / 593 MB |
+| Linux Flatpak: download / installed | 4.2 MB / 13.3 MB | 225 MB / 593 MB |
 | Linux, idle: memory / CPU (one core) | 115 MB / 3.5 % | 279 MB / 5.2 % |
 | Linux, recording 1080p60: memory / CPU (one core) | 225 MB / 11 % | 294 MB / 9 % |
 | Record the screen or a window, with desktop audio and microphone | ✓ | ✓ |
