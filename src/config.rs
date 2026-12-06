@@ -332,7 +332,7 @@ impl Config {
         serde_json::from_value(serde_json::Value::Object(readable.collect())).ok()
     }
 
-    /// Whether the settings reached disk; a failed background save can be retried.
+    /// Writes the settings; on failure the old file stays whole and a background save can retry.
     pub fn save(&mut self) -> std::io::Result<()> {
         let path = path().ok_or_else(|| std::io::Error::other("settings path unavailable"))?;
         self.save_to(path)

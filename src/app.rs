@@ -177,6 +177,8 @@ pub struct App {
     /// The settings as last saved, and when they were last compared with them.
     saved_settings: String,
     settings_checked: Instant,
+    /// The error OK in Settings showed when the file could not be written, until a retry saves it.
+    settings_error: Option<String>,
     /// The camera stopping by itself has been dealt with (see `camera_ended`).
     camera_ended_shown: bool,
     meters: [f32; 3],
@@ -266,6 +268,7 @@ impl App {
             camera_seq: None,
             saved_settings: serde_json::to_string(&config).unwrap_or_default(),
             settings_checked: Instant::now(),
+            settings_error: None,
             camera_ended_shown: false,
             config,
             sources: Vec::new(),
@@ -1245,7 +1248,9 @@ impl App {
             self.restart_preview(&ctx);
         }
         if let Err(e) = self.config.save() {
-            self.set_status(tr!("No se pudieron guardar los ajustes: {}", "Could not save the settings: {}", e), None, true);
+            let text = tr!("No se pudieron guardar los ajustes: {}", "Could not save the settings: {}", e);
+            self.settings_error = Some(text.clone());
+            self.set_status(text, None, true);
         }
     }
 
@@ -1259,6 +1264,12 @@ impl App {
         let Ok(now) = serde_json::to_string(&self.config) else { return };
         if now != self.saved_settings && self.config.save().is_ok() {
             self.saved_settings = serde_json::to_string(&self.config).unwrap_or(now);
+            // The error is no longer true; another message shown since stays.
+            if let Some(text) = self.settings_error.take()
+                && self.status.as_ref().is_some_and(|status| status.text == text)
+            {
+                self.status = None;
+            }
         }
     }
 
@@ -2978,6 +2989,7 @@ mod tests {
             camera_seq: None,
             saved_settings: String::new(),
             settings_checked: Instant::now(),
+            settings_error: None,
             camera_ended_shown: false,
             meters: [0.0; 3],
             meter_db: [[-60.0; 2]; 3],
@@ -3140,6 +3152,7 @@ mod tests {
         assert_eq!(during_failure, before, "the previous file should still be readable");
         assert_eq!(saved_later, before + 5, "the draft should still be retried after a failure");
         assert!(reported, "applying settings did not report the write failure");
+        assert!(app.status.is_none(), "the error stayed after the retry saved the settings");
     }
 
     #[test]
