@@ -96,6 +96,7 @@ cargo test --locked
 | `win::hotkeys::text_round_trips_to_a_registrable_hotkey` | Windows only: "Ctrl+Alt+R" in the settings becomes the right registered hotkey. |
 | `win::hotkeys::right_alt_and_right_ctrl_can_be_hotkeys_alone` | Windows only: Right Alt and Right Ctrl, and no other key, can be a hotkey alone, and are watched by their scan code. |
 | `win::hotkeys::a_key_alone_goes_down_once_and_up_once` | Windows only: a key watched alone is pressed once while Windows repeats it and let go once; AltGr's own left Ctrl and a left Alt are not taken for it. |
+| `win::hotkeys::a_key_alone_let_go_out_of_sight_is_let_go` | Windows only: a key watched alone that Windows says is up, although its release never came (let go on a UAC prompt or Ctrl+Alt+Del), is let go, and its next press counts. |
 | `win::hotkeys::invalid_text_is_rejected` | Windows only: malformed hotkeys in the settings are ignored. |
 | `linux::hotkeys::hotkeys_become_portal_triggers` | Linux only: "Ctrl+Alt+R" becomes the shortcut text the desktop expects ("CTRL+ALT+r"); unknown modifiers are rejected. |
 | `linux::hotkeys::a_shortcut_the_desktop_gave_no_key_is_told` | Linux only: a proposed shortcut that the desktop's answer leaves out, or gives an empty trigger, is reported as having no key (push-to-talk then lets Mic/Aux through). |

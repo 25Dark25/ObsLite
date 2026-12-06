@@ -18,8 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Mic/Aux stays on after the first press.
 - On Windows, push-to-talk can be Right Alt or Right Ctrl alone: press and let go of the key in
   its field. Windows cannot register a modifier key alone as a hotkey, so while one is set Obs
-  Lite is told of every key going down or up (raw input, with no hook and no polling) and looks
-  only at that key. With AltGr on Right Alt, typing an AltGr character turns the microphone on
+  Lite is told of every key going down or up (raw input, with no hook) and looks only at that
+  key; while the key is held it is also checked every 50 ms, so a release Windows does not send
+  (on a UAC prompt or Ctrl+Alt+Del) still turns the microphone off. With AltGr on Right Alt, typing an AltGr character turns the microphone on
   for as long as AltGr is held.
 
 ### Fixed

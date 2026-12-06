@@ -8,9 +8,8 @@ pub use crate::platform::hotkeys::GlobalHotkeys;
 /// A hotkey to register: a stable id (for desktops that store shortcuts), what it does, and
 /// the combination as text.
 pub struct Binding {
-    // Only desktops that keep the shortcuts themselves (the Linux portal) use these two.
-    #[cfg_attr(windows, allow(dead_code))]
     pub id: &'static str,
+    // Only desktops that keep the shortcuts themselves (the Linux portal) use it.
     #[cfg_attr(windows, allow(dead_code))]
     pub description: String,
     pub text: String,

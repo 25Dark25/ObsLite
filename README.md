@@ -259,9 +259,9 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
   the application captured on its own, so that application is heard twice. The application is
   chosen among applications with a window and found again by executable name; if it starts after
   Obs Lite, its audio is picked up when the recording starts.
-- Hotkeys need Ctrl or Alt (F-keys excepted), and are off while Settings is open. Push-to-talk can
-  also be Right Alt or Right Ctrl alone; while it is, Obs Lite is told of every key press (it
-  looks only at that key), as Windows has no other way to watch a modifier key alone.
+- Hotkeys need Ctrl or Alt (F-keys excepted), and are off while Settings is open. On Windows,
+  push-to-talk can also be Right Alt or Right Ctrl alone; while it is, Obs Lite is told of every
+  key press (it looks only at that key), as Windows has no other way to watch a modifier key alone.
 - Neither the executable nor the installer has an Authenticode signature (they are signed with
   OpenPGP instead), so Windows SmartScreen may warn before running them the first time and the
   installer shows an unknown publisher.

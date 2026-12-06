@@ -2788,7 +2788,7 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
         }
         if waiting {
             // Ctrl, Alt and Shift arrive as key presses of their own before the actual key. One let
-            // go with no key pressed since is a key alone: a combination was taken at its key.
+            // go while still waiting is a key alone: a combination ends the wait at its key.
             let pressed = ui.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Key { key: egui::Key::Escape, pressed: true, .. } => Some(None),
@@ -3473,7 +3473,8 @@ mod tests {
         let key = |pressed| egui::Event::Key { key: egui::Key::AltRight, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
         let ctx = egui::Context::default();
         // Rows: Start / Stop Recording is the first, push-to-talk the last (6).
-        for (row, wanted) in [(0, None), (6, cfg!(windows).then_some("AltRight"))] {
+        // Each row's hotkey before, and the one wanted after.
+        for (row, before, wanted) in [(0, Some("Ctrl+Alt+R"), None), (6, None, cfg!(windows).then_some("AltRight"))] {
             let mut app = test_app();
             app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(row) });
             settings_pass(&ctx, &mut app, Vec::new());
@@ -3486,7 +3487,7 @@ mod tests {
                 assert_eq!(set, wanted);
                 assert!(dialog.capturing.is_none(), "the wait ended");
             } else {
-                assert_eq!(set, Some("Ctrl+Alt+R"), "Start / Stop Recording took Right Alt alone");
+                assert_eq!(set, before, "a key alone was taken");
                 assert_eq!(dialog.capturing, Some(row), "still waiting for a combination");
             }
         }
