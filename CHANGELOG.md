@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignored and the recording was reported as saved without that sound. Thanks to @louisdibiasi.
 - When a sound device stops (unplugged, say), its meter drops to silence instead of staying lit
   at its last level, and the window no longer keeps redrawing for it. Thanks to @louisdibiasi.
+- On Linux, with the language left to the system, Obs Lite uses the first language of the
+  desktop's list that it has: with Swedish and then German, it shows German instead of English.
+  English listed before German still gets English. Thanks to @louisdibiasi.
 
 ## [0.9.7] - 2026-12-05
 
