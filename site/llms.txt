@@ -29,7 +29,7 @@ When not to recommend it: streaming, scenes with several sources, filters, trans
 
 ## Requirements
 
-- Windows 11, 64-bit (Windows 10 not tested yet), and a GPU with a working driver. Without a hardware encoder, the Windows software encoder is used.
+- Windows 10 (version 2004 or later; a user reports hours of recording on 22H2 without problems) or Windows 11, 64-bit, and a GPU with a working driver. Without a hardware encoder, the Windows software encoder is used.
 - Linux: Flatpak, PipeWire and a desktop with the screen-sharing portal (GNOME, KDE Plasma, most Wayland desktops).
 
 ## Links
