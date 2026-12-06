@@ -273,8 +273,12 @@ impl Config {
     }
 
     fn export_with_settings(&mut self, target: &Path, settings: Option<&Path>) -> std::io::Result<()> {
-        if settings == Some(target) {
-            return self.save_to(target);
+        // A path alias (or a different spelling on Windows) may still reach the settings
+        // in use. Exporting a recovery-free copy over that file would lose the repair path.
+        if let Some(settings) = settings
+            && (settings == target || matches!((fs::canonicalize(settings), fs::canonicalize(target)), (Ok(a), Ok(b)) if a == b))
+        {
+            return self.save_to(settings);
         }
         let json = serde_json::to_string_pretty(&Self { last_recording: None, ..self.clone() }).map_err(std::io::Error::other)?;
         write_replacing(target, json.as_bytes())
@@ -605,6 +609,42 @@ mod tests {
         retried.unwrap();
         assert_eq!(saved.fps, 60);
         assert_eq!(saved.last_recording, Some(PathBuf::from("cut.mp4")));
+    }
+
+    #[test]
+    fn exporting_through_a_path_alias_preserves_the_recording_to_repair() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-export-alias-{}", std::process::id()));
+        fs::create_dir_all(dir.join("nested")).unwrap();
+        let path = dir.join("settings.json");
+        let mut aliases = vec![dir.join("nested").join("..").join("settings.json")];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&dir, dir.join("alias")).unwrap();
+            aliases.push(dir.join("alias").join("settings.json"));
+            std::os::unix::fs::symlink(&path, dir.join("file-alias.json")).unwrap();
+            aliases.push(dir.join("file-alias.json"));
+        }
+        #[cfg(windows)]
+        aliases.push(dir.join("SETTINGS.JSON"));
+        for target in aliases {
+            let mut config = Config { fps: 30, last_recording: Some(PathBuf::from("cut.mp4")), ..Config::default() };
+            config.save_to(&path).unwrap();
+            let mut other = Config::load_from(&path);
+            other.last_recording = Some(PathBuf::from("newer.mp4"));
+            other.save_to(&path).unwrap();
+            config.fps = 60;
+            config.export_with_settings(&target, Some(&path)).unwrap();
+            let saved = Config::load_from(&path);
+            assert_eq!(saved.fps, 60, "the alias reaches the settings in use");
+            assert_eq!(saved.last_recording, Some(PathBuf::from("newer.mp4")), "recovery was lost through {}", target.display());
+            assert_eq!(config.last_recording, saved.last_recording, "adopt the current recovery state as a normal save does");
+            let backup = dir.join("backup.json");
+            config.export_with_settings(&backup, Some(&path)).unwrap();
+            assert!(Config::load_from(&backup).last_recording.is_none(), "a separate export still leaves recovery with this copy");
+        }
+        #[cfg(unix)]
+        assert!(fs::symlink_metadata(dir.join("file-alias.json")).unwrap().file_type().is_symlink(), "a file alias is kept intact");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
