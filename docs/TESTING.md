@@ -63,6 +63,7 @@ cargo test --locked
 | `config::exporting_to_a_folder_that_cannot_be_written_says_so` | An export that cannot be written returns an error, shown in the status bar, instead of failing silently. |
 | `config::exporting_through_a_path_alias_preserves_the_recording_to_repair` | Exporting over the settings through a path alias (`..`, a directory or file symlink on Unix, or different filename case on Windows) preserves even another instance's newer recording to repair; a separate backup still excludes it. |
 | `config::exporting_over_the_settings_in_use_reports_failure_and_keeps_recovery_state` | An export over the current settings reports a failed write, keeps the previous file, and preserves the recording to repair on a successful retry. |
+| `app::applying_settings_reports_a_failed_write_and_the_new_choice_can_be_saved_later` | Applying Settings reports a blocked write in the status bar. The old file stays readable and the new choice is saved on a background retry after the file becomes writable. |
 | `config::settings_edited_by_hand_stay_within_limits` | Values from the file are brought within limits: replay length 5–600 s, 1–240 fps, a preview of 1–30 fps, volumes 0–2 (silence to +12 dB), and an absolute recordings folder (else the default). |
 | `app::a_chosen_device_that_is_not_connected_stays_chosen` | A chosen audio device that is not connected stays in the settings; the default device is used until it is back, then it is used again. |
 | `app::mute_silences_regardless_of_volume` | Mute wins over any volume. |
@@ -163,6 +164,21 @@ cargo test --locked
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |
 
 ## Results
+
+### Windows file dialogs
+
+Open **Settings → Output → Browse** and **File → Export Settings**. Switch away and back
+while each dialog is open. The dialog should stay above Obs Lite whenever Obs Lite is active.
+Close the picker once with Cancel and once by selecting a local folder with spaces or accented
+characters. Check that focus returns to Obs Lite and that only the selection updates the draft.
+
+On Windows 11, an optimized diagnostic build alternated the owner handle off and on for four
+folder-picker runs per mode. With no owner, the main window stayed enabled while the picker
+blocked its UI. With the owner set, the picker belonged to Obs Lite and Windows disabled the
+main window until dismissal. Cancelling to the first app redraw took 350–380 ms without the
+owner and 112–119 ms with it. Time to first visibility overlapped (262–313 ms and
+278–296 ms, respectively). The export dialog also took ownership and re-enabled the app on
+Cancel. The owned picker returned a selection from a test folder containing spaces and an accent.
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
@@ -1130,3 +1146,26 @@ encoding on its Intel GPU (Quick Sync):
 
 Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, and Linux
 outside CI (push-to-talk with a desktop's portal; the Flatpak is built and validated there).
+
+### Windows preview timing
+
+On Windows 11, an optimized diagnostic build recorded a moving test window at 60 fps
+with audio off. Each pair alternated the existing scheduler and a scheduler that advances
+the next preview deadline from the previous deadline. The capture source and recording
+settings were held constant.
+
+| Preview setting | Pairs | UI texture updates/s before | UI texture updates/s after |
+| --- | ---: | ---: | ---: |
+| 5 fps | 2 | 4.79–4.90 | 5.00 |
+| 15 fps | 3 | 13.43–13.91 | 14.98–15.01 |
+| 30 fps | 3 | 24.46–24.56 | 29.06–29.30 |
+
+The input to the preview averaged 36.6–38.4 frames/s across the runs. The preview still
+depends on when that input arrives. Its longest observed gaps were 105 ms before and
+109 ms after at 15 fps, and 76 ms before and 78 ms after at 30 fps. These are UI texture
+updates. Physical screen presentation was outside this measurement.
+
+All 16 recordings decoded at 1002×564 with frame timestamps 16.667 ms apart to three
+decimal places, and none had a black interval at the detection threshold. A general
+freeze detector flagged three clips. Tracking the moving circle in those decoded clips
+found a longest stationary span of 50 ms in each.

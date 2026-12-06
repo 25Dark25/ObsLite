@@ -661,7 +661,7 @@ impl App {
         self.status = None;
         // Saved now, so the next start can repair the file if Obs Lite stops while writing it.
         self.config.last_recording = Some(path);
-        self.config.save();
+        let _ = self.config.save();
     }
 
     fn start_replay(&mut self, ctx: &egui::Context) {
@@ -882,8 +882,8 @@ impl App {
 
     /// Saves the newest frame of the current source as a PNG in the recordings folder.
     /// File › Export Settings: a copy of the settings in use wherever the user chooses.
-    fn export_settings(&mut self) {
-        let mut dialog = rfd::FileDialog::new().set_file_name("settings.json").add_filter("JSON", &["json"]);
+    fn export_settings(&mut self, frame: &eframe::Frame) {
+        let mut dialog = file_dialog(frame).set_file_name("settings.json").add_filter("JSON", &["json"]);
         if let Some(folder) = crate::config::export_folder() {
             dialog = dialog.set_directory(folder);
         }
@@ -1244,7 +1244,9 @@ impl App {
             let ctx = self.ctx.clone();
             self.restart_preview(&ctx);
         }
-        self.config.save();
+        if let Err(e) = self.config.save() {
+            self.set_status(tr!("No se pudieron guardar los ajustes: {}", "Could not save the settings: {}", e), None, true);
+        }
     }
 
     /// Saves the settings once a second when they changed (a volume, a mute, the region…):
@@ -1255,7 +1257,7 @@ impl App {
         }
         self.settings_checked = Instant::now();
         let Ok(now) = serde_json::to_string(&self.config) else { return };
-        if now != self.saved_settings && self.config.save() {
+        if now != self.saved_settings && self.config.save().is_ok() {
             self.saved_settings = serde_json::to_string(&self.config).unwrap_or(now);
         }
     }
@@ -1327,7 +1329,7 @@ impl App {
 
     // ------------------------------------------------------------------ main window
 
-    fn menu_bar(&mut self, ui: &mut egui::Ui) {
+    fn menu_bar(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(tr!("Archivo", "File"), |ui| {
                 if ui.button(tr!("Hacer captura de pantalla", "Take Screenshot")).clicked() {
@@ -1344,7 +1346,7 @@ impl App {
                 }
                 if ui.button(tr!("Exportar ajustes…", "Export Settings…")).clicked() {
                     ui.close();
-                    self.export_settings();
+                    self.export_settings(frame);
                 }
                 if cfg!(windows) {
                     let label = if self.update_check.is_some() {
@@ -1901,7 +1903,7 @@ impl App {
 
     // ------------------------------------------------------------------ settings dialog
 
-    fn settings_dialog(&mut self, ctx: &egui::Context) {
+    fn settings_dialog(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if self.settings.is_none() {
             return;
         }
@@ -1949,7 +1951,7 @@ impl App {
                             ui.add_space(6.0);
                         }
                         ui.add_enabled_ui(!recording, |ui| {
-                            settings_page(ui, dialog, &self.system_devices, &self.mic_devices);
+                            settings_page(ui, dialog, &self.system_devices, &self.mic_devices, frame);
                         });
                     });
                 });
@@ -2059,7 +2061,7 @@ impl App {
             });
         if skip {
             self.config.skipped_version = Some(release.version.clone());
-            self.config.save();
+            let _ = self.config.save();
         }
         #[cfg(windows)]
         if let Some(installer) = start {
@@ -2088,7 +2090,13 @@ fn open_url(url: &str) {
     let _ = url;
 }
 
-fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Device], mic: &[Device]) {
+fn file_dialog(frame: &eframe::Frame) -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new();
+    // Windows keeps an owned modal dialog above its owner and disables input to the owner.
+    if cfg!(windows) { dialog.set_parent(frame) } else { dialog }
+}
+
+fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Device], mic: &[Device], frame: &eframe::Frame) {
     let SettingsDialog { draft: c, page, capturing } = dialog;
     let grid = |id: &str| egui::Grid::new(id).num_columns(2).spacing([16.0, 10.0]);
     match page {
@@ -2141,7 +2149,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         c.output_dir = PathBuf::from(path);
                     }
                     if ui.button(tr!("Examinar", "Browse")).clicked()
-                        && let Some(dir) = rfd::FileDialog::new().set_directory(&c.output_dir).pick_folder()
+                        && let Some(dir) = file_dialog(frame).set_directory(&c.output_dir).pick_folder()
                     {
                         c.output_dir = dir;
                     }
@@ -2271,13 +2279,13 @@ impl eframe::App for App {
         ctx.request_repaint_after(repaint_interval(self.active_session().is_some(), &self.meters));
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.last_drawn = Instant::now();
         let ctx = ui.ctx().clone();
         self.update_texture(&ctx);
         self.update_camera_texture(&ctx);
         let bar = egui::Frame::new().fill(GREY7).inner_margin(Margin::symmetric(8, 3));
-        egui::Panel::top("menu").frame(bar).show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("menu").frame(bar).show(ui, |ui| self.menu_bar(ui, frame));
         egui::Panel::bottom("status").frame(bar.inner_margin(Margin::symmetric(10, 4))).show(ui, |ui| self.status_bar(ui));
         egui::Panel::bottom("docks")
             .frame(egui::Frame::new().fill(GREY7).inner_margin(Margin::symmetric(4, 4)))
@@ -2287,16 +2295,16 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(GREY8).inner_margin(Margin::same(6)))
             .show(ui, |ui| self.preview_area(ui));
-        self.settings_dialog(&ctx);
+        self.settings_dialog(&ctx, frame);
         self.update_dialog(&ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Saved first, in case finishing the recording hangs.
-        self.config.save();
+        let _ = self.config.save();
         if let Some(path) = finish_on_exit(std::mem::replace(&mut self.rec, RecState::Idle)) {
             self.recording_finished(&path);
-            self.config.save();
+            let _ = self.config.save();
         }
         for job in self.jobs.drain(..) {
             let _ = job.join();
@@ -3087,7 +3095,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut app = test_app();
-        assert!(app.config.save());
+        app.config.save().unwrap();
         app.saved_settings = serde_json::to_string(&app.config).unwrap();
         app.config.system_volume = 0.25;
         // The settings disk is temporarily unwritable. Its old contents must remain.
@@ -3104,6 +3112,34 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(during_failure, 1.0);
         assert_eq!(after_retry, 0.25, "the failed write was marked saved and never retried");
+    }
+
+    #[test]
+    fn applying_settings_reports_a_failed_write_and_the_new_choice_can_be_saved_later() {
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut app = test_app();
+        app.config.save().unwrap();
+        let before = app.config.replay_seconds;
+        app.saved_settings = serde_json::to_string(&app.config).unwrap();
+        let blocked = path.with_extension(format!("{}.new", std::process::id()));
+        std::fs::create_dir(&blocked).unwrap();
+
+        let mut draft = app.config.clone();
+        draft.replay_seconds = before + 5;
+        app.apply_settings(draft);
+        let reported = app.status.as_ref().is_some_and(|status| status.error);
+        let during_failure = Config::load().replay_seconds;
+        std::fs::remove_dir(&blocked).unwrap();
+
+        app.settings_checked -= Duration::from_secs(2);
+        app.save_changed_settings();
+        let saved_later = Config::load().replay_seconds;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(during_failure, before, "the previous file should still be readable");
+        assert_eq!(saved_later, before + 5, "the draft should still be retried after a failure");
+        assert!(reported, "applying settings did not report the write failure");
     }
 
     #[test]
@@ -3575,7 +3611,8 @@ mod tests {
 
     /// One pass of the settings dialog with `events` as input.
     fn settings_pass(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) {
-        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.settings_dialog(ui.ctx()));
+        let frame = eframe::Frame::_new_kittest();
+        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.settings_dialog(ui.ctx(), &frame));
         output.textures_delta.clear();
     }
 
