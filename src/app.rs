@@ -3043,10 +3043,14 @@ mod tests {
         let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = test_app();
         assert_eq!(app.config.preview_fps, 5, "the default");
+        // Restarting the preview forgets the picture shown.
+        app.texture_seq = Some(1);
+        app.apply_settings(app.config.clone());
+        assert_eq!(app.texture_seq, Some(1), "restarted with the rate unchanged");
         let mut draft = app.config.clone();
         draft.preview_fps = 30;
         app.apply_settings(draft);
-        assert_eq!(app.config.preview_fps, 30);
+        assert_eq!((app.config.preview_fps, app.texture_seq), (30, None));
     }
 
     #[test]

@@ -34,6 +34,13 @@ pub fn recorded_area(region: Option<Region>, size: (u32, u32)) -> Result<Option<
 /// Preview width until the UI reports how wide the preview is drawn.
 pub(crate) const PREVIEW_DEFAULT_WIDTH: usize = 640;
 
+/// Whether a preview picture is due `since` the last one, with frames captured `fps` times a
+/// second. A frame up to half a capture frame early counts: frames come a little early or late,
+/// and a preview at the capture rate would otherwise skip about every other one.
+pub(crate) fn preview_is_due(since: std::time::Duration, interval: std::time::Duration, fps: u32) -> bool {
+    since + std::time::Duration::from_secs_f64(0.5 / f64::from(fps.max(1))) >= interval
+}
+
 // Windows lists displays and windows itself; on Linux the portal picks them.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -171,6 +178,21 @@ pub fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_picture_is_due_half_a_capture_frame_early() {
+        let ms = std::time::Duration::from_millis;
+        let fps30 = std::time::Duration::from_secs_f64(1.0 / 30.0);
+        // A preview at the capture rate: a frame 3 ms early still counts.
+        assert!(preview_is_due(ms(30), fps30, 30));
+        // A 60 fps recording with a 30 fps preview: the next frame (16.7 ms) is not due, the one
+        // after it is, even a little early.
+        assert!(!preview_is_due(ms(17), fps30, 60));
+        assert!(preview_is_due(ms(32), fps30, 60));
+        // The default 5 a second at 60.
+        assert!(!preview_is_due(ms(183), std::time::Duration::from_millis(200), 60));
+        assert!(preview_is_due(ms(196), std::time::Duration::from_millis(200), 60));
+    }
 
     #[test]
     fn a_region_that_no_longer_fits_is_refused_not_dropped() {

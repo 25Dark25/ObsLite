@@ -120,7 +120,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*.
 - **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture), *Output*
   (recording path and quality, maximum replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled
-  output resolution and FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
+  output resolution, FPS and preview FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
   *Cancel* discards.
 - **Status bar**: messages, CPU usage, dropped frames and the recording indicator with elapsed time.
 - **File**: *Take Screenshot*, *Show Recordings* and *Export Settings*, which saves a copy of the

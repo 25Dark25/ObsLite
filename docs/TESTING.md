@@ -150,7 +150,8 @@ cargo test --locked
 | `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds, or set where global hotkeys are unavailable, does not leave Mic/Aux silent for good. |
 | `app::right_alt_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
-| `app::ok_in_settings_applies_the_preview_rate` | The preview starts at 5 pictures a second, and OK applies the rate chosen in Settings › Video. |
+| `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
+| `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
 | `app::ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened` | A mute hotkey after the settings draft was taken stays in effect when OK applies the edited preferences. |
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |
 
@@ -1097,10 +1098,11 @@ screen, RTX 4060), release builds, a window moving a square every 16 ms on scree
 
 | Check | Result |
 |---|---|
-| Self-test 10 s 1080p60 with `preview=5`, `10`, `15` and `30`, 3 runs each | Quick Sync; 0 lagged in all 12; preview pictures 39–40, 74–84, 100–105 and 178–181; CPU of the process 1.2–2.1 s for 10 s at every rate (the differences are within the noise) |
-| Window open, preview on, not recording, 15 s, 3 runs each | CPU in % of one core: 5 fps 7.3 / 6.6 / 4.5 (6.1), 10 fps 9.4 / 8.2 / 8.2 (8.6), 15 fps 10.6 / 9.6 / 11.7 (10.6), 30 fps 19.1 / 14.6 / 15.9 (16.5). Private memory 100.6–102.8 MB at every rate |
-| Executable | 8,251,392 bytes (`main`: 8,248,320) |
-| Automated tests and clippy | 162 passed (three ignored) on Windows; clippy clean |
+| Self-test 10 s 1080p60 with `preview=5`, `10`, `15` and `30`, 3 runs each | Quick Sync; 0 lagged in all 12; preview pictures 49, 95–97, 141–143 and 262–269 (before a frame half a capture frame early counted: 39–40, 74–84, 100–105 and 178–181) |
+| Window open, preview on, not recording, 15 s, 3 runs each, before that change | CPU in % of one core: 5 fps 6.1, 10 fps 8.6, 15 fps 10.6, 30 fps 16.5 (averages). Private memory 100.6–102.8 MB at every rate |
+| Executable | 8,251,904 bytes (`main`: 8,248,320) |
+| Automated tests and clippy | 163 passed (three ignored) on Windows; clippy clean |
 
-Not verified: Linux outside CI; a recording from the window at 30 preview fps (the self-test
-records with the same capture thread making the preview pictures).
+Not verified: the CPU with the window open since a frame half a capture frame early counts (to be
+measured with nothing else running); Linux outside CI; a recording from the window at 30 preview
+fps (the self-test records with the same capture thread making the preview pictures).
