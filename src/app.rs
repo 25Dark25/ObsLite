@@ -986,6 +986,8 @@ impl App {
             if let Some(result) = result {
                 let manual = self.update_check.take().unwrap().manual;
                 match result {
+                    // The release being downloaded is the one installed; a check meanwhile changes nothing.
+                    Ok(_) if matches!(self.updating, Updating::Downloading(_)) => {}
                     Ok(mut release) => {
                         // Only a copy where the installer put it can be updated by the installer.
                         if let Some(release) = &mut release
@@ -994,12 +996,11 @@ impl App {
                             release.installer = None;
                         }
                         self.update_dialog = release.as_ref().is_some_and(|r| manual || self.config.skipped_version.as_ref() != Some(&r.version));
-                        if manual {
-                            let text = match &release {
-                                Some(r) => tr!("Nueva versión {} disponible", "New version {} available", r.version),
-                                None => tr!("Obs Lite está actualizado.", "Obs Lite is up to date.").to_owned(),
-                            };
-                            self.set_status(text, None, false);
+                        if manual && release.is_none() {
+                            self.set_status(tr!("Obs Lite está actualizado.", "Obs Lite is up to date."), None, false);
+                        } else if manual && self.status.as_ref().is_some_and(|s| s.text == tr!("Buscando actualizaciones…", "Checking for updates…")) {
+                            // The dialog opens, and the status bar's link names the new version.
+                            self.status = None;
                         }
                         self.update = release;
                         if matches!(self.updating, Updating::Failed(_)) {
@@ -3351,6 +3352,7 @@ mod tests {
 
     #[test]
     fn a_requested_update_check_reuses_a_pending_check_and_shows_a_skipped_release() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let ctx = egui::Context::default();
         let mut app = test_app();
         app.config.check_updates = false;
@@ -3367,6 +3369,24 @@ mod tests {
         assert_eq!(app.config.skipped_version.as_deref(), Some("9.0.0"));
         assert!(app.update_check.is_none());
         assert!(matches!(app.updating, Updating::No), "a fresh result clears an earlier download failure");
+        assert!(app.status.is_none(), "the dialog and the status bar's link name the release, not the status too");
+    }
+
+    #[test]
+    fn an_update_check_answering_during_a_download_keeps_the_release_being_installed() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        let installing = Release { version: "9.0.0".into(), installer: None };
+        (app.update, app.update_dialog) = (Some(installing.clone()), true);
+        let (_download, downloading) = mpsc::channel();
+        app.updating = Updating::Downloading(downloading);
+        let (tx, rx) = mpsc::channel();
+        tx.send(Ok(None)).unwrap();
+        app.update_check = Some(UpdateCheck { result: rx, manual: true });
+        app.poll(&ctx);
+        assert_eq!(app.update.as_ref(), Some(&installing));
+        assert!(app.update_dialog, "the dialog shows the download");
+        assert!(app.update_check.is_none(), "another check can be requested later");
     }
 
     #[test]

@@ -115,6 +115,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Close", "關閉"),
     ("Download", "下載"),
     ("the file does not match its SHA-256", "檔案與其 SHA-256 不符"),
+    ("unexpected response", "意外的回應"),
     ("Stop the recording and the replay buffer first.", "請先停止錄影和重播緩衝。"),
     ("Could not download the update: {}", "無法下載更新：{}"),
     ("Obs Lite closes, updates and opens again.", "Obs Lite 會關閉、更新並重新開啟。"),
