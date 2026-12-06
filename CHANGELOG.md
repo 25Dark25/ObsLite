@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key down (not on Korean layouts, which give the key another code; there the next press and
   release turns it off). With AltGr on Right Alt, typing an AltGr character turns the microphone
   on for as long as AltGr is held.
+- On Windows, *File › Check for updates…* looks for a new release when asked, also with the
+  start-up check turned off, and says whether Obs Lite is up to date or the check failed. Thanks
+  to @louisdibiasi.
 
 ### Fixed
 

@@ -32,7 +32,7 @@ pub struct Installer {
 /// returned so automatic checks can stay quiet and requested checks can report them.
 pub fn newer_release() -> Result<Option<Release>, String> {
     let json = crate::platform::sys::http_get(LATEST)?;
-    let release = parse(&json).ok_or("unexpected response")?;
+    let release = parse(&json).ok_or(crate::i18n::tr!("respuesta inesperada", "unexpected response"))?;
     Ok(is_newer(&release.version, env!("CARGO_PKG_VERSION")).then_some(release))
 }
 
