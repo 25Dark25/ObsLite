@@ -1,7 +1,7 @@
 name: Website
 
-# Publishes site/ to GitHub Pages. It runs again when a release is published, so the download
-# buttons always point at the latest release's files.
+# Publishes site/ to GitHub Pages. When a release is published it starts a run on main, so the
+# download buttons always point at the latest release's files.
 on:
   push:
     branches: [main]
@@ -23,14 +23,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GitHub Pages keeps serving the old site when a release run deploys a commit it has already
+  # deployed, even though the run reports success (actions/deploy-pages#383). That happens when the
+  # release PR changed site/. So a release hands the deploy to a run on main, which does go live.
+  redispatch:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Deploy from main instead
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run pages.yml -R "$GITHUB_REPOSITORY" --ref "$BRANCH"
+
   build:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A release event runs on its tag; the website always comes from main.
-          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - name: Build
         env:
