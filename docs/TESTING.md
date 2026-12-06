@@ -108,6 +108,7 @@ cargo test --locked
 | `audio::denoiser_keeps_silence_silent` | Noise suppression adds nothing to silence. |
 | `audio::only_sound_after_silence_wakes_the_ui` | An input wakes the window only when it goes from silence (below −60 dB) to sound. |
 | `audio::an_ended_input_leaves_both_meters_silent` | An audio capture thread that ends normally or with a device error clears both stereo meters, while keeping the error available to the interface. |
+| `audio::an_unexpected_clean_audio_exit_is_reported_for_retry` / `stopping_an_audio_input_does_not_report_a_failure` | A capture ending without being stopped reports an input error even on success (Linux EOS), allowing the existing retry path to reopen it; a requested stop is quiet, including a teardown error. |
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
 | `camera::resize_keeps_flat_colour_and_identity` | The webcam scaling. |
 | `camera::the_webcam_goes_anywhere_and_stays_inside_the_picture` | The webcam overlay at any place and size stays inside the picture, and where it is drawn gives back its place. |
