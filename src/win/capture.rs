@@ -112,6 +112,7 @@ fn cloaked(window: &Window) -> bool {
 
 /// GPU copy of the newest frame. Windows Graphics Capture only delivers frames when
 /// something changes, so a screenshot reads this instead of waiting for the next one.
+#[derive(Clone)]
 pub struct LastFrame {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
@@ -127,6 +128,8 @@ pub struct Shared {
     /// Set while the window is not shown (minimized, or covered where the system says so):
     /// nothing would draw the preview, so no preview pictures are made.
     pub preview_hidden: AtomicBool,
+    /// A frame was saved while the preview was hidden.
+    preview_stale: AtomicBool,
     pub frames: AtomicU64,
     /// Drives video and audio timestamps. A pause leaves it running: only the file leaves it out.
     pub clock: Arc<Clock>,
@@ -139,6 +142,25 @@ pub struct Shared {
     pub sizes: Mutex<Option<(Size, Size)>>,
     last_frame: Mutex<Option<Com<LastFrame>>>,
     repaint: Option<eframe::egui::Context>,
+}
+
+impl Shared {
+    fn new(repaint: Option<eframe::egui::Context>) -> Self {
+        Self {
+            preview: Mutex::new(None),
+            preview_width: AtomicUsize::new(PREVIEW_DEFAULT_WIDTH),
+            preview_hidden: AtomicBool::new(false),
+            preview_stale: AtomicBool::new(false),
+            frames: AtomicU64::new(0),
+            clock: Arc::new(Clock::new()),
+            encoder_ready: Arc::new(AtomicBool::new(false)),
+            encoder: Mutex::new(None),
+            outputs: Arc::default(),
+            sizes: Mutex::new(None),
+            last_frame: Mutex::new(None),
+            repaint,
+        }
+    }
 }
 
 struct Flags {
@@ -508,7 +530,7 @@ impl Sink {
         unsafe { texture.GetDesc(&mut desc) };
         let full = (desc.Width, desc.Height);
         // The screenshot copy and the preview are extras: failing them must not end a recording.
-        let _ = keep_last_frame(&shared, device, context, texture);
+        let kept = keep_last_frame(&shared, device, context, texture).is_ok();
 
         if let Some(rec) = &self.flags.record {
             // Made outside the lock: the window, the mixer and the webcam take it every frame,
@@ -554,6 +576,9 @@ impl Sink {
         } else if shared.preview_hidden.load(Ordering::Relaxed) {
             // Nothing draws the preview meanwhile: its copy is not kept.
             self.staging = None;
+            if kept && self.flags.preview_interval.is_some() {
+                shared.preview_stale.store(true, Ordering::Release);
+            }
         }
         Ok(())
     }
@@ -571,49 +596,90 @@ impl Sink {
         device: &ID3D11Device,
         context: &ID3D11DeviceContext,
         texture: &ID3D11Texture2D,
-        mut desc: D3D11_TEXTURE2D_DESC,
+        desc: D3D11_TEXTURE2D_DESC,
     ) -> Result<(), BoxError> {
-        let (w, h) = (desc.Width as usize, desc.Height as usize);
-        if w == 0 || h == 0 {
-            return Ok(());
-        }
-        let same = self.staging.as_ref().is_some_and(|s| {
-            let mut have = D3D11_TEXTURE2D_DESC::default();
-            unsafe { s.0.GetDesc(&mut have) };
-            (have.Width, have.Height, have.Format) == (desc.Width, desc.Height, desc.Format)
-        });
-        if !same {
-            desc.Usage = D3D11_USAGE_STAGING;
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-            (desc.BindFlags, desc.MiscFlags, desc.MipLevels, desc.ArraySize) = (0, 0, 1, 1);
-            let mut staging = None;
-            unsafe { device.CreateTexture2D(&desc, None, Some(&mut staging))? };
-            self.staging = Some(Com(staging.expect("CreateTexture2D returned no texture")));
-        }
-        let staging = &self.staging.as_ref().expect("set above").0;
-        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        let rgba = unsafe {
-            context.CopyResource(staging, texture);
-            context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-            let pitch = mapped.RowPitch as usize;
-            let bgra = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * h);
-            let shared = &self.flags.shared;
-            let pw = shared.preview_width.load(Ordering::Relaxed).clamp(64.min(w), w);
-            let ph = (h * pw / w).max(1);
-            let rgba = (downscale(bgra, (w, h), pitch, (pw, ph)), [pw, ph]);
-            context.Unmap(staging, 0);
-            rgba
-        };
-        let (rgba, [pw, ph]) = rgba;
         let shared = &self.flags.shared;
-        let mut preview = shared.preview.lock().unwrap();
-        let seq = preview.as_ref().map_or(0, |p| p.seq + 1);
-        *preview = Some(PreviewFrame { size: [pw, ph], rgba, seq });
-        drop(preview);
-        if let Some(ctx) = &shared.repaint {
-            crate::capture::repaint_for_picture(ctx);
+        let width = shared.preview_width.load(Ordering::Relaxed);
+        if let Some((rgba, size)) = preview_pixels(device, context, texture, desc, width, &mut self.staging)? {
+            let mut preview = shared.preview.lock().unwrap();
+            replace_preview(&mut preview, rgba, size);
+            shared.preview_stale.store(false, Ordering::Release);
+            drop(preview);
+            if let Some(ctx) = &shared.repaint {
+                crate::capture::repaint_for_picture(ctx);
+            }
         }
         Ok(())
+    }
+}
+
+type PreviewPixels = (Vec<u8>, [usize; 2]);
+
+fn preview_pixels(
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    texture: &ID3D11Texture2D,
+    mut desc: D3D11_TEXTURE2D_DESC,
+    preview_width: usize,
+    staging: &mut Option<Com<ID3D11Texture2D>>,
+) -> Result<Option<PreviewPixels>, BoxError> {
+    let (w, h) = (desc.Width as usize, desc.Height as usize);
+    if w == 0 || h == 0 {
+        return Ok(None);
+    }
+    let same = staging.as_ref().is_some_and(|s| {
+        let mut have = D3D11_TEXTURE2D_DESC::default();
+        unsafe { s.0.GetDesc(&mut have) };
+        (have.Width, have.Height, have.Format) == (desc.Width, desc.Height, desc.Format)
+    });
+    if !same {
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+        (desc.BindFlags, desc.MiscFlags, desc.MipLevels, desc.ArraySize) = (0, 0, 1, 1);
+        let mut copy = None;
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut copy))? };
+        *staging = Some(Com(copy.expect("CreateTexture2D returned no texture")));
+    }
+    let staging = &staging.as_ref().expect("set above").0;
+    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+    let pw = preview_width.clamp(64.min(w), w);
+    let ph = (h * pw / w).max(1);
+    let rgba = unsafe {
+        context.CopyResource(staging, texture);
+        context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+        let pitch = mapped.RowPitch as usize;
+        let bgra = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * h);
+        let rgba = downscale(bgra, (w, h), pitch, (pw, ph));
+        context.Unmap(staging, 0);
+        rgba
+    };
+    Ok(Some((rgba, [pw, ph])))
+}
+
+fn replace_preview(preview: &mut Option<PreviewFrame>, rgba: Vec<u8>, size: [usize; 2]) {
+    let seq = preview.as_ref().map_or(0, |p| p.seq + 1);
+    *preview = Some(PreviewFrame { size, rgba, seq });
+}
+
+/// One readback at a time, including when switching capture sessions.
+static REFRESHING_PREVIEW: AtomicBool = AtomicBool::new(false);
+
+/// Uses the saved frame when the source became still while its preview was off.
+fn refresh_preview(shared: &Shared) {
+    let previous_seq = shared.preview.lock().unwrap().as_ref().map(|p| p.seq);
+    let width = shared.preview_width.load(Ordering::Relaxed);
+    // Keep the texture alive without holding the lock while mapping it back to the CPU.
+    let Some(last) = shared.last_frame.lock().unwrap().as_ref().map(|frame| frame.0.clone()) else { return };
+    let mut desc = D3D11_TEXTURE2D_DESC::default();
+    unsafe { last.texture.GetDesc(&mut desc) };
+    let pixels = preview_pixels(&last.device, &last.context, &last.texture, desc, width, &mut None);
+    if let Ok(Some((rgba, size))) = pixels {
+        let mut preview = shared.preview.lock().unwrap();
+        if shared.preview_hidden.load(Ordering::Acquire) {
+            shared.preview_stale.store(true, Ordering::Release);
+        } else if preview.as_ref().map(|p| p.seq) == previous_seq {
+            replace_preview(&mut preview, rgba, size);
+        }
     }
 }
 
@@ -654,19 +720,7 @@ pub struct Session {
 
 impl Session {
     pub fn start(opts: SessionOptions, repaint: Option<eframe::egui::Context>) -> Result<Self, String> {
-        let shared = Arc::new(Shared {
-            preview: Mutex::new(None),
-            preview_width: AtomicUsize::new(PREVIEW_DEFAULT_WIDTH),
-            preview_hidden: AtomicBool::new(false),
-            frames: AtomicU64::new(0),
-            clock: Arc::new(Clock::new()),
-            encoder_ready: Arc::new(AtomicBool::new(false)),
-            encoder: Mutex::new(None),
-            outputs: Arc::default(),
-            sizes: Mutex::new(None),
-            last_frame: Mutex::new(None),
-            repaint,
-        });
+        let shared = Arc::new(Shared::new(repaint));
         // A screen is duplicated, as OBS Studio does: Windows Graphics Capture shows a game in
         // exclusive full screen as one frozen picture. It is used where duplication cannot start.
         if let SourceId::Monitor(monitor) = opts.source {
@@ -712,6 +766,29 @@ impl Session {
             return Err(tr!("todavía no hay imagen de la fuente", "there is no image from the source yet").into());
         };
         read_back(last).map_err(|e| e.to_string())
+    }
+
+    /// A still source may never send another frame to replace a preview it updated while hidden.
+    pub fn refresh_preview_if_needed(&self) {
+        let shared = &self.shared;
+        if !shared.preview_stale.load(Ordering::Acquire) || REFRESHING_PREVIEW.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if !shared.preview_stale.swap(false, Ordering::AcqRel) {
+            REFRESHING_PREVIEW.store(false, Ordering::Release);
+            return;
+        }
+        let worker = shared.clone();
+        let started = thread::Builder::new().name("preview-refresh".into()).spawn(move || {
+            refresh_preview(&worker);
+            REFRESHING_PREVIEW.store(false, Ordering::Release);
+            if let Some(ctx) = &worker.repaint {
+                crate::capture::repaint_for_picture(ctx);
+            }
+        });
+        if started.is_err() {
+            REFRESHING_PREVIEW.store(false, Ordering::Release);
+        }
     }
 
     /// Stops capturing and hands back the encoder (if recording) so it can be finalized.
@@ -868,6 +945,44 @@ mod tests {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
     use super::*;
+
+    #[test]
+    fn a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive() {
+        use windows::Win32::Graphics::Direct3D11::D3D11_SUBRESOURCE_DATA;
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+
+        let Ok((device, context)) = create_d3d_device() else {
+            return eprintln!("skipped, no D3D11 device");
+        };
+        let make_texture = |pixel: [u8; 4]| {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: 1, Height: 1, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, ..Default::default()
+            };
+            let data = D3D11_SUBRESOURCE_DATA { pSysMem: pixel.as_ptr().cast(), SysMemPitch: 4, SysMemSlicePitch: 0 };
+            let mut texture = None;
+            unsafe { device.CreateTexture2D(&desc, Some(&data), Some(&mut texture)) }.unwrap();
+            texture.unwrap()
+        };
+        let shared = Arc::new(Shared::new(None));
+        let session = Session { control: None, shared: shared.clone() };
+        let mut sink = Sink::new(Flags { shared: shared.clone(), record: None, fps: 15, preview_interval: Some(Duration::from_millis(67)) });
+        let color = || shared.preview.lock().unwrap().as_ref().map(|p| p.rgba.clone());
+
+        sink.frame(&device, &context, &make_texture([255, 0, 0, 255])).unwrap();
+        assert_eq!(color().as_deref(), Some([0, 0, 255, 255].as_slice()));
+        shared.preview_hidden.store(true, Ordering::Release);
+        sink.frame(&device, &context, &make_texture([0, 255, 0, 255])).unwrap();
+        assert_eq!(color().as_deref(), Some([0, 0, 255, 255].as_slice()));
+        shared.preview_hidden.store(false, Ordering::Release);
+        session.refresh_preview_if_needed();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while REFRESHING_PREVIEW.load(Ordering::Acquire) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(color().as_deref(), Some([0, 255, 0, 255].as_slice()));
+    }
 
     #[test]
     fn the_main_screen_comes_first() {
