@@ -186,7 +186,7 @@ impl GlobalHotkeys {
 }
 
 async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>) -> ashpd::Result<()> {
-    let previous = state.session.lock().unwrap().take();
+    let Ok(previous) = take_current_session(&state.session, &state.generation, generation) else { return Ok(()) };
     if let Some(previous) = previous {
         let _ = previous.close().await;
     }
@@ -220,9 +220,34 @@ async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>) -> 
     Ok(())
 }
 
+/// Takes the session to replace only for the current binding. The generation check and the
+/// take share the same lock as storing a new session: a late older thread must not close it.
+fn take_current_session<T>(session: &Mutex<Option<T>>, current: &AtomicU64, generation: u64) -> Result<Option<T>, ()> {
+    let mut stored = session.lock().unwrap();
+    if current.load(Ordering::Acquire) != generation {
+        return Err(());
+    }
+    Ok(stored.take())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_listener_cannot_take_the_newer_bindings_session() {
+        let current = AtomicU64::new(2);
+        // The second listener created its session before the first thread got scheduled.
+        let session = Mutex::new(Some("second binding"));
+        let late = take_current_session(&session, &current, 1);
+        assert!(late.is_err(), "the old listener would close the new session");
+        assert_eq!(*session.lock().unwrap(), Some("second binding"));
+        // The next current listener still closes that session when replacing it.
+        current.store(3, Ordering::Release);
+        assert_eq!(take_current_session(&session, &current, 3), Ok(Some("second binding")));
+        assert!(session.lock().unwrap().is_none());
+        assert_eq!(take_current_session(&session, &current, 3), Ok(None));
+    }
 
     #[test]
     fn hotkeys_become_portal_triggers() {
