@@ -99,6 +99,7 @@ cargo test --locked
 | `linux::hotkeys::a_shortcut_the_desktop_gave_no_key_is_told` | Linux only: a proposed shortcut that the desktop's answer leaves out, or gives an empty trigger, is reported as having no key (push-to-talk then lets Mic/Aux through). |
 | `linux::hotkeys::a_release_overtaken_by_its_press_is_dropped` | Linux only: presses and releases come in two streams; an event older than the last one passed on for the same shortcut is dropped, so a quick tap cannot leave push-to-talk held. |
 | `linux::hotkeys::a_late_listener_cannot_take_the_newer_bindings_session` | Linux only: a delayed listener from an old binding cannot take and close the current binding's session; the next current listener can still replace it. No desktop portal is needed. |
+| `linux::hotkeys::a_late_poll_cannot_replace_the_current_listeners_wake_up` | Linux only: an old poll registering after its replacement cannot displace the replacement's wake-up; the next rebind wakes the current listener. No desktop portal is needed. |
 | `capture::bgra_rows_with_padding_become_packed_rgba` | Screenshot read-back handles padded GPU rows. |
 | `capture::png_round_trips` | Screenshots are valid PNG with the right pixels. |
 | `capture::crop_keeps_only_the_region` | Screenshots are cropped to the region. |

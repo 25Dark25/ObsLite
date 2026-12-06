@@ -91,6 +91,17 @@ struct State {
 }
 
 impl State {
+    /// Registers the listener's wake-up, or resolves if a newer binding has replaced it.
+    fn register_waker(&self, generation: u64, waker: Waker) -> Poll<()> {
+        let mut stored = self.waker.lock().unwrap();
+        // Recheck under the lock: an old poll may resume after a newer one registered.
+        if self.generation.load(Ordering::Acquire) != generation {
+            return Poll::Ready(());
+        }
+        *stored = Some(waker);
+        Poll::Pending
+    }
+
     /// Replaces the listeners of earlier bindings; the number of the new one.
     fn supersede(&self) -> u64 {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
@@ -115,9 +126,7 @@ impl Future for Superseded<'_> {
         if superseded() {
             return Poll::Ready(());
         }
-        *self.state.waker.lock().unwrap() = Some(cx.waker().clone());
-        // Replaced between the check and keeping the waker: that wake-up went unseen.
-        if superseded() { Poll::Ready(()) } else { Poll::Pending }
+        self.state.register_waker(self.generation, cx.waker().clone())
     }
 }
 
@@ -319,6 +328,41 @@ mod tests {
         // The next press is newer; another shortcut keeps its own order.
         assert!(in_order(&mut last, "push-to-talk", Duration::from_millis(300)));
         assert!(in_order(&mut last, "record", Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn a_late_poll_cannot_replace_the_current_listeners_wake_up() {
+        struct Woken(AtomicBool);
+        impl std::task::Wake for Woken {
+            fn wake(self: Arc<Self>) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let state = State {
+            generation: AtomicU64::new(1),
+            enabled: AtomicBool::new(true),
+            ids: Mutex::new(Vec::new()),
+            on_key: Box::new(|_, _| {}),
+            session: Mutex::new(None),
+            error: Mutex::new(None),
+            unassigned: Mutex::new(Vec::new()),
+            waker: Mutex::new(None),
+        };
+        let old = Arc::new(Woken(AtomicBool::new(false)));
+        let current = Arc::new(Woken(AtomicBool::new(false)));
+        // The old poll passed its quick generation check, then was descheduled while
+        // cloning its waker. The replacement listener registers before it resumes.
+        let old_generation = state.generation.load(Ordering::Acquire);
+        assert_eq!(state.supersede(), 2);
+        let current_waker = Waker::from(current.clone());
+        let mut cx = Context::from_waker(&current_waker);
+        let mut listener = Superseded { state: &state, generation: 2 };
+        assert_eq!(Pin::new(&mut listener).poll(&mut cx), Poll::Pending);
+        assert_eq!(state.register_waker(old_generation, Waker::from(old.clone())), Poll::Ready(()));
+        assert_eq!(state.supersede(), 3);
+        assert!(current.0.load(Ordering::SeqCst), "the current listener was left waiting for a shortcut event");
+        assert!(!old.0.load(Ordering::SeqCst), "the retired listener displaced its replacement's wake-up");
+        assert_eq!(Pin::new(&mut listener).poll(&mut cx), Poll::Ready(()));
     }
 
     #[test]
