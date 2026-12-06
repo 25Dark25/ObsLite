@@ -1,6 +1,7 @@
 //! Polish.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("the audio input stopped sending samples", "wejście audio przestało wysyłać próbki"),
     ("OK", "OK"),
     ("Cancel", "Anuluj"),
     ("Tray icon unavailable: {}", "Ikona w zasobniku systemowym niedostępna: {}"),

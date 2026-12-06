@@ -1,6 +1,7 @@
 //! Russian.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("the audio input stopped sending samples", "аудиовход перестал передавать отсчёты"),
     ("OK", "ОК"),
     ("Cancel", "Отмена"),
     ("Tray icon unavailable: {}", "Значок в системном трее недоступен: {}"),
