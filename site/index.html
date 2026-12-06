@@ -719,8 +719,8 @@ footer .langs a[aria-current]{color:var(--text-2)}
     b.addEventListener("click", function () { copy(b.dataset.copy, b, {{j:copied}}); });
   });
 
-  // Switching language keeps what the page was opened with (the update notice's ?file=zip).
-  if (location.search) document.querySelectorAll("a[hreflang]").forEach(function (a) { a.href = a.getAttribute("href") + location.search; });
+  // Switching language keeps the download choice and section (the update notice's ?file=zip#download).
+  document.querySelectorAll("a[hreflang]").forEach(function (a) { a.href = a.getAttribute("href") + location.search + location.hash; });
 
   // A language picked by hand is remembered: the main page then opens in it, not the browser's.
   document.addEventListener("click", function (e) {
@@ -741,7 +741,7 @@ footer .langs a[aria-current]{color:var(--text-2)}
     var match = wanted.filter(function (l) { return l === "{{LANG_KEY}}" || hints[l]; })[0];
     if (!dismissed && match && match !== "{{LANG_KEY}}") {
       var h = hints[match], text = $("lang-hint-text"), link = document.createElement("a");
-      link.href = h.url + location.search; link.lang = h.lang; link.textContent = h.text;
+      link.href = h.url + location.search + location.hash; link.lang = h.lang; link.textContent = h.text;
       text.appendChild(link);
       $("lang-hint").hidden = false;
       $("lang-hint-close").addEventListener("click", function () {
