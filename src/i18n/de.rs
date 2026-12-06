@@ -1,7 +1,6 @@
 //! German.
 
 pub const TEXT: &[(&str, &str)] = &[
-    ("the audio input stopped sending samples", "die Audioquelle sendet keine Audiodaten mehr"),
     ("OK", "OK"),
     ("Cancel", "Abbrechen"),
     ("Tray icon unavailable: {}", "Infobereichssymbol nicht verfügbar: {}"),
@@ -171,6 +170,7 @@ pub const TEXT: &[(&str, &str)] = &[
         "Die Quelle ist nicht mehr verfügbar; Wiederholungspuffer gestoppt.",
     ),
     ("the camera stopped sending pictures", "die Kamera sendet keine Bilder mehr"),
+    ("the audio input stopped sending sound", "die Audioquelle sendet keinen Ton mehr"),
     ("Standard Quality, Small File Size", "Standardqualität, kleine Dateigröße"),
     ("High Quality, Medium File Size", "Hohe Qualität, mittlere Dateigröße"),
     ("Indistinguishable Quality, Large File Size", "Nicht unterscheidbare Qualität, große Dateigröße"),

@@ -1,7 +1,6 @@
 //! Japanese.
 
 pub const TEXT: &[(&str, &str)] = &[
-    ("the audio input stopped sending samples", "音声入力からサンプルが送信されなくなりました"),
     ("OK", "OK"),
     ("Cancel", "キャンセル"),
     ("Tray icon unavailable: {}", "トレイアイコンを使用できません: {}"),
@@ -171,6 +170,7 @@ pub const TEXT: &[(&str, &str)] = &[
         "ソースが使用できなくなりました。リプレイバッファーを停止しました。",
     ),
     ("the camera stopped sending pictures", "カメラから映像が届かなくなりました"),
+    ("the audio input stopped sending sound", "音声入力から音が届かなくなりました"),
     ("Standard Quality, Small File Size", "標準品質、小さいファイルサイズ"),
     ("High Quality, Medium File Size", "高品質、中程度のファイルサイズ"),
     ("Indistinguishable Quality, Large File Size", "劣化の分からない品質、大きいファイルサイズ"),
