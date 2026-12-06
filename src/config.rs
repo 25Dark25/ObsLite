@@ -266,9 +266,12 @@ impl Config {
     /// `settings.json` next to a portable `obs-lite.exe`). A recording to repair stays with this
     /// copy, unless `target` is its own settings file.
     pub fn export_to(&mut self, target: &Path) -> std::io::Result<()> {
-        if path() == Some(target) {
-            self.save();
-            return Ok(());
+        self.export_with_settings(target, path())
+    }
+
+    fn export_with_settings(&mut self, target: &Path, settings: Option<&Path>) -> std::io::Result<()> {
+        if settings == Some(target) {
+            return self.save_to(target);
         }
         let json = serde_json::to_string_pretty(&Self { last_recording: None, ..self.clone() }).map_err(std::io::Error::other)?;
         write_replacing(target, json.as_bytes())
@@ -320,14 +323,14 @@ impl Config {
 
     pub fn save(&mut self) {
         if let Some(p) = path() {
-            self.save_to(p);
+            let _ = self.save_to(p);
         }
     }
 
     /// Another obs-lite may run with the same settings and have started a recording since this
     /// one read them: its `last_recording` is kept, unless this one started a recording since
     /// (the newer one), or cleared the very recording still saved there.
-    fn save_to(&mut self, path: &Path) {
+    fn save_to(&mut self, path: &Path) -> std::io::Result<()> {
         let on_disk = Self::load_from(path).last_recording;
         let changed = self.last_recording != self.last_recording_on_disk;
         let ours = changed && (self.last_recording.is_some() || on_disk == self.last_recording_on_disk);
@@ -335,11 +338,10 @@ impl Config {
             self.last_recording = on_disk;
             self.last_recording_on_disk = self.last_recording.clone();
         }
-        if let Ok(json) = serde_json::to_string_pretty(self)
-            && write_replacing(path, json.as_bytes()).is_ok()
-        {
-            self.last_recording_on_disk = self.last_recording.clone();
-        }
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        write_replacing(path, json.as_bytes())?;
+        self.last_recording_on_disk = self.last_recording.clone();
+        Ok(())
     }
 }
 
@@ -391,13 +393,13 @@ mod tests {
     fn another_instance_does_not_lose_the_recording_to_repair() {
         let dir = std::env::temp_dir().join(format!("obs-lite-two-{}", std::process::id()));
         let file = dir.join("settings.json");
-        Config::default().save_to(&file);
+        Config::default().save_to(&file).unwrap();
         let (mut first, mut second) = (Config::load_from(&file), Config::load_from(&file));
         // The second instance records; the first one is then closed, saving its settings.
         second.last_recording = Some(PathBuf::from("rec.mp4"));
-        second.save_to(&file);
+        second.save_to(&file).unwrap();
         first.mic_volume = 0.5;
-        first.save_to(&file);
+        first.save_to(&file).unwrap();
         let saved = Config::load_from(&file);
         std::fs::remove_dir_all(&dir).unwrap();
         // If the second one now stops partway, its recording must still be repaired.
@@ -410,21 +412,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("obs-lite-repair-{}", std::process::id()));
         let file = dir.join("settings.json");
         let mut config = Config { last_recording: Some(PathBuf::from("cut.mp4")), ..Config::default() };
-        config.save_to(&file);
+        config.save_to(&file).unwrap();
         // The first obs-lite repairs the recording cut short; another one records meanwhile.
         let (mut first, mut second) = (Config::load_from(&file), Config::load_from(&file));
         first.last_recording = None;
         second.last_recording = Some(PathBuf::from("new.mp4"));
-        second.save_to(&file);
-        first.save_to(&file);
+        second.save_to(&file).unwrap();
+        first.save_to(&file).unwrap();
         assert_eq!(Config::load_from(&file).last_recording, Some(PathBuf::from("new.mp4")), "the repair cleared the new one");
         // With nobody else, the repair is saved; and a recording started here is saved over another's.
         let mut alone = Config::load_from(&file);
         alone.last_recording = None;
-        alone.save_to(&file);
+        alone.save_to(&file).unwrap();
         assert_eq!(Config::load_from(&file).last_recording, None);
         first.last_recording = Some(PathBuf::from("mine.mp4"));
-        first.save_to(&file);
+        first.save_to(&file).unwrap();
         let saved = Config::load_from(&file).last_recording;
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(saved, Some(PathBuf::from("mine.mp4")));
@@ -461,14 +463,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("obs-lite-retry-save-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut config = Config::default();
-        config.save_to(&path);
+        config.save_to(&path).unwrap();
         config.last_recording = Some(PathBuf::from("rec.mp4"));
         // A directory in the way makes creating the temporary settings file fail.
         fs::create_dir(new_file(&path)).unwrap();
-        config.save_to(&path);
+        assert!(config.save_to(&path).is_err());
         assert_eq!(Config::load_from(&path).last_recording, None);
         fs::remove_dir(new_file(&path)).unwrap();
-        config.save_to(&path);
+        config.save_to(&path).unwrap();
         let saved = Config::load_from(&path).last_recording;
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(saved, Some(PathBuf::from("rec.mp4")));
@@ -480,13 +482,13 @@ mod tests {
         let path = dir.join("settings.json");
         let (mut first, mut second) = (Config::default(), Config::default());
         second.last_recording = Some(PathBuf::from("one.mp4"));
-        second.save_to(&path);
+        second.save_to(&path).unwrap();
         fs::create_dir(new_file(&path)).unwrap();
-        first.save_to(&path);
+        assert!(first.save_to(&path).is_err());
         fs::remove_dir(new_file(&path)).unwrap();
         second.last_recording = Some(PathBuf::from("two.mp4"));
-        second.save_to(&path);
-        first.save_to(&path);
+        second.save_to(&path).unwrap();
+        first.save_to(&path).unwrap();
         let saved = Config::load_from(&path).last_recording;
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(saved, Some(PathBuf::from("two.mp4")));
@@ -497,13 +499,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("obs-lite-retry-clear-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut config = Config { last_recording: Some(PathBuf::from("repaired.mp4")), ..Config::default() };
-        config.save_to(&path);
+        config.save_to(&path).unwrap();
         config.last_recording = None;
         fs::create_dir(new_file(&path)).unwrap();
-        config.save_to(&path);
+        assert!(config.save_to(&path).is_err());
         assert_eq!(Config::load_from(&path).last_recording, Some(PathBuf::from("repaired.mp4")));
         fs::remove_dir(new_file(&path)).unwrap();
-        config.save_to(&path);
+        config.save_to(&path).unwrap();
         let saved = Config::load_from(&path).last_recording;
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(saved, None, "the repaired recording was restored instead of cleared on retry");
@@ -578,6 +580,28 @@ mod tests {
         let exported = Config::default().export_to(&dir.join("settings.json"));
         fs::remove_dir_all(&dir).unwrap();
         assert!(exported.is_err());
+    }
+
+    #[test]
+    fn exporting_over_the_settings_in_use_reports_failure_and_keeps_recovery_state() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-export-own-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut config = Config { fps: 30, last_recording: Some(PathBuf::from("cut.mp4")), ..Config::default() };
+        config.save_to(&path).unwrap();
+        let before = fs::read(&path).unwrap();
+        config.fps = 60;
+        fs::create_dir(new_file(&path)).unwrap();
+        let failed = config.export_with_settings(&path, Some(&path));
+        let unchanged = fs::read(&path).unwrap();
+        fs::remove_dir(new_file(&path)).unwrap();
+        let retried = config.export_with_settings(&path, Some(&path));
+        let saved = Config::load_from(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(failed.is_err(), "the status bar would report a successful export");
+        assert_eq!(unchanged, before, "failed export replaced the settings");
+        retried.unwrap();
+        assert_eq!(saved.fps, 60);
+        assert_eq!(saved.last_recording, Some(PathBuf::from("cut.mp4")));
     }
 
     #[test]
