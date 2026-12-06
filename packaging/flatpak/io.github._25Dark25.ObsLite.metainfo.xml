@@ -49,6 +49,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.9.8" date="2026-12-06">
+      <description>
+        <p>Push-to-talk for Mic/Aux: with its hotkey set, the microphone is heard only while the key is held (on Linux this needs a desktop that tells when a shortcut is let go). Settings › Video has a Preview FPS setting, from 5 to 30 pictures a second. Many fixes: a sound input that stops shows an error instead of recording silence, the hotkeys keep working after Settings is closed twice quickly, the desktop's language list is followed, settings that could not be saved are saved again, and a recording cut short is still repaired in more cases.</p>
+      </description>
+    </release>
     <release version="0.9.7" date="2026-12-05">
       <description>
         <p>Obs Lite wakes up less often while recording, so it uses less CPU, and a folder path can be pasted into the Recording Path with Ctrl+V. The interface library is updated. On Windows, recording a screen that keeps changing no longer loses frames, and a recording starts as soon as it is started.</p>

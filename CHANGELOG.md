@@ -7,23 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-06
+
 ### Added
 
 - Push-to-talk for Mic/Aux: a new hotkey in Settings › Hotkeys. With one set, Mic/Aux is heard
   only while its key is held, and its meter is grey otherwise; a muted Mic/Aux stays muted while
-  it is held. It costs nothing while the key is up: on Windows the key is checked every 50 ms only
-  while it is held, so the microphone goes silent at most 50 ms after it is let go. If the hotkey
+  it is held. With a usual key combination it costs nothing while the key is up: on Windows the
+  key is checked every 50 ms only while it is held, so the microphone goes silent at most 50 ms
+  after it is let go. If the hotkey
   cannot be registered, or the desktop gives it no key, Mic/Aux is heard as before and the status
   line says so. On Linux it needs a desktop that tells when a shortcut is let go; otherwise
   Mic/Aux stays on after the first press.
 - On Windows, push-to-talk can be Right Alt or Right Ctrl alone: press and let go of the key in
   its field. Windows cannot register a modifier key alone as a hotkey, so while one is set Obs
-  Lite is told of every key going down or up (raw input, with no hook) and looks only at that
-  key; while the key is held it is also checked every 50 ms, so a release Windows does not send
-  (on a UAC prompt or Ctrl+Alt+Del) still turns the microphone off once the check has seen the
-  key down (not on Korean layouts, which give the key another code; there the next press and
-  release turns it off). With AltGr on Right Alt, typing an AltGr character turns the microphone
-  on for as long as AltGr is held.
+  Lite is told of every key going down or up and looks only at that key (through Windows' raw
+  input, not a keyboard hook). While the key is held it is also checked every 50 ms, so the
+  microphone still turns off when Windows does not send the release, as on a UAC prompt or
+  Ctrl+Alt+Del. On Korean layouts, which give the key another code, that check does not work;
+  there the next press and release turns the microphone off. With AltGr on Right Alt, typing an
+  AltGr character turns the microphone on for as long as AltGr is held.
 - Preview FPS in Settings › Video: 5 (the default), 10, 15 or 30 preview pictures a second;
   recordings are not affected. The preview now keeps the rate it is set to (before, it skipped
   some pictures, so the default 5 made fewer). With the screen in motion and the window open, the
@@ -626,7 +629,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...HEAD
+[0.9.8]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...v0.9.5
