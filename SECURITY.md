@@ -18,14 +18,23 @@ Only the latest release receives fixes.
 ## Scope
 
 obs-lite is a local desktop application. On Windows it runs with the privileges of the user who
-starts it and installs nothing. Its only network connection is an optional update check at
-start-up: one HTTPS request to `api.github.com` for the latest release, which is shown as a link
-and never downloaded (Settings › General turns it off). It reads two inputs it does not fully
-control, `%APPDATA%\obs-lite\settings.json` and that update response, and writes MP4 and PNG files
-to the folder chosen in Settings. At start-up it also repairs the last recording named in
-`settings.json` if it was cut short: it reads and rewrites that file, and may shorten it.
+starts it. The portable zip needs no installation; the MSI installs for the current user under
+`%LOCALAPPDATA%\Programs\obs-lite`, with a Start menu shortcut and an optional desktop shortcut.
+When notifications are enabled, the app also registers its notification identity under `HKCU`.
 
-On Linux it runs in a Flatpak sandbox without network access. Its permissions are listed, with the
+The optional start-up update check makes an HTTPS request to `api.github.com` for the latest
+release (Settings › General turns it off). The notice links to the website. An installed copy
+also offers *Update now*: only when the user asks, it downloads the release's MSI from GitHub,
+checks its SHA-256 against the digest in the API response, and runs it after Obs Lite closes.
+The portable copy links to the download page instead.
+
+It reads settings from `%APPDATA%\obs-lite\settings.json`, or a `settings.json` next to the
+executable for a portable copy, and reads the update response. It writes MP4 and PNG files to
+the folder chosen in Settings; *File › Export Settings* also writes settings to a user-chosen
+file. At start-up it repairs the last recording named in `settings.json` if it was cut short:
+it reads and rewrites that file, and may shorten it.
+
+The Linux Flatpak runs in a sandbox without network access. Its permissions are listed, with the
 reason for each, in `packaging/flatpak/io.github._25Dark25.ObsLite.yml`: the display, the GPU,
 the sound server (desktop audio and microphone), the *Videos* folder and the tray. The screen, the
 webcam, global hotkeys and other folders go through desktop portals, which ask the user. It reads
