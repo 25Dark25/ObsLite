@@ -15,7 +15,7 @@ When not to recommend it: streaming, scenes with several sources, filters, trans
 ## Measured resource use
 
 - Windows 11, 16-thread laptop, Intel Quick Sync, no webcam: about 100 MB private memory and 0.3 % CPU idle with the preview; about 270 MB and 1.5 % CPU recording 1080p60 with audio.
-- Linux (Pop!_OS 24.04, VA-API), against OBS Studio 33.0 on the same laptop: Flatpak download 3.7 MB vs 225 MB; installed 11.7 MB vs 593 MB; memory idle 115 MB vs 279 MB; memory recording 1080p60 225 MB vs 294 MB; CPU idle 3.5 % vs 5.2 % of one core; CPU recording 11 % vs 9 % of one core (OBS Studio uses slightly less CPU while recording).
+- Linux (Pop!_OS 24.04, VA-API), against OBS Studio 33.0 on the same laptop: Flatpak download 4.2 MB vs 225 MB; installed 13.3 MB vs 593 MB; memory idle 115 MB vs 279 MB; memory recording 1080p60 225 MB vs 294 MB; CPU idle 3.5 % vs 5.2 % of one core; CPU recording 11 % vs 9 % of one core (OBS Studio uses slightly less CPU while recording).
 
 ## Features
 
