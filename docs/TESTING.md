@@ -60,6 +60,7 @@ cargo test --locked
 | `config::an_unreadable_settings_file_is_kept_aside` | A `settings.json` that no longer reads as settings (a hand edit gone wrong) is renamed `settings.json.bad` and the defaults are used, instead of the defaults being saved over it. |
 | `config::exported_settings_next_to_the_executable_make_it_portable` | Settings exported as `settings.json` next to the executable are found there and load the same settings, without the recording the exporting copy still has to repair (which that copy keeps). |
 | `config::exporting_to_a_folder_that_cannot_be_written_says_so` | An export that cannot be written returns an error, shown in the status bar, instead of failing silently. |
+| `config::exporting_through_a_path_alias_preserves_the_recording_to_repair` | Exporting over the settings through a path alias (`..`, a directory or file symlink on Unix, or different filename case on Windows) preserves even another instance’s newer recording to repair; a separate backup still excludes it. |
 | `config::exporting_over_the_settings_in_use_reports_failure_and_keeps_recovery_state` | An export over the current settings reports a failed write, keeps the previous file, and preserves the recording to repair on a successful retry. |
 | `config::settings_edited_by_hand_stay_within_limits` | Values from the file are brought within limits: replay length 5–600 s, 1–240 fps, a preview of 1–30 fps, volumes 0–2 (silence to +12 dB), and an absolute recordings folder (else the default). |
 | `app::a_chosen_device_that_is_not_connected_stays_chosen` | A chosen audio device that is not connected stays in the settings; the default device is used until it is back, then it is used again. |
@@ -71,6 +72,7 @@ cargo test --locked
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
 | `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, 4 times a second while recording with silent meters (the timer counts whole seconds), and at 15 fps while a meter moves, recording or not. |
+| `app::a_missing_tray_keeps_the_minimized_window_on_the_taskbar` / `app::turning_off_minimize_to_tray_restores_a_hidden_taskbar_button` | With simulated minimized-window input: if no tray icon could be created, the taskbar button stays; turning the option off restores a hidden button even while minimized. Native Windows taskbar behavior still needs a desktop check. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
 | `i18n::every_language_variant_is_recognized` | Each Windows language id picks its language (every Spanish variant is Spanish; zh-TW and zh-HK are Traditional Chinese, zh-CN and zh-SG Simplified; Portuguese from Brazil or Portugal is Brazilian Portuguese), and English for any other. |
 | `i18n::every_locale_is_recognized` | The same for POSIX locales (`es_ES.UTF-8`, `zh_TW`, `es`…), as read on Linux. |
@@ -102,6 +104,7 @@ cargo test --locked
 | `linux::hotkeys::a_shortcut_the_desktop_gave_no_key_is_told` | Linux only: a proposed shortcut that the desktop's answer leaves out, or gives an empty trigger, is reported as having no key (push-to-talk then lets Mic/Aux through). |
 | `linux::hotkeys::a_release_overtaken_by_its_press_is_dropped` | Linux only: presses and releases come in two streams; an event older than the last one passed on for the same shortcut is dropped, so a quick tap cannot leave push-to-talk held. |
 | `linux::hotkeys::a_late_listener_cannot_take_the_newer_bindings_session` | Linux only: a delayed listener from an old binding cannot take and close the current binding's session; the next current listener can still replace it. No desktop portal is needed. |
+| `linux::hotkeys::a_late_poll_cannot_replace_the_current_listeners_wake_up` | Linux only: an old poll registering after its replacement cannot displace the replacement's wake-up; the next rebind wakes the current listener. No desktop portal is needed. |
 | `capture::bgra_rows_with_padding_become_packed_rgba` | Screenshot read-back handles padded GPU rows. |
 | `capture::png_round_trips` | Screenshots are valid PNG with the right pixels. |
 | `capture::crop_keeps_only_the_region` | Screenshots are cropped to the region. |
@@ -121,7 +124,7 @@ cargo test --locked
 | `app::dragging_the_webcam_moves_or_resizes_it` | Dragging the webcam moves it by as much; dragging its corner resizes it from its top left, keeping its aspect. |
 | `app::a_source_is_changed_by_right_clicking_it` | Right-clicking a row in Sources opens that source's options and no other: the webcam's *Remove Camera* removes it; the display's menu has *Select Region…*. |
 | `camera::removing_a_camera_stuck_in_its_driver_does_not_freeze_the_window` | A camera whose thread waits for a picture that never comes is removed within the 2 s it is waited for, and nothing from it reaches a recording any more. |
-| `linux::camera::listing_cameras_leaves_no_closed_connection_on_the_shared_provider` | Linux only, skipped without GStreamer's PipeWire plugin (installed in CI): listing cameras through a disconnected socket finishes and resets the shared provider's connection fd. No desktop or camera is required. |
+| `linux::camera::listing_cameras_leaves_no_closed_connection_on_the_shared_provider` | Linux only, skipped without GStreamer's PipeWire plugin (installed in CI): listing cameras through a disconnected socket finishes and resets the shared provider's connection fd. A test-only lock keeps audio device enumeration off the singleton provider during this fixture. No desktop or camera is required. |
 | `linux::camera::denied_access_says_how_to_allow_it` | Linux only: when the desktop gives no camera access, the error says to choose the camera again or allow it in the privacy settings, instead of "Portal request was cancelled". |
 | `linux::camera::row_padding_is_dropped` | Linux only: camera pictures with padded rows are packed, and short buffers are rejected. |
 | `linux::sys::the_first_available_language_in_the_preference_list_is_used` | Linux only: LANGUAGE preferences skip unavailable translations, keep an explicit English or C preference, fall back to English for an entirely unsupported list, and use the base locale for an empty list. |
@@ -153,6 +156,7 @@ cargo test --locked
 | `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
 | `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
 | `app::ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened` | A mute hotkey after the settings draft was taken stays in effect when OK applies the edited preferences. |
+| `app::a_failed_background_save_is_retried_without_another_edit` | A failed background settings write leaves the old file intact and is retried after the obstruction is removed, without another slider change. |
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |
 
 ## Results

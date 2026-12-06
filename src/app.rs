@@ -1010,11 +1010,13 @@ impl App {
         // Minimize to tray: the window stays minimized (a hidden window would stop eframe from
         // handling hotkeys and tray clicks) and only loses its taskbar button.
         let minimized = ctx.input(|i| i.viewport().minimized);
-        if self.config.minimize_to_tray && !self.hidden && minimized == Some(true) {
+        // If creating the tray icon failed, the taskbar must still offer a way back.
+        let minimize_to_tray = self.config.minimize_to_tray && self.tray.is_some();
+        if minimize_to_tray && !self.hidden && minimized == Some(true) {
             self.set_taskbar_button(false);
             self.hidden = true;
-        } else if self.hidden && minimized == Some(false) {
-            // Restored some other way, e.g. Alt+Tab.
+        } else if self.hidden && (!minimize_to_tray || minimized == Some(false)) {
+            // Restored some other way (e.g. Alt+Tab), or no longer minimizing to the tray.
             self.set_taskbar_button(true);
             self.hidden = false;
         }
@@ -1212,8 +1214,7 @@ impl App {
         }
         self.settings_checked = Instant::now();
         let Ok(now) = serde_json::to_string(&self.config) else { return };
-        if now != self.saved_settings {
-            self.config.save();
+        if now != self.saved_settings && self.config.save() {
             self.saved_settings = serde_json::to_string(&self.config).unwrap_or(now);
         }
     }
@@ -3025,6 +3026,31 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_background_save_is_retried_without_another_edit() {
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut app = test_app();
+        assert!(app.config.save());
+        app.saved_settings = serde_json::to_string(&app.config).unwrap();
+        app.config.system_volume = 0.25;
+        // The settings disk is temporarily unwritable. Its old contents must remain.
+        let blocked = path.with_extension(format!("{}.new", std::process::id()));
+        std::fs::create_dir(&blocked).unwrap();
+        app.settings_checked -= Duration::from_secs(2);
+        app.save_changed_settings();
+        let during_failure = Config::load().system_volume;
+        std::fs::remove_dir(&blocked).unwrap();
+        // No further slider movement: the once-a-second save must still try again.
+        app.settings_checked -= Duration::from_secs(2);
+        app.save_changed_settings();
+        let after_retry = Config::load().system_volume;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(during_failure, 1.0);
+        assert_eq!(after_retry, 0.25, "the failed write was marked saved and never retried");
+    }
+
+    #[test]
     fn ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened() {
         let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = test_app();
@@ -3534,6 +3560,31 @@ mod tests {
         let status = app.status.as_ref().expect("a status");
         assert!(status.text.contains("ajustes"), "status: {}", status.text);
         assert!(matches!(app.rec, RecState::Idle));
+    }
+
+    #[test]
+    fn a_missing_tray_keeps_the_minimized_window_on_the_taskbar() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.minimize_to_tray = true;
+        let mut input = egui::RawInput::default();
+        input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().minimized = Some(true);
+        let mut output = ctx.run_ui(input, |ui| app.poll(ui.ctx()));
+        output.textures_delta.clear(); // No renderer in this test.
+        assert!(!app.hidden, "without a tray icon, minimizing must keep the taskbar button");
+    }
+
+    #[test]
+    fn turning_off_minimize_to_tray_restores_a_hidden_taskbar_button() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.minimize_to_tray = false;
+        app.hidden = true;
+        let mut input = egui::RawInput::default();
+        input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().minimized = Some(true);
+        let mut output = ctx.run_ui(input, |ui| app.poll(ui.ctx()));
+        output.textures_delta.clear(); // No renderer in this test.
+        assert!(!app.hidden, "the taskbar button stays hidden after the option is turned off");
     }
 
     #[test]

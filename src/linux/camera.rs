@@ -176,6 +176,7 @@ mod tests {
 
     #[test]
     fn listing_cameras_leaves_no_closed_connection_on_the_shared_provider() {
+        let _provider = super::super::DEVICE_PROVIDER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         gst::init().unwrap();
         // Where GStreamer's PipeWire plugin is installed, including Linux CI.
         let Some(provider) = gst::DeviceProviderFactory::by_name("pipewiredeviceprovider") else { return };

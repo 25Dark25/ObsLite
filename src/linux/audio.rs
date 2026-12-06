@@ -36,6 +36,8 @@ pub fn list_devices(kind: InputKind) -> Vec<Device> {
     if gst::init().is_err() || matches!(kind, InputKind::Application(_)) {
         return Vec::new();
     }
+    #[cfg(test)]
+    let _provider = super::DEVICE_PROVIDER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let monitor = audio_monitor();
     if monitor.start().is_err() {
         return Vec::new();
