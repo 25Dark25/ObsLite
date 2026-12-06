@@ -48,12 +48,15 @@ struct LoneKeys {
     /// Scan code and binding index of each key watched.
     keys: Vec<(u16, usize)>,
     held: Vec<bool>,
+    /// Whether Windows has said a held key is down: some layouts (Korean) give Right Alt and Right
+    /// Ctrl other key codes, and then only raw input tells when they are let go.
+    seen_down: Vec<bool>,
 }
 
 impl LoneKeys {
     fn new(keys: Vec<(u16, usize)>) -> Self {
         let held = vec![false; keys.len()];
-        Self { keys, held }
+        Self { keys, seen_down: held.clone(), held }
     }
 
     /// The binding index and whether it went down, for a key event that changes a watched key.
@@ -68,6 +71,7 @@ impl LoneKeys {
             return None;
         }
         self.held[watched] = down;
+        self.seen_down[watched] = false;
         Some((self.keys[watched].1, down))
     }
 
@@ -76,12 +80,20 @@ impl LoneKeys {
     }
 
     /// The binding indexes of held keys that `is_down` says are up although no release came: one
-    /// let go on another desktop (a UAC prompt, Ctrl+Alt+Del) never reaches raw input.
+    /// let go on another desktop (a UAC prompt, Ctrl+Alt+Del) never reaches raw input. Only keys
+    /// `is_down` has seen down since they were pressed.
     fn missed_releases(&mut self, is_down: impl Fn(u16) -> bool) -> Vec<usize> {
         let mut released = Vec::new();
-        for (held, &(scan_code, index)) in self.held.iter_mut().zip(&self.keys) {
-            if *held && !is_down(scan_code) {
-                *held = false;
+        for i in 0..self.keys.len() {
+            let (scan_code, index) = self.keys[i];
+            if !self.held[i] {
+                continue;
+            }
+            if is_down(scan_code) {
+                self.seen_down[i] = true;
+            } else if self.seen_down[i] {
+                self.held[i] = false;
+                self.seen_down[i] = false;
                 released.push(index);
             }
         }
@@ -269,7 +281,7 @@ impl GlobalHotkeys {
         let mut lone = Vec::new();
         for (index, binding) in bindings.iter().enumerate() {
             // A key alone only for push-to-talk, even if settings.json gives one to another hotkey.
-            if binding.id == "push-to-talk"
+            if binding.id == crate::hotkeys::PUSH_TO_TALK
                 && let Some(scan_code) = lone_scan_code(&binding.text)
             {
                 lone.push((scan_code, index));
@@ -357,6 +369,8 @@ mod tests {
         assert!(!keys.any_held());
         assert_eq!(keys.event(0x38, e0), Some((6, true)));
         assert!(keys.any_held());
+        // Windows has not said it is down yet (another layout may give it another key code).
+        assert_eq!(keys.missed_releases(|_| false), Vec::<usize>::new());
         assert_eq!(keys.missed_releases(|_| true), Vec::<usize>::new(), "still down");
         // Let go on another desktop: no release came, but Windows says it is up.
         assert_eq!(keys.missed_releases(|_| false), vec![6]);

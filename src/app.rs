@@ -1223,7 +1223,7 @@ impl App {
             (pause, Action::TogglePause, "pause", tr!("Pausar / Reanudar Grabación", "Pause / Resume Recording")),
             (screenshot, Action::Screenshot, "screenshot", tr!("Hacer captura de pantalla", "Take Screenshot")),
             (mute_mic, Action::ToggleMicMute, "mute-mic", tr!("Silenciar / Activar Mic/Aux", "Mute / Unmute Mic/Aux")),
-            (push_to_talk, Action::Talk(false), "push-to-talk", tr!("Pulsar para hablar Mic/Aux", "Push-to-Talk Mic/Aux")),
+            (push_to_talk, Action::Talk(false), hotkeys::PUSH_TO_TALK, tr!("Pulsar para hablar Mic/Aux", "Push-to-Talk Mic/Aux")),
             (replay, Action::ToggleReplay, "replay", tr!("Iniciar / Detener búfer de repetición", "Start / Stop Replay Buffer")),
             (save_replay, Action::SaveReplay, "save-replay", tr!("Guardar repetición", "Save Replay")),
         ];
