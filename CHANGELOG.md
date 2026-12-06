@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behind them. Thanks to @louisdibiasi.
 - On Windows, the preview keeps the rate set in Preview FPS when frames come a little late: at 30
   it showed about 24 pictures a second, now 29. Thanks to @louisdibiasi.
+- On Linux too, the preview keeps the rate set in Preview FPS when frames come a little late, with
+  the same rule as on Windows.
 - On Windows, a preview turned on again shows the source as it is now, even when the source
   changed while the preview was off and has stayed still since; before, it could keep showing the
   old picture. Thanks to @louisdibiasi.
