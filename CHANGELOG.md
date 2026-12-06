@@ -50,6 +50,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   @louisdibiasi.
 - On Linux, closing Settings twice quickly no longer leaves the global hotkeys not working.
   Thanks to @louisdibiasi.
+- When saving the settings in the background fails (a full disk, say), it is tried again every
+  second until it works; before, the change was only saved when Obs Lite closed normally or
+  another setting changed. Thanks to @louisdibiasi.
+- On Linux, changing the hotkeys twice in a row could, rarely, leave the previous hotkey listener
+  running, so that a hotkey press could act twice. Thanks to @louisdibiasi.
+- On Windows, with *Minimize to the system tray* on but no tray icon (it could not be created),
+  minimizing keeps the taskbar button; before, the window could only be brought back with
+  Alt+Tab. Thanks to @louisdibiasi.
+- Exporting the settings over the settings file in use through another spelling of its path (a
+  different letter case, say) no longer forgets the recording to repair after a crash. Thanks to
+  @louisdibiasi.
 
 ## [0.9.7] - 2026-12-05
 
