@@ -31,6 +31,11 @@ fn within<T: Send + 'static>(wait: std::time::Duration, work: impl FnOnce() -> T
     answered.recv_timeout(wait).ok()
 }
 
+// The camera regression temporarily gives the singleton PipeWire provider a disconnected
+// socket. Other tests must not start an audio DeviceMonitor on that provider meanwhile.
+#[cfg(test)]
+static DEVICE_PROVIDER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
