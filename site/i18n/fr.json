@@ -144,7 +144,7 @@
   "f8_t": "Suppression du bruit",
   "f8_p": "Retire le souffle du ventilateur et le bruit du clavier du micro, avec le même filtre que propose OBS Studio.",
   "f9_t": "Raccourcis globaux",
-  "f9_p": "Démarrez, arrêtez, mettez en pause, enregistrez une relecture, faites une capture ou coupez le micro depuis n'importe quel jeu ou logiciel.",
+  "f9_p": "Démarrez, arrêtez, mettez en pause, enregistrez une relecture, faites une capture, coupez le micro ou parlez en maintenant une touche (appuyer pour parler) depuis n'importe quel jeu ou logiciel.",
   "f10_tag": "Sans coupure",
   "f10_t": "Pause et reprise",
   "f10_p": "Le temps en pause n'arrive jamais dans le fichier, ni en image ni en son.",

@@ -144,7 +144,7 @@
   "f8_t": "Noise suppression",
   "f8_p": "Removes fan hum and keyboard clatter from the microphone, with the same filter OBS Studio offers.",
   "f9_t": "Global hotkeys",
-  "f9_p": "Start, stop, pause, save a replay, take a screenshot or mute the mic from inside any game or app.",
+  "f9_p": "Start, stop, pause, save a replay, take a screenshot, mute the mic or hold a key to talk (push-to-talk), from inside any game or app.",
   "f10_tag": "No gaps",
   "f10_t": "Pause and resume",
   "f10_p": "Paused time never reaches the file, in video or in audio.",

@@ -144,7 +144,7 @@
   "f8_t": "Redukcja szumów",
   "f8_p": "Usuwa szum wentylatora i stukanie klawiatury z mikrofonu, tym samym filtrem, który oferuje OBS Studio.",
   "f9_t": "Globalne skróty",
-  "f9_p": "Uruchamiaj, zatrzymuj, pauzuj, zapisuj powtórki, rób zrzuty ekranu i wyciszaj mikrofon z poziomu dowolnej gry czy programu.",
+  "f9_p": "Uruchamiaj, zatrzymuj, pauzuj, zapisuj powtórki, rób zrzuty ekranu, wyciszaj mikrofon i mów, trzymając klawisz (naciśnij, aby mówić), z poziomu dowolnej gry czy programu.",
   "f10_tag": "Bez przerw",
   "f10_t": "Pauza i wznowienie",
   "f10_p": "Czas pauzy nigdy nie trafia do pliku, ani w obrazie, ani w dźwięku.",

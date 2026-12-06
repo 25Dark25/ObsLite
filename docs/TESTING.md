@@ -1112,3 +1112,18 @@ screen, RTX 4060), release builds, a window moving a square every 16 ms on scree
 
 Not verified: Linux outside CI; a recording from the window at 30 preview fps (the self-test
 records with the same capture thread making the preview pictures).
+
+2026-12-06, release 0.9.8, Windows 11 (the release build of that branch), same PC as release 0.9.7,
+encoding on its Intel GPU (Quick Sync):
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60, 3 runs | Quick Sync; 378, 443 and 444 frames encoded, 0 lagged (the first run of a batch starts later, as for 0.9.7) |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 359 frames, 0 lagged; replay saved; 30 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| Window open, preview on (5 fps), then recording 1080p60 from the window with a square changing colour every 16 ms, 15 s each, 3 runs each alternating with the published 0.9.7 portable copy | Idle: 0.9.7 11.9 / 12.3 / 12.7 % of one core, 0.9.8 10.5 / 11.6 / 12.4 %; 99 MB private for both. Recording: 0.9.7 19.9 / 19.0 / 23.1 %, 0.9.8 25.1 / 19.8 / 19.0 %; 271 MB private for both. The same within the noise (both idle figures include meters moving with sound and an editor redrawing on screen) |
+| Hand test by the owner | Push-to-talk on Right Alt with an administrator window in front, typing AltGr characters, and a recording heard only while the key was held; Preview FPS; *File › Check for updates…* |
+| Executable | 8,262,656 bytes (0.9.7 as published: 8,233,472) |
+| Automated tests and clippy | 170 passed (three ignored) on Windows; clippy clean; CI green on Windows and Linux |
+
+Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, and Linux
+outside CI (push-to-talk with a desktop's portal; the Flatpak is built and validated there).

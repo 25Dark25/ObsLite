@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-06
+
 ### Added
 
 - Push-to-talk for Mic/Aux: a new hotkey in Settings › Hotkeys. With one set, Mic/Aux is heard
@@ -626,7 +628,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...HEAD
+[0.9.8]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...v0.9.5
