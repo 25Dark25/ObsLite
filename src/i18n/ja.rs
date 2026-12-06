@@ -1,6 +1,7 @@
 //! Japanese.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("Could not save the settings: {}", "設定を保存できませんでした: {}"),
     ("Check for updates…", "更新を確認…"),
     ("Checking for updates…", "更新を確認中…"),
     ("Obs Lite is up to date.", "Obs Lite は最新です。"),

@@ -1,6 +1,7 @@
 //! Brazilian Portuguese.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("Could not save the settings: {}", "Não foi possível salvar as configurações: {}"),
     ("Check for updates…", "Verificar atualizações…"),
     ("Checking for updates…", "Verificando atualizações…"),
     ("Obs Lite is up to date.", "O Obs Lite está atualizado."),

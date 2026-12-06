@@ -333,8 +333,9 @@ impl Config {
     }
 
     /// Whether the settings reached disk; a failed background save can be retried.
-    pub fn save(&mut self) -> bool {
-        path().is_some_and(|p| self.save_to(p).is_ok())
+    pub fn save(&mut self) -> std::io::Result<()> {
+        let path = path().ok_or_else(|| std::io::Error::other("settings path unavailable"))?;
+        self.save_to(path)
     }
 
     /// Another obs-lite may run with the same settings and have started a recording since this

@@ -661,7 +661,7 @@ impl App {
         self.status = None;
         // Saved now, so the next start can repair the file if Obs Lite stops while writing it.
         self.config.last_recording = Some(path);
-        self.config.save();
+        let _ = self.config.save();
     }
 
     fn start_replay(&mut self, ctx: &egui::Context) {
@@ -1244,7 +1244,9 @@ impl App {
             let ctx = self.ctx.clone();
             self.restart_preview(&ctx);
         }
-        self.config.save();
+        if let Err(e) = self.config.save() {
+            self.set_status(tr!("No se pudieron guardar los ajustes: {}", "Could not save the settings: {}", e), None, true);
+        }
     }
 
     /// Saves the settings once a second when they changed (a volume, a mute, the region…):
@@ -1255,7 +1257,7 @@ impl App {
         }
         self.settings_checked = Instant::now();
         let Ok(now) = serde_json::to_string(&self.config) else { return };
-        if now != self.saved_settings && self.config.save() {
+        if now != self.saved_settings && self.config.save().is_ok() {
             self.saved_settings = serde_json::to_string(&self.config).unwrap_or(now);
         }
     }
@@ -2059,7 +2061,7 @@ impl App {
             });
         if skip {
             self.config.skipped_version = Some(release.version.clone());
-            self.config.save();
+            let _ = self.config.save();
         }
         #[cfg(windows)]
         if let Some(installer) = start {
@@ -2295,10 +2297,10 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Saved first, in case finishing the recording hangs.
-        self.config.save();
+        let _ = self.config.save();
         if let Some(path) = finish_on_exit(std::mem::replace(&mut self.rec, RecState::Idle)) {
             self.recording_finished(&path);
-            self.config.save();
+            let _ = self.config.save();
         }
         for job in self.jobs.drain(..) {
             let _ = job.join();
@@ -3089,7 +3091,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut app = test_app();
-        assert!(app.config.save());
+        app.config.save().unwrap();
         app.saved_settings = serde_json::to_string(&app.config).unwrap();
         app.config.system_volume = 0.25;
         // The settings disk is temporarily unwritable. Its old contents must remain.
@@ -3106,6 +3108,34 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(during_failure, 1.0);
         assert_eq!(after_retry, 0.25, "the failed write was marked saved and never retried");
+    }
+
+    #[test]
+    fn applying_settings_reports_a_failed_write_and_the_new_choice_can_be_saved_later() {
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut app = test_app();
+        app.config.save().unwrap();
+        let before = app.config.replay_seconds;
+        app.saved_settings = serde_json::to_string(&app.config).unwrap();
+        let blocked = path.with_extension(format!("{}.new", std::process::id()));
+        std::fs::create_dir(&blocked).unwrap();
+
+        let mut draft = app.config.clone();
+        draft.replay_seconds = before + 5;
+        app.apply_settings(draft);
+        let reported = app.status.as_ref().is_some_and(|status| status.error);
+        let during_failure = Config::load().replay_seconds;
+        std::fs::remove_dir(&blocked).unwrap();
+
+        app.settings_checked -= Duration::from_secs(2);
+        app.save_changed_settings();
+        let saved_later = Config::load().replay_seconds;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(during_failure, before, "the previous file should still be readable");
+        assert_eq!(saved_later, before + 5, "the draft should still be retried after a failure");
+        assert!(reported, "applying settings did not report the write failure");
     }
 
     #[test]

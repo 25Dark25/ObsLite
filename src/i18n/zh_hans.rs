@@ -1,6 +1,7 @@
 //! Chinese (Simplified).
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("Could not save the settings: {}", "无法保存设置：{}"),
     ("Check for updates…", "检查更新…"),
     ("Checking for updates…", "正在检查更新…"),
     ("Obs Lite is up to date.", "Obs Lite 已是最新版本。"),
