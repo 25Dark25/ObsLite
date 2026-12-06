@@ -54,8 +54,8 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Formats | H.264 + AAC in MP4 | H.264, HEVC, AV1… in MP4, MKV, MOV… |
 | Interface languages | 11 | many |
 
-The sizes are OBS Studio 33.0 from Flathub and Obs Lite 0.5.0, both on the same runtime
-(`org.freedesktop.Platform` 26.08), measured with `flatpak info` on 2026-10-27. Memory and CPU were
+The sizes are OBS Studio 33.0 from Flathub (2026-10-27) and Obs Lite 0.9.8 (2026-12-06), both on
+the same runtime (`org.freedesktop.Platform` 26.08), measured with `flatpak info`. Memory and CPU were
 measured on 2026-10-29 on the laptop above, Obs Lite built from `main`: both showing and then
 recording the whole screen with its audio, with VA-API on the Intel GPU at 12 Mbit/s, a keyframe
 every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less memory.

@@ -1121,6 +1121,8 @@ encoding on its Intel GPU (Quick Sync):
 | Self-test 8 s 1080p60, 3 runs | Quick Sync; 378, 443 and 444 frames encoded, 0 lagged (the first run of a batch starts later, as for 0.9.7) |
 | Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 359 frames, 0 lagged; replay saved; 30 preview pictures, the last 640×360; a 1920×1080 screenshot |
 | Window open, preview on (5 fps), then recording 1080p60 from the window with a square changing colour every 16 ms, 15 s each, 3 runs each alternating with the published 0.9.7 portable copy | Idle: 0.9.7 11.9 / 12.3 / 12.7 % of one core, 0.9.8 10.5 / 11.6 / 12.4 %; 99 MB private for both. Recording: 0.9.7 19.9 / 19.0 / 23.1 %, 0.9.8 25.1 / 19.8 / 19.0 %; 271 MB private for both. The same within the noise (both idle figures include meters moving with sound and an editor redrawing on screen) |
+| Window open, preview on, every other window minimized so nothing on screen moves, 15 s, 3 runs each alternating | 0.9.7 11.6 / 11.7 / 11.8 % of one core, 0.9.8 11.9 / 12.9 / 13.8 %, both with the microphone's meter moving with the room's sound; 0.9.8 with the microphone off: 5.2 / 5.7 % (about 0.3 % of 16 threads, as in the README). 98–99 MB private for both |
+| Flatpak (CI) | 13,967,360 bytes installed (13.3 MB, as in the README and the website) |
 | Hand test by the owner | Push-to-talk on Right Alt with an administrator window in front, typing AltGr characters, and a recording heard only while the key was held; Preview FPS; *File › Check for updates…* |
 | Executable | 8,262,656 bytes (0.9.7 as published: 8,233,472) |
 | Automated tests and clippy | 170 passed (three ignored) on Windows; clippy clean; CI green on Windows and Linux |
