@@ -177,12 +177,14 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Update notice**: at start-up it asks GitHub for the latest release and, if there is a newer
   one, says so in a dialog (and in the status bar) with a link to the
   [website](https://25dark25.github.io/ObsLite/), which offers the same kind of file: the
-  installer if Obs Lite was installed with it, otherwise the portable zip. A copy installed with
-  the installer also offers *Update now*: it downloads the new installer, checks it against its
-  SHA-256 published by GitHub, closes, installs it with only a progress bar and opens again (not
-  while recording or while the replay buffer runs), and *Web* next to it for the website. "Don't
+  installer if Obs Lite was installed with it, otherwise the portable zip.
+  *File › Check for updates…* checks again on Windows, even with the start-up check off, and
+  reports a failed check or that the app is up to date. It also shows a release you skipped.
+  A copy installed with the installer also offers *Update now*: it downloads the new installer,
+  checks it against its SHA-256 published by GitHub, closes, installs it with only a progress bar
+  and opens again (not while recording or while the replay buffer runs), and *Web* next to it for the website. "Don't
   remind me" stops the dialog until the next release; the status-bar link opens it again. Nothing is downloaded unless
-  asked; Settings › General turns the check off.
+  asked; Settings › General turns the start-up check off.
 - Sharp preview at 5 fps (up to 30 in Settings › Video, which uses more CPU; recordings are not
   affected): frames are scaled down to the size the preview is drawn at, averaging every pixel,
   so text stays legible.

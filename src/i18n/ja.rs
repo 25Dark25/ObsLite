@@ -1,6 +1,12 @@
 //! Japanese.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("Check for updates…", "更新を確認…"),
+    ("Checking for updates…", "更新を確認中…"),
+    ("Obs Lite is up to date.", "Obs Lite は最新です。"),
+    ("Could not check for updates: {}", "更新を確認できませんでした: {}"),
+    ("The update check stopped.", "更新の確認が停止しました。"),
+
     ("OK", "OK"),
     ("Cancel", "キャンセル"),
     ("Tray icon unavailable: {}", "トレイアイコンを使用できません: {}"),

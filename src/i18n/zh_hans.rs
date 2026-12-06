@@ -1,6 +1,12 @@
 //! Chinese (Simplified).
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("Check for updates…", "检查更新…"),
+    ("Checking for updates…", "正在检查更新…"),
+    ("Obs Lite is up to date.", "Obs Lite 已是最新版本。"),
+    ("Could not check for updates: {}", "无法检查更新：{}"),
+    ("The update check stopped.", "更新检查已停止。"),
+
     ("OK", "确定"),
     ("Cancel", "取消"),
     ("Tray icon unavailable: {}", "托盘图标不可用：{}"),
