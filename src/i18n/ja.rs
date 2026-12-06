@@ -41,6 +41,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Pause / Resume Recording", "録画一時停止 / 再開"),
     ("Take Screenshot", "スクリーンショットを撮る"),
     ("Mute / Unmute Mic/Aux", "マイク/AUX ミュート / ミュート解除"),
+    ("Push-to-Talk Mic/Aux", "マイク/AUX プッシュツートーク"),
+    ("Push-to-Talk has no key on the desktop: Mic/Aux is always heard", "プッシュツートークにデスクトップのキーがありません：マイク/AUX は常に聞こえます"),
     ("Start / Stop Replay Buffer", "リプレイバッファー開始 / 停止"),
     ("Save Replay", "リプレイを保存"),
     (

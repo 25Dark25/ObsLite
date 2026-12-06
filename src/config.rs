@@ -111,6 +111,8 @@ pub struct Hotkeys {
     pub pause: Option<String>,
     pub screenshot: Option<String>,
     pub mute_mic: Option<String>,
+    /// Held down, Mic/Aux is heard; while one is set, Mic/Aux is silent otherwise.
+    pub push_to_talk: Option<String>,
     pub replay: Option<String>,
     pub save_replay: Option<String>,
 }
@@ -122,6 +124,7 @@ impl Default for Hotkeys {
             pause: Some("Ctrl+Alt+P".into()),
             screenshot: None,
             mute_mic: None,
+            push_to_talk: None,
             replay: None,
             save_replay: None,
         }

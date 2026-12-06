@@ -41,6 +41,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Pause / Resume Recording", "Pausar / Retomar gravação"),
     ("Take Screenshot", "Fazer captura de tela"),
     ("Mute / Unmute Mic/Aux", "Silenciar / Ativar som do Mic/Aux"),
+    ("Push-to-Talk Mic/Aux", "Pressione para falar Mic/Aux"),
+    ("Push-to-Talk has no key on the desktop: Mic/Aux is always heard", "Pressione para falar não tem tecla na área de trabalho: o Mic/Aux sempre é ouvido"),
     ("Start / Stop Replay Buffer", "Iniciar / Parar buffer de replay"),
     ("Save Replay", "Salvar replay"),
     (

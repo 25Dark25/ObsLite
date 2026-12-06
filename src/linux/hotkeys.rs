@@ -2,12 +2,14 @@
 //! presses, so it owns the shortcuts: obs-lite proposes its combinations and the desktop may
 //! ask the user to confirm or change them.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::thread;
+use std::time::Duration;
 
 use ashpd::desktop::{CreateSessionOptions, Session};
 use ashpd::desktop::global_shortcuts::{GlobalShortcuts as Portal, NewShortcut};
@@ -76,12 +78,14 @@ struct State {
     generation: AtomicU64,
     enabled: AtomicBool,
     ids: Mutex<Vec<&'static str>>,
-    on_press: Box<dyn Fn(usize) + Send + Sync>,
+    on_key: Box<dyn Fn(usize, bool) + Send + Sync>,
     /// The portal session of the newest binding; it is closed when the next one starts, so
     /// only one session ever reports activations.
     session: Mutex<Option<Arc<Session<Portal>>>>,
     /// Why the newest binding failed, for the UI to show once.
     error: Mutex<Option<String>>,
+    /// The bindings (by index) the desktop left without a key, for the UI to take once.
+    unassigned: Mutex<Vec<usize>>,
     /// Wakes the listener of the newest binding when a newer one replaces it.
     waker: Mutex<Option<Waker>>,
 }
@@ -122,18 +126,19 @@ pub struct GlobalHotkeys {
 }
 
 impl GlobalHotkeys {
-    /// Checks that the desktop offers the portal; `on_press` gets the index (in the last
-    /// `bind`) of an activated shortcut.
-    pub fn new(on_press: impl Fn(usize) + Send + Sync + 'static) -> Result<Self, String> {
+    /// Checks that the desktop offers the portal; `on_key` gets the index (in the last `bind`)
+    /// of a shortcut and whether it was pressed (`true`) or let go.
+    pub fn new(on_key: impl Fn(usize, bool) + Send + Sync + 'static) -> Result<Self, String> {
         pollster::block_on(Portal::new()).map_err(|e| e.to_string())?;
         Ok(Self {
             state: Arc::new(State {
                 generation: AtomicU64::new(0),
                 enabled: AtomicBool::new(false),
                 ids: Mutex::new(Vec::new()),
-                on_press: Box::new(on_press),
+                on_key: Box::new(on_key),
                 session: Mutex::new(None),
                 error: Mutex::new(None),
+                unassigned: Mutex::new(Vec::new()),
                 waker: Mutex::new(None),
             }),
         })
@@ -145,15 +150,18 @@ impl GlobalHotkeys {
         let generation = self.state.supersede();
         let mut failed = Vec::new();
         let mut shortcuts = Vec::new();
+        let mut proposed = Vec::new();
         for binding in bindings {
             match trigger(&binding.text) {
                 Some(trigger) => {
                     shortcuts.push(NewShortcut::new(binding.id, binding.description.clone()).preferred_trigger(trigger.as_str()));
+                    proposed.push(binding.id);
                 }
                 None => failed.push(binding.text.clone()),
             }
         }
         *self.state.ids.lock().unwrap() = bindings.iter().map(|b| b.id).collect();
+        self.state.unassigned.lock().unwrap().clear();
         self.state.enabled.store(true, Ordering::Release);
         if shortcuts.is_empty() {
             // None left: the desktop must stop taking the old combinations from other apps.
@@ -164,7 +172,7 @@ impl GlobalHotkeys {
             let state = self.state.clone();
             thread::spawn(move || {
                 // A newer binding closes this one's session, which may fail it: not worth telling.
-                if let Err(e) = pollster::block_on(listen(&state, generation, shortcuts))
+                if let Err(e) = pollster::block_on(listen(&state, generation, shortcuts, proposed))
                     && state.generation.load(Ordering::Acquire) == generation
                 {
                     *state.error.lock().unwrap() = Some(e.to_string());
@@ -183,9 +191,31 @@ impl GlobalHotkeys {
     pub fn take_error(&self) -> Option<String> {
         self.state.error.lock().unwrap().take()
     }
+
+    /// The bindings (by index in the last `bind`) the desktop left without a key, told once.
+    pub fn take_unassigned(&self) -> Vec<usize> {
+        std::mem::take(&mut *self.state.unassigned.lock().unwrap())
+    }
 }
 
-async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>) -> ashpd::Result<()> {
+/// The proposed shortcuts the desktop's answer gives no key: left out, or with an empty
+/// trigger (the user cleared it in the desktop's dialog, or it is taken).
+fn without_a_key<'a>(proposed: &[&'a str], answer: &[(&str, &str)]) -> Vec<&'a str> {
+    proposed.iter().copied().filter(|id| !answer.iter().any(|(given, trigger)| given == id && !trigger.is_empty())).collect()
+}
+
+/// Whether an event of shortcut `id` at `time` is newer than the last one passed on for it, and
+/// so is passed on. Presses and releases come in two streams, and a quick tap can have both
+/// waiting at once, in either order: a release overtaken by its press would keep Mic/Aux on.
+fn in_order(last: &mut HashMap<String, Duration>, id: &str, time: Duration) -> bool {
+    if last.get(id).is_some_and(|&newest| time < newest) {
+        return false;
+    }
+    last.insert(id.to_owned(), time);
+    true
+}
+
+async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>, proposed: Vec<&'static str>) -> ashpd::Result<()> {
     let Ok(previous) = take_current_session(&state.session, &state.generation, generation) else { return Ok(()) };
     if let Some(previous) = previous {
         let _ = previous.close().await;
@@ -203,18 +233,30 @@ async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>) -> 
         }
         *stored = Some(session.clone());
     }
-    let mut activated = portal.receive_activated().await?;
-    portal.bind_shortcuts(&session, &shortcuts, None, Default::default()).await?.response()?;
-    loop {
-        // Until a newer binding replaces this one (and closes its session): waiting for the next
-        // activation alone kept the thread, and the stream, until the next shortcut press.
-        let Either::Left((Some(event), _)) = select(activated.next(), Superseded { state, generation }).await else { break };
-        if !state.enabled.load(Ordering::Acquire) {
+    let pressed = portal.receive_activated().await?.map(|event| (event.shortcut_id().to_owned(), event.timestamp(), true));
+    let released = portal.receive_deactivated().await?.map(|event| (event.shortcut_id().to_owned(), event.timestamp(), false));
+    let mut events = futures_util::stream::select(pressed, released);
+    let bound = portal.bind_shortcuts(&session, &shortcuts, None, Default::default()).await?.response()?;
+    let answer: Vec<(&str, &str)> = bound.shortcuts().iter().map(|s| (s.id(), s.trigger_description())).collect();
+    let missing = without_a_key(&proposed, &answer);
+    {
+        // Only for the current binding: `bind` replaces the ids, then clears this, under the
+        // same lock order, so an older listener answered late cannot leave its indexes here.
+        let ids = state.ids.lock().unwrap();
+        if state.generation.load(Ordering::Acquire) == generation && !missing.is_empty() {
+            *state.unassigned.lock().unwrap() = missing.iter().filter_map(|id| ids.iter().position(|known| known == id)).collect();
+        }
+    }
+    let mut last = HashMap::new();
+    // Until a newer binding replaces this one (and closes its session): waiting for the next
+    // activation alone kept the thread, and the stream, until the next shortcut press.
+    while let Either::Left((Some((id, time, down)), _)) = select(events.next(), Superseded { state, generation }).await {
+        if !state.enabled.load(Ordering::Acquire) || !in_order(&mut last, &id, time) {
             continue;
         }
-        let index = state.ids.lock().unwrap().iter().position(|id| *id == event.shortcut_id());
+        let index = state.ids.lock().unwrap().iter().position(|known| *known == id);
         if let Some(index) = index {
-            (state.on_press)(index);
+            (state.on_key)(index, down);
         }
     }
     Ok(())
@@ -260,6 +302,26 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_the_desktop_gave_no_key_is_told() {
+        let proposed = ["record", "push-to-talk", "pause"];
+        // Push-to-talk cleared in the desktop's dialog; pause left out of its answer.
+        let answer = [("record", "Ctrl+Alt+R"), ("push-to-talk", "")];
+        assert_eq!(without_a_key(&proposed, &answer), ["push-to-talk", "pause"]);
+        assert!(without_a_key(&proposed, &[("record", "a"), ("push-to-talk", "b"), ("pause", "c")]).is_empty());
+    }
+
+    #[test]
+    fn a_release_overtaken_by_its_press_is_dropped() {
+        let mut last = HashMap::new();
+        // A tap whose release came out of its stream first: the late press is older, dropped.
+        assert!(in_order(&mut last, "push-to-talk", Duration::from_millis(120)));
+        assert!(!in_order(&mut last, "push-to-talk", Duration::from_millis(100)));
+        // The next press is newer; another shortcut keeps its own order.
+        assert!(in_order(&mut last, "push-to-talk", Duration::from_millis(300)));
+        assert!(in_order(&mut last, "record", Duration::from_millis(50)));
+    }
+
+    #[test]
     fn a_replaced_listener_is_woken_at_once() {
         struct Woken(AtomicBool);
         impl std::task::Wake for Woken {
@@ -271,9 +333,10 @@ mod tests {
             generation: AtomicU64::new(1),
             enabled: AtomicBool::new(true),
             ids: Mutex::new(Vec::new()),
-            on_press: Box::new(|_| {}),
+            on_key: Box::new(|_, _| {}),
             session: Mutex::new(None),
             error: Mutex::new(None),
+            unassigned: Mutex::new(Vec::new()),
             waker: Mutex::new(None),
         };
         let woken = Arc::new(Woken(AtomicBool::new(false)));

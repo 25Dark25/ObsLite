@@ -96,6 +96,8 @@ cargo test --locked
 | `win::hotkeys::text_round_trips_to_a_registrable_hotkey` | Windows only: "Ctrl+Alt+R" in the settings becomes the right registered hotkey. |
 | `win::hotkeys::invalid_text_is_rejected` | Windows only: malformed hotkeys in the settings are ignored. |
 | `linux::hotkeys::hotkeys_become_portal_triggers` | Linux only: "Ctrl+Alt+R" becomes the shortcut text the desktop expects ("CTRL+ALT+r"); unknown modifiers are rejected. |
+| `linux::hotkeys::a_shortcut_the_desktop_gave_no_key_is_told` | Linux only: a proposed shortcut that the desktop's answer leaves out, or gives an empty trigger, is reported as having no key (push-to-talk then lets Mic/Aux through). |
+| `linux::hotkeys::a_release_overtaken_by_its_press_is_dropped` | Linux only: presses and releases come in two streams; an event older than the last one passed on for the same shortcut is dropped, so a quick tap cannot leave push-to-talk held. |
 | `linux::hotkeys::a_late_listener_cannot_take_the_newer_bindings_session` | Linux only: a delayed listener from an old binding cannot take and close the current binding's session; the next current listener can still replace it. No desktop portal is needed. |
 | `capture::bgra_rows_with_padding_become_packed_rgba` | Screenshot read-back handles padded GPU rows. |
 | `capture::png_round_trips` | Screenshots are valid PNG with the right pixels. |
@@ -140,6 +142,9 @@ cargo test --locked
 | `app::a_new_release_opens_the_dialog_unless_skipped` | A newer release opens the update dialog unless the user chose not to be reminded of that version; the status-bar link shows either way. |
 | `app::update_dialog_buttons_stay_inside_it_in_every_language` | In every language, with and without *Update now* and after a long download error, nothing in the update dialog starts left of its title or ends beyond its maximum width (440 points): the buttons fit and long texts wrap; *Update now* is drawn only when the release has an installer for this copy, and not after a failure. |
 | `app::a_failed_update_download_is_told` | A failed download or a SHA-256 mismatch is shown in the dialog, with the reason. |
+| `app::push_to_talk_acts_on_press_and_release_the_others_on_press` | The push-to-talk hotkey acts when pressed and when let go; every other hotkey only when pressed, so letting go of Start / Stop does not stop what it started. |
+| `app::push_to_talk_lets_the_mic_through_only_while_held` | With push-to-talk set, the running Mic/Aux input gets its volume only while the hotkey is held, and a restarted one starts with the same; a muted Mic/Aux stays muted while it is held; with the hotkeys let go (Settings open) it is heard again, and push-to-talk starts again with its hotkey up. |
+| `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds, or set where global hotkeys are unavailable, does not leave Mic/Aux silent for good. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
 | `app::ok_in_settings_keeps_a_microphone_mute_changed_since_it_opened` | A mute hotkey after the settings draft was taken stays in effect when OK applies the edited preferences. |
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |

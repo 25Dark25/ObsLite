@@ -61,18 +61,17 @@ pub struct GlobalHotkeys {
 }
 
 impl GlobalHotkeys {
-    /// Starts listening; `on_press` gets the index (in the last `bind`) of a pressed hotkey.
-    pub fn new(on_press: impl Fn(usize) + Send + Sync + 'static) -> Result<Self, String> {
+    /// Starts listening; `on_key` gets the index (in the last `bind`) of a hotkey and whether it
+    /// was pressed (`true`) or let go. Letting go is noticed by checking the key every 50 ms,
+    /// only while it is held.
+    pub fn new(on_key: impl Fn(usize, bool) + Send + Sync + 'static) -> Result<Self, String> {
         let manager = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
         let bound: Arc<Mutex<Vec<(HotKey, usize)>>> = Arc::default();
         let handler_bound = bound.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
-            if event.state != HotKeyState::Pressed {
-                return;
-            }
             let index = handler_bound.lock().unwrap().iter().find(|(hotkey, _)| hotkey.id() == event.id).map(|(_, i)| *i);
             if let Some(index) = index {
-                on_press(index);
+                on_key(index, event.state == HotKeyState::Pressed);
             }
         }));
         Ok(Self { manager, bound })
@@ -96,6 +95,11 @@ impl GlobalHotkeys {
     /// Registration happens in `bind`, which reports failures itself.
     pub fn take_error(&self) -> Option<String> {
         None
+    }
+
+    /// Every registered hotkey has its key (see `bind`).
+    pub fn take_unassigned(&self) -> Vec<usize> {
+        Vec::new()
     }
 
     /// Releases every hotkey, so the combinations reach the focused window again.

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Push-to-talk for Mic/Aux: a new hotkey in Settings › Hotkeys. With one set, Mic/Aux is heard
+  only while its key is held, and its meter is grey otherwise; a muted Mic/Aux stays muted while
+  it is held. It costs nothing while the key is up: on Windows the key is checked every 50 ms only
+  while it is held, so the microphone goes silent at most 50 ms after it is let go. If the hotkey
+  cannot be registered, or the desktop gives it no key, Mic/Aux is heard as before and the status
+  line says so. On Linux it needs a desktop that tells when a shortcut is let go; otherwise
+  Mic/Aux stays on after the first press.
+
 ### Fixed
 
 - When saving the settings fails just as a recording starts (a full disk, or another program
