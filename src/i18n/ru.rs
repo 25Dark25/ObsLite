@@ -1,7 +1,6 @@
 //! Russian.
 
 pub const TEXT: &[(&str, &str)] = &[
-    ("the audio input stopped sending samples", "аудиовход перестал передавать отсчёты"),
     ("OK", "ОК"),
     ("Cancel", "Отмена"),
     ("Tray icon unavailable: {}", "Значок в системном трее недоступен: {}"),
@@ -174,6 +173,7 @@ pub const TEXT: &[(&str, &str)] = &[
         "Источник больше недоступен; буфер повтора остановлен.",
     ),
     ("the camera stopped sending pictures", "камера перестала передавать изображение"),
+    ("the audio input stopped sending sound", "аудиовход перестал передавать звук"),
     ("Standard Quality, Small File Size", "Стандартное качество, маленький размер файла"),
     ("High Quality, Medium File Size", "Высокое качество, средний размер файла"),
     ("Indistinguishable Quality, Large File Size", "Неотличимое качество, большой размер файла"),

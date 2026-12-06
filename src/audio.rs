@@ -181,7 +181,7 @@ impl Input {
                     let result = capture(&shared);
                     if !shared.stopped() {
                         let why = result.err().unwrap_or_else(|| {
-                            tr!("la entrada de audio dejó de enviar muestras", "the audio input stopped sending samples").to_owned()
+                            tr!("la entrada de audio dejó de enviar sonido", "the audio input stopped sending sound").to_owned()
                         });
                         *shared.error.lock().unwrap() = Some(why);
                     }

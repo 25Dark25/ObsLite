@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux, with the language left to the system, Obs Lite uses the first language of the
   desktop's list that it has: with Swedish and then German, it shows German instead of English.
   English listed before German still gets English. Thanks to @louisdibiasi.
+- Exporting the settings over the settings file in use (a portable copy) now says when it fails,
+  instead of "Settings exported" while the old file stays. Thanks to @louisdibiasi.
+- OK in Settings no longer undoes what changed while it was open: during a recording, a Mic/Aux
+  muted with its hotkey went back to unmuted on screen while it stayed muted in the recording.
+  Thanks to @louisdibiasi.
+- On Linux, a sound input that ends by itself shows Error, and is started again by OK in
+  Settings or the next recording; before, it looked fine and recorded silence. Thanks to
+  @louisdibiasi.
+- On Linux, closing Settings twice quickly no longer leaves the global hotkeys not working.
+  Thanks to @louisdibiasi.
 
 ## [0.9.7] - 2026-12-05
 

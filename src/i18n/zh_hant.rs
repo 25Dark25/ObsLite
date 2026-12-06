@@ -1,7 +1,6 @@
 //! Chinese (Traditional).
 
 pub const TEXT: &[(&str, &str)] = &[
-    ("the audio input stopped sending samples", "音訊輸入已停止傳送取樣"),
     ("OK", "確定"),
     ("Cancel", "取消"),
     ("Tray icon unavailable: {}", "系統匣圖示無法使用：{}"),
@@ -153,6 +152,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("The source is no longer available; saving…", "該來源已無法使用；正在儲存…"),
     ("The source is no longer available; replay buffer stopped.", "該來源已無法使用；重播緩衝已停止。"),
     ("the camera stopped sending pictures", "攝影機不再傳送畫面"),
+    ("the audio input stopped sending sound", "音訊輸入不再傳送聲音"),
     ("Standard Quality, Small File Size", "標準品質，檔案較小"),
     ("High Quality, Medium File Size", "高品質，檔案中等"),
     ("Indistinguishable Quality, Large File Size", "幾乎無損的品質，檔案較大"),
