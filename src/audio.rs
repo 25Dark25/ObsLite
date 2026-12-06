@@ -195,9 +195,15 @@ impl Input {
 
 #[cfg(test)]
 impl Input {
-    /// An input with no device behind it, for tests elsewhere.
+    /// An input with no device behind it, for tests elsewhere. It runs until stopped, as a
+    /// working one does: ending by itself would count as a failed input.
     pub(crate) fn idle(kind: InputKind) -> Self {
-        Self::start_with(kind, None, 1.0, None, |_| Ok(()))
+        Self::start_with(kind, None, 1.0, None, |shared| {
+            while !shared.stopped() {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Ok(())
+        })
     }
 }
 
