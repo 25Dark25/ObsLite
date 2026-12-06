@@ -110,7 +110,7 @@ struct Status {
     error: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum SettingsPage {
     General,
     Output,
@@ -2155,11 +2155,13 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     // A folder granted through the folder picker (in the Linux sandbox) shows
                     // where it really is, which cannot be typed back in: only Browse changes it.
                     let editable = shown == c.output_dir;
-                    let field = egui::TextEdit::singleline(&mut path).desired_width(290.0).interactive(editable);
+                    let browse = tr!("Examinar", "Browse");
+                    let width = fit(ui, 290.0, button_width(ui, browse));
+                    let field = egui::TextEdit::singleline(&mut path).desired_width(width).interactive(editable);
                     if ui.add(field).changed() {
                         c.output_dir = PathBuf::from(path);
                     }
-                    if ui.button(tr!("Examinar", "Browse")).clicked()
+                    if ui.button(browse).clicked()
                         && let Some(dir) = file_dialog(frame).set_directory(&c.output_dir).pick_folder()
                     {
                         c.output_dir = dir;
@@ -2753,11 +2755,24 @@ fn combo<T: Copy + PartialEq>(
     label: impl Fn(T) -> String,
     width: f32,
 ) {
-    ComboBox::from_id_salt(id).width(width).selected_text(label(*value)).show_ui(ui, |ui| {
+    ComboBox::from_id_salt(id).width(fit(ui, width, 0.0)).selected_text(label(*value)).show_ui(ui, |ui| {
         for &option in options {
             ui.selectable_value(value, option, label(option));
         }
     });
+}
+
+/// `wanted` wide, or less when the row has no room for it and for `then` after it: a long label
+/// in some languages must not widen the Settings dialog.
+fn fit(ui: &egui::Ui, wanted: f32, then: f32) -> f32 {
+    let room = ui.available_width() - if then > 0.0 { then + ui.spacing().item_spacing.x } else { 0.0 };
+    wanted.min(room).max(0.0)
+}
+
+/// How wide a button with `text` is.
+fn button_width(ui: &egui::Ui, text: &str) -> f32 {
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
+    galley.size().x + 2.0 * ui.spacing().button_padding.x
 }
 
 /// OBS-style device picker: "(Por defecto)", "Deshabilitado" or a specific device.
@@ -2772,7 +2787,7 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
             .and_then(|id| devices.iter().find(|d| &d.id == id))
             .map_or(default.to_owned(), |d| d.name.clone())
     };
-    ComboBox::from_id_salt(id).width(330.0).truncate().selected_text(current).show_ui(ui, |ui| {
+    ComboBox::from_id_salt(id).width(fit(ui, 330.0, 0.0)).truncate().selected_text(current).show_ui(ui, |ui| {
         if ui.selectable_label(*enabled && device.is_none(), default).clicked() {
             (*enabled, *device) = (true, None);
         }
@@ -2863,7 +2878,9 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
         } else {
             slot.clone().unwrap_or_else(|| tr!("(ninguno)", "(none)").to_owned())
         };
-        let button = Button::new(RichText::new(text).monospace()).min_size(vec2(220.0, 24.0));
+        // A rare very long combination still shows whole, the dialog growing for it.
+        let width = fit(ui, 220.0, button_width(ui, "×"));
+        let button = Button::new(RichText::new(text).monospace()).min_size(vec2(width, 24.0));
         if ui.add(button.fill(if waiting { PRIMARY } else { GREY4 })).clicked() {
             *capturing = Some(row);
         }
@@ -3491,6 +3508,45 @@ mod tests {
         match &app.updating {
             Updating::Failed(e) => assert_eq!(e, "Could not download the update: the file does not match its SHA-256"),
             _ => panic!("not failed"),
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn the_settings_dialog_keeps_its_width_on_every_page_in_every_language() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let pages = [SettingsPage::General, SettingsPage::Output, SettingsPage::Audio, SettingsPage::Video, SettingsPage::Hotkeys];
+        // The Hotkeys page also while its first and last rows wait for a key.
+        let cases = pages.map(|page| (page, None)).into_iter().chain([(SettingsPage::Hotkeys, Some(0)), (SettingsPage::Hotkeys, Some(6))]);
+        let cases: Vec<_> = cases.collect();
+        for language in Language::ALL {
+            i18n::set(language);
+            let mut widths = Vec::new();
+            for &(page, capturing) in &cases {
+                let mut app = test_app();
+                app.settings = Some(SettingsDialog { draft: Config::default(), page, capturing });
+                let ctx = egui::Context::default();
+                let frame = eframe::Frame::_new_kittest();
+                let mut shapes = Vec::new();
+                // The first passes size the dialog.
+                for _ in 0..4 {
+                    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), ..Default::default() };
+                    let mut output = ctx.run_ui(input, |ui| app.settings_dialog(ui.ctx(), &frame));
+                    output.textures_delta.clear(); // no renderer
+                    shapes = output.shapes;
+                }
+                let rect = ctx.memory(|m| m.area_rect(egui::Id::unique("settings"))).expect("the dialog was shown");
+                widths.push(rect.width());
+                let mut pending: Vec<egui::Shape> = shapes.into_iter().map(|c| c.shape).collect();
+                while let Some(shape) = pending.pop() {
+                    match shape {
+                        egui::Shape::Vec(inner) => pending.extend(inner),
+                        egui::Shape::Text(t) => assert!(!t.galley.elided, "{language:?} {page:?}: {:?} is cut", t.galley.text()),
+                        _ => {}
+                    }
+                }
+            }
+            assert!(widths.iter().all(|&w| w == widths[0]), "{language:?}: {widths:?}");
         }
         i18n::set(Language::Spanish);
     }

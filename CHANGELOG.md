@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the settings file cannot be written, OK in Settings now says so in the status bar instead
   of closing as if it worked. The choices still apply, are saved as soon as the file can be
   written, and the message then goes away. Thanks to @louisdibiasi.
+- The Settings dialog keeps its width on every page: in some languages a page with long labels
+  (Audio in Russian or Spanish, Output and Hotkeys in French) made it wider than the others. The
+  German and French text shown while a hotkey waits for its keys is shorter, to fit.
 
 ## [0.9.8] - 2026-12-06
 
