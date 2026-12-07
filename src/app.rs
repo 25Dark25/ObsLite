@@ -3952,6 +3952,7 @@ mod tests {
             ]
         );
         assert!(matches!(actions[..], [Action::ToggleRecording, Action::ToggleRecording, Action::TogglePause, Action::Talk(0, _), Action::Talk(1, _)]));
+        i18n::set(Language::Spanish);
     }
 
     #[test]
