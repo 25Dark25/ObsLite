@@ -166,8 +166,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Microphone noise suppression** with RNNoise, like OBS's filter.
 - **Configurable global hotkeys** for start/stop, pause/resume, the replay buffer, saving a replay,
   screenshot, muting Mic/Aux and push-to-talk (Mic/Aux heard only while the hotkey is held; on
-  Windows it can be Ctrl, Alt, Shift or Caps Lock alone), from any application. Defaults: `Ctrl+Alt+R`
-  and `Ctrl+Alt+P`.
+  Windows it can be Ctrl, Alt, Shift or Caps Lock alone), from any application, each with an
+  optional second combination. Defaults: `Ctrl+Alt+R` and `Ctrl+Alt+P`.
 - **Hidden from capture**: like OBS's option, the Obs Lite window never appears in recordings or
   in its own preview.
 - **System tray icon**, with an option to minimize to the tray.

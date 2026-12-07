@@ -21,7 +21,7 @@ use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
 use crate::camera::{self, Camera, CameraConfig, CameraDevice, CameraFrame, PixelRect, Place};
 use crate::capture::{self, RecordConfig, Session, SessionOptions, Source, SourceId};
 use crate::platform::encoder::{Encoder, PendingFile};
-use crate::config::{Config, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, WindowPlace};
+use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
 use crate::tray::{Tray, TrayCommand, TrayState};
@@ -58,21 +58,58 @@ enum Action {
     SaveReplay,
     Screenshot,
     ToggleMicMute,
-    /// The push-to-talk hotkey went down (`true`) or up.
-    Talk(bool),
+    /// A push-to-talk hotkey (the first or second combination) went down (`true`) or up.
+    Talk(usize, bool),
 }
 
-/// Whether push-to-talk is set and its hotkey registered: one that could not be would keep
-/// Mic/Aux silent for good.
-fn push_to_talk_registered(text: Option<&str>, failed: &[String]) -> bool {
-    text.is_some_and(|text| !failed.iter().any(|f| f == text))
+/// What each action with hotkeys is, in the order of `Hotkeys::slots`: its name, what it does,
+/// and the ids of its first and second combination (the Linux desktop keeps shortcuts by id).
+fn hotkey_actions() -> [(&'static str, Action, [&'static str; 2]); HOTKEY_ACTIONS] {
+    [
+        (tr!("Iniciar / Detener Grabación", "Start / Stop Recording"), Action::ToggleRecording, ["record", "record-2"]),
+        (tr!("Pausar / Reanudar Grabación", "Pause / Resume Recording"), Action::TogglePause, ["pause", "pause-2"]),
+        (tr!("Iniciar / Detener búfer de repetición", "Start / Stop Replay Buffer"), Action::ToggleReplay, ["replay", "replay-2"]),
+        (tr!("Guardar repetición", "Save Replay"), Action::SaveReplay, ["save-replay", "save-replay-2"]),
+        (tr!("Hacer captura de pantalla", "Take Screenshot"), Action::Screenshot, ["screenshot", "screenshot-2"]),
+        (tr!("Silenciar / Activar Mic/Aux", "Mute / Unmute Mic/Aux"), Action::ToggleMicMute, ["mute-mic", "mute-mic-2"]),
+        (tr!("Pulsar para hablar Mic/Aux", "Push-to-Talk Mic/Aux"), Action::Talk(0, false), [hotkeys::PUSH_TO_TALK, hotkeys::PUSH_TO_TALK_2]),
+    ]
+}
+
+/// The hotkeys to register, and what each does. A combination given twice (by hand in
+/// settings.json) is registered once: the second registration would fail.
+fn hotkey_bindings(hotkeys: &Hotkeys) -> (Vec<Binding>, Vec<Action>) {
+    let mut bindings: Vec<Binding> = Vec::new();
+    let mut actions = Vec::new();
+    for ((name, action, ids), texts) in hotkey_actions().into_iter().zip(hotkeys.slots()) {
+        for (n, text) in texts.into_iter().enumerate() {
+            let Some(text) = text.clone() else { continue };
+            if bindings.iter().any(|b| b.text == text) {
+                continue;
+            }
+            let description = if n == 0 { name.to_owned() } else { format!("{name} (2)") };
+            bindings.push(Binding { id: ids[n], description, text });
+            actions.push(match action {
+                Action::Talk(_, down) => Action::Talk(n, down),
+                action => action,
+            });
+        }
+    }
+    (bindings, actions)
+}
+
+/// The indexes of the push-to-talk hotkeys that were registered. With none, push-to-talk stays off:
+/// it would keep Mic/Aux silent for good.
+fn registered_talks(bindings: &[Binding], actions: &[Action], failed: &[String]) -> Vec<usize> {
+    let talks = bindings.iter().zip(actions).enumerate();
+    talks.filter(|(_, (binding, action))| matches!(action, Action::Talk(..)) && !failed.contains(&binding.text)).map(|(i, _)| i).collect()
 }
 
 /// What a bound hotkey asks for when it goes down or up: push-to-talk acts on both, the others
 /// only when pressed.
 fn hotkey_action(bound: Action, down: bool) -> Option<Action> {
     match bound {
-        Action::Talk(_) => Some(Action::Talk(down)),
+        Action::Talk(n, _) => Some(Action::Talk(n, down)),
         action => down.then_some(action),
     }
 }
@@ -213,8 +250,10 @@ pub struct App {
     bound_actions: Arc<Mutex<Vec<Action>>>,
     /// A push-to-talk hotkey is registered: Mic/Aux is heard only while it is held.
     push_to_talk: bool,
-    /// The push-to-talk hotkey is held.
-    talking: bool,
+    /// Each push-to-talk hotkey (first and second combination) is held.
+    talking: [bool; 2],
+    /// The indexes, among the bound hotkeys, of the push-to-talk ones that were registered.
+    talk_bindings: Vec<usize>,
     /// The main window, for excluding it from capture.
     native_window: Option<isize>,
     /// Where the window is, kept as it moves and saved when Obs Lite closes.
@@ -300,7 +339,8 @@ impl App {
             hotkeys_bound: false,
             bound_actions,
             push_to_talk: false,
-            talking: false,
+            talking: [false; 2],
+            talk_bindings: Vec::new(),
             native_window: crate::platform::sys::window_handle(cc),
             window_place: None,
             tray: None,
@@ -634,8 +674,8 @@ impl App {
                 self.config.mic_muted = !self.config.mic_muted;
                 self.apply_mic_gain();
             }
-            Action::Talk(down) => {
-                self.talking = down;
+            Action::Talk(n, down) => {
+                self.talking[n] = down;
                 self.apply_mic_gain();
             }
         }
@@ -643,7 +683,7 @@ impl App {
 
     /// Mic/Aux is silent while push-to-talk is set up and its hotkey is not held.
     fn mic_waiting_to_talk(&self) -> bool {
-        self.push_to_talk && !self.talking
+        self.push_to_talk && !self.talking.contains(&true)
     }
 
     fn mic_gain(&self) -> f32 {
@@ -1008,9 +1048,9 @@ impl App {
             self.set_status(tr!("Atajos globales no disponibles: {}", "Global hotkeys unavailable: {}", e), None, true);
         }
         let unassigned = self.hotkeys.as_ref().map(GlobalHotkeys::take_unassigned).unwrap_or_default();
-        let talk = self.bound_actions.lock().unwrap().iter().position(|action| matches!(action, Action::Talk(_)));
-        if self.push_to_talk && talk.is_some_and(|talk| unassigned.contains(&talk)) {
-            // The desktop gave it no key: nothing could ever let Mic/Aux through.
+        let talks = &self.talk_bindings;
+        if self.push_to_talk && !talks.is_empty() && talks.iter().all(|talk| unassigned.contains(talk)) {
+            // The desktop gave them no key: nothing could ever let Mic/Aux through.
             self.set_push_to_talk(false);
             self.set_status(tr!("Pulsar para hablar no tiene tecla en el escritorio: Mic/Aux se oye siempre", "Push-to-Talk has no key on the desktop: Mic/Aux is always heard"), None, true);
         }
@@ -1252,6 +1292,7 @@ impl App {
         c.fps = new.fps;
         c.preview_fps = new.preview_fps;
         c.hotkeys = new.hotkeys;
+        c.hotkeys.move_seconds_up();
         let c = &self.config;
         // Also when a chosen device was plugged in or out since its input started.
         let on_other = |input: &Option<Input>, wanted: Option<&str>| input.as_ref().is_some_and(|i| i.device.as_deref() != wanted);
@@ -1312,25 +1353,11 @@ impl App {
     fn bind_hotkeys(&mut self) {
         self.hotkeys_bound = true;
         let Some(hotkeys) = &mut self.hotkeys else { return };
-        let Hotkeys { record, pause, screenshot, mute_mic, push_to_talk, replay, save_replay } = &self.config.hotkeys;
-        let wanted = [
-            (record, Action::ToggleRecording, "record", tr!("Iniciar / Detener Grabación", "Start / Stop Recording")),
-            (pause, Action::TogglePause, "pause", tr!("Pausar / Reanudar Grabación", "Pause / Resume Recording")),
-            (screenshot, Action::Screenshot, "screenshot", tr!("Hacer captura de pantalla", "Take Screenshot")),
-            (mute_mic, Action::ToggleMicMute, "mute-mic", tr!("Silenciar / Activar Mic/Aux", "Mute / Unmute Mic/Aux")),
-            (push_to_talk, Action::Talk(false), hotkeys::PUSH_TO_TALK, tr!("Pulsar para hablar Mic/Aux", "Push-to-Talk Mic/Aux")),
-            (replay, Action::ToggleReplay, "replay", tr!("Iniciar / Detener búfer de repetición", "Start / Stop Replay Buffer")),
-            (save_replay, Action::SaveReplay, "save-replay", tr!("Guardar repetición", "Save Replay")),
-        ];
-        let (bindings, actions): (Vec<Binding>, Vec<Action>) = wanted
-            .into_iter()
-            .filter_map(|(text, action, id, description)| {
-                Some((Binding { id, description: description.to_owned(), text: text.clone()? }, action))
-            })
-            .unzip();
-        *self.bound_actions.lock().unwrap() = actions;
+        let (bindings, actions) = hotkey_bindings(&self.config.hotkeys);
         let failed = hotkeys.bind(&bindings);
-        self.set_push_to_talk(push_to_talk_registered(self.config.hotkeys.push_to_talk.as_deref(), &failed));
+        self.talk_bindings = registered_talks(&bindings, &actions, &failed);
+        *self.bound_actions.lock().unwrap() = actions;
+        self.set_push_to_talk(!self.talk_bindings.is_empty());
         if !failed.is_empty() {
             let list = failed.join(", ");
             self.set_status(tr!("Atajos no disponibles (¿los usa otra aplicación?): {}", "Hotkeys unavailable (used by another application?): {}", list), None, true);
@@ -1349,7 +1376,7 @@ impl App {
     /// after the hotkeys changed is never told.
     fn set_push_to_talk(&mut self, on: bool) {
         self.push_to_talk = on;
-        self.talking = false;
+        self.talking = [false; 2];
         self.apply_mic_gain();
     }
 
@@ -1829,19 +1856,19 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             match &self.rec {
                 RecState::Idle | RecState::Active { recording: None, .. } => {
-                    if ui.add_sized([full, height], Button::new(tr!("Iniciar Grabación", "Start Recording"))).on_hover_text(hotkey_hint(&self.config.hotkeys.record)).clicked() {
+                    if ui.add_sized([full, height], Button::new(tr!("Iniciar Grabación", "Start Recording"))).on_hover_text(hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record)).clicked() {
                         self.handle(&ctx, Action::ToggleRecording);
                     }
                 }
                 RecState::Active { .. } => {
                     let stop = Button::new(RichText::new(tr!("Detener Grabación", "Stop Recording")).color(Color32::WHITE)).fill(PRIMARY);
-                    if ui.add_sized([full - height - 4.0, height], stop).on_hover_text(hotkey_hint(&self.config.hotkeys.record)).clicked() {
+                    if ui.add_sized([full - height - 4.0, height], stop).on_hover_text(hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record)).clicked() {
                         self.handle(&ctx, Action::ToggleRecording);
                     }
                     let paused = self.is_paused();
                     let tip = if paused { tr!("Reanudar Grabación", "Resume Recording") } else { tr!("Pausar Grabación", "Pause Recording") };
                     if icon_button(ui, if paused { Icon::Play } else { Icon::Pause }, height, self.is_live(), paused)
-                        .on_hover_text(format!("{tip} {}", hotkey_hint(&self.config.hotkeys.pause)))
+                        .on_hover_text(format!("{tip} {}", hotkey_hint(&self.config.hotkeys.pause, &self.config.hotkeys.second.pause)))
                         .clicked()
                     {
                         self.handle(&ctx, Action::TogglePause);
@@ -1855,14 +1882,14 @@ impl App {
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let hint = hotkey_hint(&self.config.hotkeys.replay);
+            let hint = hotkey_hint(&self.config.hotkeys.replay, &self.config.hotkeys.second.replay);
             let saving = matches!(self.rec, RecState::Saving(_));
             if self.is_replaying() {
                 let stop = Button::new(RichText::new(tr!("Detener búfer de repetición", "Stop Replay Buffer")).color(Color32::WHITE)).fill(PRIMARY);
                 if ui.add_sized([full - height - 4.0, height], stop).on_hover_text(hint).clicked() {
                     self.handle(&ctx, Action::ToggleReplay);
                 }
-                let tip = format!("{} {}", tr!("Guardar repetición", "Save Replay"), hotkey_hint(&self.config.hotkeys.save_replay));
+                let tip = format!("{} {}", tr!("Guardar repetición", "Save Replay"), hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay));
                 if icon_button(ui, Icon::Save, height, true, false).on_hover_text(tip).clicked() {
                     self.handle(&ctx, Action::SaveReplay);
                 }
@@ -2251,30 +2278,44 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
         }
         SettingsPage::Hotkeys => {
             group_title(ui, tr!("Atajos globales", "Global Hotkeys"));
-            let Hotkeys { record, pause, screenshot, mute_mic, push_to_talk, replay, save_replay } = &mut c.hotkeys;
-            // Only push-to-talk can be a key alone: held, it types nothing; a toggle on Ctrl or
-            // Alt would fire with every combination that uses it.
-            let rows = [
-                (tr!("Iniciar / Detener Grabación", "Start / Stop Recording"), record, false),
-                (tr!("Pausar / Reanudar Grabación", "Pause / Resume Recording"), pause, false),
-                (tr!("Iniciar / Detener búfer de repetición", "Start / Stop Replay Buffer"), replay, false),
-                (tr!("Guardar repetición", "Save Replay"), save_replay, false),
-                (tr!("Hacer captura de pantalla", "Take Screenshot"), screenshot, false),
-                (tr!("Silenciar / Activar Mic/Aux", "Mute / Unmute Mic/Aux"), mute_mic, false),
-                (tr!("Pulsar para hablar Mic/Aux", "Push-to-Talk Mic/Aux"), push_to_talk, true),
-            ];
+            let mut slots = c.hotkeys.slots_mut();
+            // A second combination moves up when the first is cleared, or taken by another action.
+            for (i, [first, second]) in slots.iter_mut().enumerate() {
+                if first.is_none() && second.is_some() && !matches!(*capturing, Some(row) if row % HOTKEY_ACTIONS == i) {
+                    **first = second.take();
+                }
+            }
             grid("hotkeys").show(ui, |ui| {
-                let mut slots = Vec::new();
+                let (mut firsts, mut seconds) = (Vec::new(), Vec::new());
                 let mut set = None;
-                for (i, (label, slot, alone)) in rows.into_iter().enumerate() {
-                    ui.label(label);
-                    if hotkey_field(ui, i, slot, capturing, alone) {
+                // Rows 0 to 6 are the first combinations, 7 to 13 the second ones.
+                for (i, ((name, action, _), [first, second])) in hotkey_actions().into_iter().zip(slots).enumerate() {
+                    // Only push-to-talk can be a key alone: held, it types nothing; a toggle on
+                    // Ctrl or Alt would fire with every combination that uses it.
+                    let alone = matches!(action, Action::Talk(..));
+                    let more = i + HOTKEY_ACTIONS;
+                    let shown = second.is_some() || *capturing == Some(more);
+                    ui.label(name);
+                    let (now_set, add) = hotkey_field(ui, i, first, capturing, alone, first.is_some() && !shown);
+                    if now_set {
                         set = Some(i);
                     }
-                    slots.push(slot);
+                    if add {
+                        *capturing = Some(more);
+                    }
                     ui.end_row();
+                    if shown || add {
+                        ui.label("");
+                        if hotkey_field(ui, more, second, capturing, alone, false).0 {
+                            set = Some(more);
+                        }
+                        ui.end_row();
+                    }
+                    firsts.push(first);
+                    seconds.push(second);
                 }
                 if let Some(row) = set {
+                    let mut slots: Vec<&mut Option<String>> = firsts.into_iter().chain(seconds).collect();
                     take_from_others(&mut slots, row);
                 }
             });
@@ -2899,17 +2940,20 @@ fn apply_theme(ctx: &egui::Context) {
     ctx.set_theme(egui::ThemePreference::Dark);
 }
 
-/// "(Ctrl+Alt+R)" for tooltips, or nothing when unassigned.
-fn hotkey_hint(hotkey: &Option<String>) -> String {
-    hotkey.as_ref().map_or(String::new(), |h| format!("({h})"))
+/// "(Ctrl+Alt+R)" or "(Ctrl+Alt+R, F9)" for tooltips, or nothing when unassigned.
+fn hotkey_hint(first: &Option<String>, second: &Option<String>) -> String {
+    let set: Vec<&str> = [first, second].into_iter().filter_map(|h| h.as_deref()).collect();
+    if set.is_empty() { String::new() } else { format!("({})", set.join(", ")) }
 }
 
-/// OBS-style hotkey field: click it, then press the combination; Escape cancels, × clears.
-/// One hotkey's button; true when a new combination was just set.
+/// OBS-style hotkey field: click it, then press the combination; Escape cancels, × clears, and
+/// `add` shows a + that asks for a second combination. Whether a new combination was just set,
+/// and whether + was clicked.
 /// `alone`: a key that can be a hotkey by itself (Ctrl, Alt, Shift, Caps Lock), pressed and let go
 /// alone, is taken too (push-to-talk).
-fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool) -> bool {
+fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool, add: bool) -> (bool, bool) {
     let mut set = false;
+    let mut added = false;
     ui.horizontal(|ui| {
         let waiting = *capturing == Some(row);
         let text = if waiting {
@@ -2917,14 +2961,21 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
         } else {
             slot.clone().unwrap_or_else(|| tr!("(ninguno)", "(none)").to_owned())
         };
-        // A rare very long combination still shows whole, the dialog growing for it.
-        let width = fit(ui, 220.0, button_width(ui, "×"));
+        // Narrow buttons, so that × and + fit beside the longest names.
+        ui.spacing_mut().button_padding.x = 5.0;
+        // A rare very long combination still shows whole, the dialog growing for it. Room is
+        // kept for + in every row, so the fields line up.
+        let buttons = button_width(ui, "×") + ui.spacing().item_spacing.x + button_width(ui, "+");
+        let width = fit(ui, 220.0, buttons);
         let button = Button::new(RichText::new(text).monospace()).min_size(vec2(width, 24.0));
         if ui.add(button.fill(if waiting { PRIMARY } else { GREY4 })).clicked() {
             *capturing = Some(row);
         }
         if ui.add_enabled(slot.is_some(), Button::new("×")).on_hover_text(tr!("Quitar", "Clear")).clicked() {
             *slot = None;
+        }
+        if add && ui.button("+").on_hover_text(tr!("Añadir otra combinación", "Add another combination")).clicked() {
+            added = true;
         }
         if waiting {
             // Ctrl, Alt and Shift arrive as key presses of their own before the actual key. One let
@@ -2946,7 +2997,7 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
             }
         }
     });
-    set
+    (set, added)
 }
 
 /// A combination set for one action is taken from any other that had it: the system would
@@ -3069,7 +3120,8 @@ mod tests {
             hotkeys_bound: false,
             bound_actions: Arc::default(),
             push_to_talk: false,
-            talking: false,
+            talking: [false; 2],
+            talk_bindings: Vec::new(),
             native_window: None,
             window_place: None,
             tray: None,
@@ -3267,8 +3319,8 @@ mod tests {
 
     #[test]
     fn push_to_talk_acts_on_press_and_release_the_others_on_press() {
-        assert!(matches!(hotkey_action(Action::Talk(false), true), Some(Action::Talk(true))));
-        assert!(matches!(hotkey_action(Action::Talk(true), false), Some(Action::Talk(false))));
+        assert!(matches!(hotkey_action(Action::Talk(0, false), true), Some(Action::Talk(0, true))));
+        assert!(matches!(hotkey_action(Action::Talk(1, true), false), Some(Action::Talk(1, false))));
         assert!(matches!(hotkey_action(Action::ToggleRecording, true), Some(Action::ToggleRecording)));
         // Letting go of Start / Stop must not stop the recording it just started.
         assert!(hotkey_action(Action::ToggleRecording, false).is_none());
@@ -3291,13 +3343,20 @@ mod tests {
         assert_eq!(mic_gain(&app), 0.25, "without push-to-talk the mic is heard");
         app.set_push_to_talk(true);
         assert_eq!(mic_gain(&app), 0.0, "push-to-talk set and not held");
-        app.handle(&ctx, Action::Talk(true));
+        app.handle(&ctx, Action::Talk(0, true));
         assert_eq!(mic_gain(&app), 0.25, "held");
-        app.handle(&ctx, Action::Talk(false));
+        app.handle(&ctx, Action::Talk(0, false));
         assert_eq!(mic_gain(&app), 0.0, "let go");
+        // Both combinations held: let go of one, the other still lets the mic through.
+        app.handle(&ctx, Action::Talk(0, true));
+        app.handle(&ctx, Action::Talk(1, true));
+        app.handle(&ctx, Action::Talk(0, false));
+        assert_eq!(mic_gain(&app), 0.25, "the second still held");
+        app.handle(&ctx, Action::Talk(1, false));
+        assert_eq!(mic_gain(&app), 0.0, "both let go");
         // Muted stays muted while held.
         app.config.mic_muted = true;
-        app.handle(&ctx, Action::Talk(true));
+        app.handle(&ctx, Action::Talk(0, true));
         assert_eq!(mic_gain(&app), 0.0, "muted and held");
         app.config.mic_muted = false;
         // Hotkeys let go (Settings open) while held: the release never comes, so it is not
@@ -3310,11 +3369,28 @@ mod tests {
 
     #[test]
     fn push_to_talk_that_cannot_be_registered_does_not_silence_the_mic() {
-        assert!(push_to_talk_registered(Some("F9"), &[]));
-        assert!(push_to_talk_registered(Some("F9"), &["Ctrl+Alt+R".into()]));
+        let registered = |first: Option<&str>, second: Option<&str>, failed: &[&str]| {
+            let second = crate::config::SecondHotkeys { push_to_talk: second.map(Into::into), ..Default::default() };
+            let hotkeys = Hotkeys { push_to_talk: first.map(Into::into), second, ..Default::default() };
+            let (bindings, actions) = hotkey_bindings(&hotkeys);
+            let failed: Vec<String> = failed.iter().map(|&f| f.into()).collect();
+            !registered_talks(&bindings, &actions, &failed).is_empty()
+        };
+        assert!(registered(Some("F9"), None, &[]));
+        assert!(registered(Some("F9"), None, &["Ctrl+Alt+R"]));
         // Taken by another application: nothing could ever let the mic through.
-        assert!(!push_to_talk_registered(Some("F9"), &["F9".into()]));
-        assert!(!push_to_talk_registered(None, &[]));
+        assert!(!registered(Some("F9"), None, &["F9"]));
+        assert!(!registered(None, None, &[]));
+        // One of two taken: the other still works.
+        assert!(registered(Some("F9"), Some("F10"), &["F9"]));
+        assert!(!registered(Some("F9"), Some("F10"), &["F9", "F10"]));
+        // The same as another action's: registered once, for that action.
+        assert!(!registered(Some("Ctrl+Alt+R"), None, &[]));
+        // Only the registered one counts, so a desktop that gives it no key turns push-to-talk off.
+        let second = crate::config::SecondHotkeys { push_to_talk: Some("F10".into()), ..Default::default() };
+        let hotkeys = Hotkeys { push_to_talk: Some("F9".into()), second, ..Default::default() };
+        let (bindings, actions) = hotkey_bindings(&hotkeys);
+        assert_eq!(registered_talks(&bindings, &actions, &["F9".into()]), [3], "Start / Stop, Pause, F9, F10");
         // Global hotkeys unavailable on this desktop.
         let mut app = test_app();
         app.config.hotkeys.push_to_talk = Some("F9".into());
@@ -3593,8 +3669,9 @@ mod tests {
     fn the_settings_dialog_keeps_its_width_on_every_page_in_every_language() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let pages = [SettingsPage::General, SettingsPage::Output, SettingsPage::Audio, SettingsPage::Video, SettingsPage::Hotkeys];
-        // The Hotkeys page also while its first and last rows wait for a key.
-        let cases = pages.map(|page| (page, None)).into_iter().chain([(SettingsPage::Hotkeys, Some(0)), (SettingsPage::Hotkeys, Some(6))]);
+        // The Hotkeys page also while its first and last rows wait for a key, and while a second
+        // combination is being added (row 13: push-to-talk's).
+        let cases = pages.map(|page| (page, None)).into_iter().chain([(SettingsPage::Hotkeys, Some(0)), (SettingsPage::Hotkeys, Some(6)), (SettingsPage::Hotkeys, Some(13))]);
         let cases: Vec<_> = cases.collect();
         for language in Language::ALL {
             i18n::set(language);
@@ -3861,6 +3938,65 @@ mod tests {
                 assert_eq!(dialog.capturing, Some(row), "still waiting for a combination");
             }
         }
+    }
+
+    #[test]
+    fn both_combinations_of_an_action_are_registered_once_each() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut hotkeys = Hotkeys::default();
+        hotkeys.second.record = Some("F9".into());
+        hotkeys.push_to_talk = Some("F10".into());
+        hotkeys.second.push_to_talk = Some("ControlLeft".into());
+        // Given twice by hand: registered for the first action only.
+        hotkeys.second.pause = Some("Ctrl+Alt+R".into());
+        let (bindings, actions) = hotkey_bindings(&hotkeys);
+        let seen: Vec<(&str, &str, &str)> = bindings.iter().map(|b| (b.id, b.description.as_str(), b.text.as_str())).collect();
+        assert_eq!(
+            seen,
+            [
+                ("record", "Start / Stop Recording", "Ctrl+Alt+R"),
+                ("record-2", "Start / Stop Recording (2)", "F9"),
+                ("pause", "Pause / Resume Recording", "Ctrl+Alt+P"),
+                ("push-to-talk", "Push-to-Talk Mic/Aux", "F10"),
+                ("push-to-talk-2", "Push-to-Talk Mic/Aux (2)", "ControlLeft"),
+            ]
+        );
+        assert!(matches!(actions[..], [Action::ToggleRecording, Action::ToggleRecording, Action::TogglePause, Action::Talk(0, _), Action::Talk(1, _)]));
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_second_combination_is_added_and_moves_up_when_the_first_is_cleared() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        // + was clicked on the first row: its second combination waits for a key (row 7).
+        app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(7) });
+        settings_pass(&ctx, &mut app, Vec::new());
+        settings_pass(&ctx, &mut app, vec![key(egui::Key::F9, true)]);
+        let dialog = app.settings.as_ref().unwrap();
+        assert_eq!((dialog.draft.hotkeys.record.as_deref(), dialog.draft.hotkeys.second.record.as_deref()), (Some("Ctrl+Alt+R"), Some("F9")));
+        assert_eq!(dialog.capturing, None);
+        // Pause's first combination given to Start / Stop's second: taken from Pause.
+        app.settings.as_mut().unwrap().capturing = Some(7);
+        settings_pass(&ctx, &mut app, Vec::new());
+        let ctrl_alt = egui::Modifiers { alt: true, ctrl: true, ..Default::default() };
+        settings_pass(&ctx, &mut app, vec![egui::Event::Key { key: egui::Key::P, physical_key: None, pressed: true, repeat: false, modifiers: ctrl_alt }]);
+        let hotkeys = &app.settings.as_ref().unwrap().draft.hotkeys;
+        assert_eq!((hotkeys.second.record.as_deref(), hotkeys.pause.as_deref()), (Some("Ctrl+Alt+P"), None));
+        // The first cleared: the second moves up.
+        app.settings.as_mut().unwrap().draft.hotkeys.record = None;
+        settings_pass(&ctx, &mut app, Vec::new());
+        let hotkeys = &app.settings.as_ref().unwrap().draft.hotkeys;
+        assert_eq!((hotkeys.record.as_deref(), hotkeys.second.record.as_deref()), (Some("Ctrl+Alt+P"), None));
+        // Adding one, then Escape: nothing changes.
+        app.settings.as_mut().unwrap().capturing = Some(13);
+        settings_pass(&ctx, &mut app, Vec::new());
+        settings_pass(&ctx, &mut app, vec![key(egui::Key::Escape, true)]);
+        let dialog = app.settings.as_ref().unwrap();
+        assert_eq!((dialog.capturing, dialog.draft.hotkeys.second.push_to_talk.as_deref()), (None, None));
     }
 
     #[test]
