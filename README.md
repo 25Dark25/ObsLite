@@ -332,6 +332,8 @@ gh attestation verify obs-lite-<version>-portable-windows-x64.zip -R 25Dark25/Ob
 
 ## Development
 
+Before a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Requires Rust 1.95 or later and the MSVC Build Tools with the Windows SDK (used to embed the icon).
 
 ```powershell
