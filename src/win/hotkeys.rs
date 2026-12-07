@@ -17,7 +17,7 @@ use windows::Win32::UI::Input::{
     RegisterRawInputDevices,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG, PostMessageW,
     RI_KEY_BREAK, RI_KEY_E0, RI_KEY_E1, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT, WM_QUIT, WM_TIMER,
 };
 use windows::core::w;
@@ -67,14 +67,10 @@ fn lone_key_of(text: &str) -> Option<LoneKey> {
     lone_key(Key::from_name(text)?)
 }
 
-/// Whether a key event (scan code, flags, time) is the left Ctrl Windows makes up for AltGr: it
-/// comes right before the right Alt, at the same time and in the same direction. A left Ctrl
-/// pressed by hand comes on its own.
-fn is_altgr_ctrl((scan_code, flags, time): (u16, u16, u32), next: Option<(u16, u16, u32)>) -> bool {
-    let (e0, e1, up) = (RI_KEY_E0 as u16, RI_KEY_E1 as u16, RI_KEY_BREAK as u16);
-    let Some((next_code, next_flags, next_time)) = next else { return false };
-    scan_code == CTRL && flags & (e0 | e1) == 0 && next_code == ALT && next_flags & e0 != 0 && (flags ^ next_flags) & up == 0 && next_time == time
-}
+/// How long a left Ctrl waits for the right Alt of AltGr, in milliseconds. Some keyboards (and
+/// remote desktops) send AltGr as a left Ctrl and a right Alt at the same time; a program with a
+/// keyboard hook (Discord, AutoHotkey) can hold the right Alt back a little.
+const ALTGR_WAIT_MS: u32 = 30;
 
 /// Turns raw key events into presses and releases of the keys watched alone.
 struct LoneKeys {
@@ -84,25 +80,71 @@ struct LoneKeys {
     /// Whether Windows has said a held key is down: some layouts (Korean) give Right Alt and Right
     /// Ctrl other key codes, and then only raw input tells when they are let go.
     seen_down: Vec<bool>,
+    /// A left Ctrl going down (`true`) or up at a time, waiting to know whether it is AltGr's.
+    waiting: Option<(bool, u32)>,
+    /// The last left Ctrl passed on once the wait was over, in case AltGr's right Alt still comes.
+    passed: Option<(bool, u32)>,
 }
 
 impl LoneKeys {
     fn new(keys: Vec<(LoneKey, usize)>) -> Self {
         let held = vec![false; keys.len()];
-        Self { keys, seen_down: held.clone(), held }
+        Self { keys, seen_down: held.clone(), held, waiting: None, passed: None }
     }
 
-    /// The binding index and whether it went down, for a key event that changes a watched key.
-    /// A held key repeats its press, which does not count. Pause sends a left Ctrl with the E1
-    /// flag, and the number pad's arrows a Shift with E0 (with Num Lock on): neither is the key.
-    fn event(&mut self, scan_code: u16, flags: u16) -> Option<(usize, bool)> {
+    /// The presses (`true`) and releases to pass on, as binding indexes, for a key event. A held
+    /// key repeats its press, which does not count. Pause sends a left Ctrl with the E1 flag, and
+    /// the number pad's arrows a Shift with E0 (with Num Lock on): neither is the key. A watched
+    /// left Ctrl waits for the next event, or for `wait_over`: if that is a right Alt going the
+    /// same way at the same time, both are AltGr, and the left Ctrl is dropped (or taken back).
+    fn event(&mut self, scan_code: u16, flags: u16, time: u32) -> Vec<(usize, bool)> {
         let flags = u32::from(flags);
-        if flags & RI_KEY_E1 != 0 {
-            return None;
-        }
         let e0 = flags & RI_KEY_E0 != 0;
         let down = flags & RI_KEY_BREAK == 0;
-        let watched = self.keys.iter().position(|&(key, _)| key.scan_code == scan_code && key.e0 == e0)?;
+        let altgr = |(ctrl_down, ctrl_time): (bool, u32)| {
+            scan_code == ALT && e0 && ctrl_down == down && time.wrapping_sub(ctrl_time) as i32 >= 0 && time.wrapping_sub(ctrl_time) <= ALTGR_WAIT_MS
+        };
+        let mut out = Vec::new();
+        if let Some(ctrl) = self.waiting.take() {
+            if !altgr(ctrl) {
+                out.extend(self.change(CTRL, false, ctrl.0));
+            }
+        } else if let Some(ctrl) = self.passed.take()
+            && altgr(ctrl)
+        {
+            out.extend(self.change(CTRL, false, !ctrl.0));
+        }
+        if flags & RI_KEY_E1 != 0 {
+            return out;
+        }
+        if scan_code == CTRL && !e0 && self.watched(CTRL, false).is_some() {
+            self.waiting = Some((down, time));
+            return out;
+        }
+        out.extend(self.change(scan_code, e0, down));
+        out
+    }
+
+    /// Whether a left Ctrl waits for `wait_over`.
+    fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// No right Alt came after the left Ctrl in time: it was pressed or let go by hand.
+    fn wait_over(&mut self) -> Option<(usize, bool)> {
+        let (down, time) = self.waiting.take()?;
+        let change = self.change(CTRL, false, down)?;
+        self.passed = Some((down, time));
+        Some(change)
+    }
+
+    fn watched(&self, scan_code: u16, e0: bool) -> Option<usize> {
+        self.keys.iter().position(|&(key, _)| key.scan_code == scan_code && key.e0 == e0)
+    }
+
+    /// The binding index and whether it went down, if the key is watched and this changes it.
+    fn change(&mut self, scan_code: u16, e0: bool, down: bool) -> Option<(usize, bool)> {
+        let watched = self.watched(scan_code, e0)?;
         if self.held[watched] == down {
             return None;
         }
@@ -146,6 +188,9 @@ fn key_is_down(key: LoneKey) -> bool {
 
 /// How often a held key is checked, in case its release never comes (as global-hotkey does).
 const HELD_CHECK_MS: u32 = 50;
+/// The listener's timers: the held check, and the AltGr wait.
+const HELD_TIMER: usize = 1;
+const ALTGR_TIMER: usize = 2;
 
 /// Watches keys alone: Windows sends this thread every key going down or up (raw input, with no
 /// hook), only while one is set. Nothing is polled, except a held key every 50 ms until it is let
@@ -178,21 +223,33 @@ impl LoneListener {
                 let mut keys = LoneKeys::new(keys);
                 let mut message = MSG::default();
                 while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
-                    let was_held = keys.any_held();
+                    let (was_held, was_waiting) = (keys.any_held(), keys.is_waiting());
                     if message.message == WM_INPUT
                         && let Some((scan_code, flags)) = read_key(message.lParam)
-                        && !(scan_code == CTRL && is_altgr_ctrl((scan_code, flags, message.time), next_key(window)))
-                        && let Some((index, down)) = keys.event(scan_code, flags)
                     {
-                        on_key(index, down);
-                    } else if message.message == WM_TIMER {
+                        for (index, down) in keys.event(scan_code, flags, message.time) {
+                            on_key(index, down);
+                        }
+                    } else if message.message == WM_TIMER && message.wParam.0 == ALTGR_TIMER {
+                        if let Some((index, down)) = keys.wait_over() {
+                            on_key(index, down);
+                        }
+                    } else if message.message == WM_TIMER && message.wParam.0 == HELD_TIMER {
                         for index in keys.missed_releases(key_is_down) {
                             on_key(index, false);
                         }
                     }
+                    // A timer of its own for the AltGr wait, started again for each left Ctrl.
+                    if keys.is_waiting() {
+                        if message.message == WM_INPUT {
+                            let _ = unsafe { SetTimer(Some(window), ALTGR_TIMER, ALTGR_WAIT_MS, None) };
+                        }
+                    } else if was_waiting {
+                        let _ = unsafe { KillTimer(Some(window), ALTGR_TIMER) };
+                    }
                     match (was_held, keys.any_held()) {
-                        (false, true) => drop(unsafe { SetTimer(Some(window), 1, HELD_CHECK_MS, None) }),
-                        (true, false) => drop(unsafe { KillTimer(Some(window), 1) }),
+                        (false, true) => drop(unsafe { SetTimer(Some(window), HELD_TIMER, HELD_CHECK_MS, None) }),
+                        (true, false) => drop(unsafe { KillTimer(Some(window), HELD_TIMER) }),
                         _ => {}
                     }
                     // The window's own procedure frees the input's data.
@@ -238,17 +295,6 @@ fn read_key(input: LPARAM) -> Option<(u16, u16)> {
     }
     let keyboard = unsafe { data.data.keyboard };
     Some((keyboard.MakeCode, keyboard.Flags))
-}
-
-/// The scan code, flags and time of the next keyboard input waiting for `window`, left waiting.
-/// Windows queues both keys of AltGr before this thread wakes for the first.
-fn next_key(window: HWND) -> Option<(u16, u16, u32)> {
-    let mut next = MSG::default();
-    if !unsafe { PeekMessageW(&mut next, Some(window), WM_INPUT, WM_INPUT, PM_NOREMOVE) }.as_bool() {
-        return None;
-    }
-    let (scan_code, flags) = read_key(next.lParam)?;
-    Some((scan_code, flags, next.time))
 }
 
 /// Parses "Ctrl+Alt+R" into a hotkey that can be registered.
@@ -402,56 +448,104 @@ mod tests {
         assert!(!alone(Key::F9) && !alone(Key::Space) && !alone(Key::Escape));
     }
 
+    const E0: u16 = RI_KEY_E0 as u16;
+    const E1: u16 = RI_KEY_E1 as u16;
+    const UP: u16 = RI_KEY_BREAK as u16;
+
+    fn watching(keys: &[Key]) -> LoneKeys {
+        LoneKeys::new(keys.iter().map(|&k| (lone_key(k).unwrap(), 6)).collect())
+    }
+
     #[test]
     fn a_key_alone_goes_down_once_and_up_once() {
-        let (e0, up) = (RI_KEY_E0 as u16, RI_KEY_BREAK as u16);
-        let mut keys = LoneKeys::new(vec![(lone_key(Key::AltRight).unwrap(), 6)]);
-        assert_eq!(keys.event(0x38, e0), Some((6, true)), "Right Alt pressed");
-        assert_eq!(keys.event(0x38, e0), None, "held: Windows repeats the press");
+        let mut keys = watching(&[Key::AltRight]);
+        assert_eq!(keys.event(0x38, E0, 0), vec![(6, true)], "Right Alt pressed");
+        assert_eq!(keys.event(0x38, E0, 30), vec![], "held: Windows repeats the press");
         // A left Ctrl, and a left Alt (no E0), are other keys.
-        assert_eq!(keys.event(0x1D, 0), None);
-        assert_eq!(keys.event(0x38, 0), None);
-        assert_eq!(keys.event(0x38, e0 | up), Some((6, false)), "let go");
-        assert_eq!(keys.event(0x38, e0 | up), None);
+        assert_eq!(keys.event(0x1D, 0, 60), vec![]);
+        assert!(!keys.is_waiting(), "a left Ctrl not watched does not wait");
+        assert_eq!(keys.event(0x38, 0, 90), vec![]);
+        assert_eq!(keys.event(0x38, E0 | UP, 120), vec![(6, false)], "let go");
+        assert_eq!(keys.event(0x38, E0 | UP, 150), vec![]);
     }
 
     #[test]
     fn the_left_and_right_keys_are_told_apart() {
-        let (e0, e1, up) = (RI_KEY_E0 as u16, RI_KEY_E1 as u16, RI_KEY_BREAK as u16);
-        let watched = [Key::ControlLeft, Key::ShiftLeft, Key::CapsLock].map(|k| (lone_key(k).unwrap(), 6));
-        let mut keys = LoneKeys::new(watched.to_vec());
-        // Right Ctrl, Pause (E1 then Num Lock's code) and the Shift the number pad's arrows send.
-        for (code, flags) in [(0x1D, e0), (0x1D, e1), (0x45, 0), (0x2A, e0), (0x2A, e0 | up), (0x36, 0)] {
-            assert_eq!(keys.event(code, flags), None, "{code:#x} {flags:#x}");
+        let mut keys = watching(&[Key::ShiftLeft, Key::CapsLock, Key::ControlRight]);
+        // Left Ctrl, Pause (E1 then Num Lock's code), the Shift the number pad's arrows send, and
+        // Right Shift.
+        for (code, flags) in [(0x1D, 0), (0x1D, UP), (0x1D, E1), (0x45, 0), (0x2A, E0), (0x2A, E0 | UP), (0x36, 0)] {
+            assert_eq!(keys.event(code, flags, 0), vec![], "{code:#x} {flags:#x}");
         }
-        assert_eq!(keys.event(0x1D, 0), Some((6, true)), "Left Ctrl pressed");
-        assert_eq!(keys.event(0x1D, up), Some((6, false)));
-        assert_eq!(keys.event(0x2A, 0), Some((6, true)), "Left Shift pressed");
-        assert_eq!(keys.event(0x2A, up), Some((6, false)));
-        assert_eq!(keys.event(0x3A, 0), Some((6, true)), "Caps Lock pressed");
-        assert_eq!(keys.event(0x3A, up), Some((6, false)));
+        assert_eq!(keys.event(0x1D, E0, 0), vec![(6, true)], "Right Ctrl pressed");
+        assert_eq!(keys.event(0x1D, E0 | UP, 0), vec![(6, false)]);
+        assert_eq!(keys.event(0x2A, 0, 0), vec![(6, true)], "Left Shift pressed");
+        assert_eq!(keys.event(0x2A, UP, 0), vec![(6, false)]);
+        assert_eq!(keys.event(0x3A, 0, 0), vec![(6, true)], "Caps Lock pressed");
+        assert_eq!(keys.event(0x3A, UP, 0), vec![(6, false)]);
+    }
+
+    #[test]
+    fn a_left_ctrl_waits_for_the_next_key_or_the_wait_to_end() {
+        let mut keys = watching(&[Key::ControlLeft]);
+        assert_eq!(keys.event(0x1D, 0, 100), vec![], "waits");
+        assert!(keys.is_waiting());
+        assert_eq!(keys.wait_over(), Some((6, true)), "no right Alt came: pressed by hand");
+        assert!(!keys.is_waiting());
+        assert_eq!(keys.event(0x1D, 0, 130), vec![], "held");
+        assert_eq!(keys.wait_over(), None, "a repeated press");
+        // Let go, then another key at once: the release is passed on before it.
+        assert_eq!(keys.event(0x1D, UP, 200), vec![]);
+        assert_eq!(keys.event(0x1E, 0, 200), vec![(6, false)]);
+        // Pressed, then Pause (E1 1D): the press is passed on, Pause is not a left Ctrl.
+        assert_eq!(keys.event(0x1D, 0, 300), vec![]);
+        assert_eq!(keys.event(0x1D, E1, 300), vec![(6, true)]);
+        assert!(!keys.is_waiting());
     }
 
     #[test]
     fn the_left_ctrl_of_altgr_is_not_a_left_ctrl() {
-        let (e0, up) = (RI_KEY_E0 as u16, RI_KEY_BREAK as u16);
+        let mut keys = watching(&[Key::ControlLeft]);
         // AltGr: a left Ctrl, then the right Alt at the same time, going the same way.
-        assert!(is_altgr_ctrl((0x1D, 0, 500), Some((0x38, e0, 500))));
-        assert!(is_altgr_ctrl((0x1D, up, 900), Some((0x38, e0 | up, 900))));
-        // A left Ctrl pressed by hand: nothing after it, or another key, or later.
-        assert!(!is_altgr_ctrl((0x1D, 0, 500), None));
-        assert!(!is_altgr_ctrl((0x1D, 0, 500), Some((0x38, 0, 500))), "left Alt");
-        assert!(!is_altgr_ctrl((0x1D, 0, 500), Some((0x38, e0, 516))), "Right Alt pressed after it");
-        assert!(!is_altgr_ctrl((0x1D, 0, 500), Some((0x38, e0 | up, 500))), "Right Alt let go");
-        assert!(!is_altgr_ctrl((0x1D, e0, 500), Some((0x38, e0, 500))), "right Ctrl");
+        assert_eq!(keys.event(0x1D, 0, 500), vec![]);
+        assert_eq!(keys.event(0x38, E0, 500), vec![]);
+        assert!(!keys.is_waiting());
+        assert_eq!(keys.event(0x1D, UP, 900), vec![]);
+        assert_eq!(keys.event(0x38, E0 | UP, 900), vec![]);
+        // A program's keyboard hook held the right Alt back past the wait: the press is taken back.
+        assert_eq!(keys.event(0x1D, 0, 1000), vec![]);
+        assert_eq!(keys.wait_over(), Some((6, true)));
+        assert_eq!(keys.event(0x38, E0, 1000), vec![(6, false)]);
+        assert_eq!(keys.event(0x1D, UP, 1400), vec![]);
+        assert_eq!(keys.wait_over(), None, "already up");
+        assert_eq!(keys.event(0x38, E0 | UP, 1400), vec![]);
+        // A left Ctrl pressed by hand before a left Alt, or before a right Alt pressed later, or
+        // before a right Alt let go, is a left Ctrl.
+        for (flags, time) in [(0, 2000), (E0, 2100), (E0 | UP, 2000)] {
+            let mut keys = watching(&[Key::ControlLeft]);
+            assert_eq!(keys.event(0x1D, 0, 2000), vec![]);
+            assert_eq!(keys.event(0x38, flags, time), vec![(6, true)], "{flags:#x} {time}");
+        }
+        // The left Ctrl held while AltGr is typed stays held.
+        let mut keys = watching(&[Key::ControlLeft]);
+        assert_eq!(keys.event(0x1D, 0, 3000), vec![]);
+        assert_eq!(keys.wait_over(), Some((6, true)));
+        assert_eq!(keys.event(0x1D, 0, 3200), vec![]);
+        assert_eq!(keys.event(0x38, E0, 3200), vec![]);
+        assert_eq!(keys.event(0x1D, UP, 3300), vec![]);
+        assert_eq!(keys.event(0x38, E0 | UP, 3300), vec![]);
+        assert!(keys.any_held());
+        // Windows' own AltGr Ctrl, which comes with the right Alt's code, does not wait.
+        let mut keys = watching(&[Key::ControlLeft]);
+        assert_eq!(keys.event(0x38, E0, 4000), vec![]);
+        assert!(!keys.is_waiting());
     }
 
     #[test]
     fn a_key_alone_let_go_out_of_sight_is_let_go() {
-        let e0 = RI_KEY_E0 as u16;
         let mut keys = LoneKeys::new(vec![(lone_key(Key::AltRight).unwrap(), 6), (lone_key(Key::ControlRight).unwrap(), 2)]);
         assert!(!keys.any_held());
-        assert_eq!(keys.event(0x38, e0), Some((6, true)));
+        assert_eq!(keys.event(0x38, E0, 0), vec![(6, true)]);
         assert!(keys.any_held());
         // Windows has not said it is down yet (another layout may give it another key code).
         assert_eq!(keys.missed_releases(|_| false), Vec::<usize>::new());
@@ -459,7 +553,7 @@ mod tests {
         // Let go on another desktop: no release came, but Windows says it is up.
         assert_eq!(keys.missed_releases(|_| false), vec![6]);
         assert!(!keys.any_held());
-        assert_eq!(keys.event(0x38, e0), Some((6, true)), "the next press counts");
+        assert_eq!(keys.event(0x38, E0, 0), vec![(6, true)], "the next press counts");
     }
 
     #[test]

@@ -268,7 +268,8 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
 - Hotkeys need Ctrl or Alt (F-keys excepted), and are off while Settings is open. On Windows,
   push-to-talk can also be Ctrl, Alt, Shift or Caps Lock alone; while it is, Obs Lite is told of
   every key press (it looks only at that key), as Windows has no other way to watch a key alone.
-  Caps Lock still turns capitals on and off each time it is pressed.
+  The key still does what it does in Windows: Caps Lock turns capitals on and off, Left Alt
+  selects the menu of the program in front, and Shift can bring up Sticky Keys or Filter Keys.
 - Neither the executable nor the installer has an Authenticode signature (they are signed with
   OpenPGP instead), so Windows SmartScreen may warn before running them the first time and the
   installer shows an unknown publisher.
