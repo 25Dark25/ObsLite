@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- On Windows, push-to-talk can now also be Left Ctrl, Left Alt, either Shift or Caps Lock alone,
+  besides Right Alt and Right Ctrl: press and let go of the key in its field. The left and right
+  keys are told apart, and the Left Ctrl that Windows adds to every AltGr press does not count as
+  Left Ctrl. Caps Lock still turns capitals on and off each time it is pressed, as Windows gives
+  no way to stop that without a keyboard hook.
+
 ### Fixed
 
 - On Windows, the folder picker of Settings › Output and the *File › Export Settings* dialog now

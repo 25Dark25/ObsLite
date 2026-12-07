@@ -2217,8 +2217,8 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
         SettingsPage::Hotkeys => {
             group_title(ui, tr!("Atajos globales", "Global Hotkeys"));
             let Hotkeys { record, pause, screenshot, mute_mic, push_to_talk, replay, save_replay } = &mut c.hotkeys;
-            // Only push-to-talk can be a modifier key alone: held, it types nothing; a toggle
-            // on Right Alt would fire on every AltGr character.
+            // Only push-to-talk can be a key alone: held, it types nothing; a toggle on Ctrl or
+            // Alt would fire with every combination that uses it.
             let rows = [
                 (tr!("Iniciar / Detener Grabación", "Start / Stop Recording"), record, false),
                 (tr!("Pausar / Reanudar Grabación", "Pause / Resume Recording"), pause, false),
@@ -3755,13 +3755,19 @@ mod tests {
     }
 
     #[test]
-    fn right_alt_alone_is_taken_only_for_push_to_talk() {
+    fn a_key_alone_is_taken_only_for_push_to_talk() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let key = |pressed| egui::Event::Key { key: egui::Key::AltRight, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
         let ctx = egui::Context::default();
         // Rows: Start / Stop Recording is the first, push-to-talk the last (6).
         // Each row's hotkey before, and the one wanted after.
-        for (row, before, wanted) in [(0, Some("Ctrl+Alt+R"), None), (6, None, cfg!(windows).then_some("AltRight"))] {
+        for (lone, row, before, wanted) in [
+            (egui::Key::AltRight, 0, Some("Ctrl+Alt+R"), None),
+            (egui::Key::ControlLeft, 0, Some("Ctrl+Alt+R"), None),
+            (egui::Key::AltRight, 6, None, cfg!(windows).then_some("AltRight")),
+            (egui::Key::ControlLeft, 6, None, cfg!(windows).then_some("ControlLeft")),
+            (egui::Key::CapsLock, 6, None, cfg!(windows).then_some("CapsLock")),
+        ] {
+            let key = |pressed| egui::Event::Key { key: lone, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
             let mut app = test_app();
             app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(row) });
             settings_pass(&ctx, &mut app, Vec::new());

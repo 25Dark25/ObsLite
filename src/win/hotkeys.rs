@@ -1,5 +1,5 @@
-//! Global hotkeys through RegisterHotKey (the global-hotkey crate), and a modifier key alone
-//! (Right Alt, Right Ctrl) through raw input, which RegisterHotKey cannot take.
+//! Global hotkeys through RegisterHotKey (the global-hotkey crate), and a key alone for
+//! push-to-talk (Ctrl, Alt, Shift or Caps Lock) through raw input, which RegisterHotKey cannot take.
 
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
@@ -9,14 +9,16 @@ use global_hotkey::hotkey::{self, Code, HotKey};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_RCONTROL, VK_RMENU};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VIRTUAL_KEY, VK_CAPITAL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
+};
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE, RIM_TYPEKEYBOARD,
     RegisterRawInputDevices,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG, PostMessageW, RI_KEY_BREAK, RI_KEY_E0,
-    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT, WM_QUIT, WM_TIMER,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW,
+    RI_KEY_BREAK, RI_KEY_E0, RI_KEY_E1, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT, WM_QUIT, WM_TIMER,
 };
 use windows::core::w;
 
@@ -27,26 +29,57 @@ pub fn supports(key: Key) -> bool {
     code(key).is_some()
 }
 
-/// Whether `key` can be a hotkey by itself, for push-to-talk: the right-hand Alt and Ctrl, which
-/// type nothing when held.
+/// Whether `key` can be a hotkey by itself, for push-to-talk: Ctrl, Alt and Shift on either side,
+/// and Caps Lock, which type nothing when held.
 pub fn alone(key: Key) -> bool {
-    matches!(key, Key::AltRight | Key::ControlRight)
+    lone_key(key).is_some()
 }
 
-/// The scan code of a hotkey that is a key alone ("AltRight"); raw input sends it with the E0
-/// flag for the right-hand key.
-fn lone_scan_code(text: &str) -> Option<u16> {
-    match Key::from_name(text)? {
-        Key::AltRight => Some(0x38),
-        Key::ControlRight => Some(0x1D),
-        _ => None,
-    }
+/// A key watched alone, as raw input and Windows name it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LoneKey {
+    scan_code: u16,
+    /// Whether raw input sends it with the E0 flag: the right-hand Ctrl and Alt.
+    e0: bool,
+    /// The key's own code, to ask Windows whether it is down.
+    virtual_key: VIRTUAL_KEY,
+}
+
+const CTRL: u16 = 0x1D;
+const ALT: u16 = 0x38;
+
+fn lone_key(key: Key) -> Option<LoneKey> {
+    let (scan_code, e0, virtual_key) = match key {
+        Key::ControlLeft => (CTRL, false, VK_LCONTROL),
+        Key::ControlRight => (CTRL, true, VK_RCONTROL),
+        Key::AltLeft => (ALT, false, VK_LMENU),
+        Key::AltRight => (ALT, true, VK_RMENU),
+        Key::ShiftLeft => (0x2A, false, VK_LSHIFT),
+        Key::ShiftRight => (0x36, false, VK_RSHIFT),
+        Key::CapsLock => (0x3A, false, VK_CAPITAL),
+        _ => return None,
+    };
+    Some(LoneKey { scan_code, e0, virtual_key })
+}
+
+/// The key of a hotkey that is a key alone ("ControlLeft").
+fn lone_key_of(text: &str) -> Option<LoneKey> {
+    lone_key(Key::from_name(text)?)
+}
+
+/// Whether a key event (scan code, flags, time) is the left Ctrl Windows makes up for AltGr: it
+/// comes right before the right Alt, at the same time and in the same direction. A left Ctrl
+/// pressed by hand comes on its own.
+fn is_altgr_ctrl((scan_code, flags, time): (u16, u16, u32), next: Option<(u16, u16, u32)>) -> bool {
+    let (e0, e1, up) = (RI_KEY_E0 as u16, RI_KEY_E1 as u16, RI_KEY_BREAK as u16);
+    let Some((next_code, next_flags, next_time)) = next else { return false };
+    scan_code == CTRL && flags & (e0 | e1) == 0 && next_code == ALT && next_flags & e0 != 0 && (flags ^ next_flags) & up == 0 && next_time == time
 }
 
 /// Turns raw key events into presses and releases of the keys watched alone.
 struct LoneKeys {
-    /// Scan code and binding index of each key watched.
-    keys: Vec<(u16, usize)>,
+    /// Each key watched and its binding index.
+    keys: Vec<(LoneKey, usize)>,
     held: Vec<bool>,
     /// Whether Windows has said a held key is down: some layouts (Korean) give Right Alt and Right
     /// Ctrl other key codes, and then only raw input tells when they are let go.
@@ -54,19 +87,22 @@ struct LoneKeys {
 }
 
 impl LoneKeys {
-    fn new(keys: Vec<(u16, usize)>) -> Self {
+    fn new(keys: Vec<(LoneKey, usize)>) -> Self {
         let held = vec![false; keys.len()];
         Self { keys, seen_down: held.clone(), held }
     }
 
     /// The binding index and whether it went down, for a key event that changes a watched key.
-    /// A held key repeats its press, and AltGr comes with a left Ctrl of its own: neither counts.
+    /// A held key repeats its press, which does not count. Pause sends a left Ctrl with the E1
+    /// flag, and the number pad's arrows a Shift with E0 (with Num Lock on): neither is the key.
     fn event(&mut self, scan_code: u16, flags: u16) -> Option<(usize, bool)> {
-        if u32::from(flags) & RI_KEY_E0 == 0 {
+        let flags = u32::from(flags);
+        if flags & RI_KEY_E1 != 0 {
             return None;
         }
-        let down = u32::from(flags) & RI_KEY_BREAK == 0;
-        let watched = self.keys.iter().position(|&(code, _)| code == scan_code)?;
+        let e0 = flags & RI_KEY_E0 != 0;
+        let down = flags & RI_KEY_BREAK == 0;
+        let watched = self.keys.iter().position(|&(key, _)| key.scan_code == scan_code && key.e0 == e0)?;
         if self.held[watched] == down {
             return None;
         }
@@ -82,14 +118,14 @@ impl LoneKeys {
     /// The binding indexes of held keys that `is_down` says are up although no release came: one
     /// let go on another desktop (a UAC prompt, Ctrl+Alt+Del) never reaches raw input. Only keys
     /// `is_down` has seen down since they were pressed.
-    fn missed_releases(&mut self, is_down: impl Fn(u16) -> bool) -> Vec<usize> {
+    fn missed_releases(&mut self, is_down: impl Fn(LoneKey) -> bool) -> Vec<usize> {
         let mut released = Vec::new();
         for i in 0..self.keys.len() {
-            let (scan_code, index) = self.keys[i];
+            let (key, index) = self.keys[i];
             if !self.held[i] {
                 continue;
             }
-            if is_down(scan_code) {
+            if is_down(key) {
                 self.seen_down[i] = true;
             } else if self.seen_down[i] {
                 self.held[i] = false;
@@ -101,11 +137,10 @@ impl LoneKeys {
     }
 }
 
-/// Whether Windows says the key with this scan code (one of `lone_scan_code`'s) is down now.
-fn key_is_down(scan_code: u16) -> bool {
-    let key = if scan_code == 0x38 { VK_RMENU } else { VK_RCONTROL };
+/// Whether Windows says the key is down now.
+fn key_is_down(key: LoneKey) -> bool {
     // The top bit is set while the key is down.
-    let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
+    let state = unsafe { GetAsyncKeyState(i32::from(key.virtual_key.0)) };
     state < 0
 }
 
@@ -121,7 +156,7 @@ struct LoneListener {
 }
 
 impl LoneListener {
-    fn start(keys: Vec<(u16, usize)>, on_key: Arc<dyn Fn(usize, bool) + Send + Sync>) -> Result<Self, String> {
+    fn start(keys: Vec<(LoneKey, usize)>, on_key: Arc<dyn Fn(usize, bool) + Send + Sync>) -> Result<Self, String> {
         let (ready, started) = mpsc::channel();
         let thread = thread::Builder::new()
             .name("hotkeys-alone".into())
@@ -146,6 +181,7 @@ impl LoneListener {
                     let was_held = keys.any_held();
                     if message.message == WM_INPUT
                         && let Some((scan_code, flags)) = read_key(message.lParam)
+                        && !(scan_code == CTRL && is_altgr_ctrl((scan_code, flags, message.time), next_key(window)))
                         && let Some((index, down)) = keys.event(scan_code, flags)
                     {
                         on_key(index, down);
@@ -202,6 +238,17 @@ fn read_key(input: LPARAM) -> Option<(u16, u16)> {
     }
     let keyboard = unsafe { data.data.keyboard };
     Some((keyboard.MakeCode, keyboard.Flags))
+}
+
+/// The scan code, flags and time of the next keyboard input waiting for `window`, left waiting.
+/// Windows queues both keys of AltGr before this thread wakes for the first.
+fn next_key(window: HWND) -> Option<(u16, u16, u32)> {
+    let mut next = MSG::default();
+    if !unsafe { PeekMessageW(&mut next, Some(window), WM_INPUT, WM_INPUT, PM_NOREMOVE) }.as_bool() {
+        return None;
+    }
+    let (scan_code, flags) = read_key(next.lParam)?;
+    Some((scan_code, flags, next.time))
 }
 
 /// Parses "Ctrl+Alt+R" into a hotkey that can be registered.
@@ -282,9 +329,9 @@ impl GlobalHotkeys {
         for (index, binding) in bindings.iter().enumerate() {
             // A key alone only for push-to-talk, even if settings.json gives one to another hotkey.
             if binding.id == crate::hotkeys::PUSH_TO_TALK
-                && let Some(scan_code) = lone_scan_code(&binding.text)
+                && let Some(key) = lone_key_of(&binding.text)
             {
-                lone.push((scan_code, index));
+                lone.push((key, index));
                 continue;
             }
             match parse(&binding.text) {
@@ -340,22 +387,28 @@ mod tests {
     }
 
     #[test]
-    fn right_alt_and_right_ctrl_can_be_hotkeys_alone() {
-        assert_eq!(lone_scan_code("AltRight"), Some(0x38));
-        assert_eq!(lone_scan_code("ControlRight"), Some(0x1D));
-        assert_eq!(lone_scan_code("AltLeft"), None);
-        assert_eq!(lone_scan_code("Ctrl+Alt+R"), None);
-        assert!(alone(Key::AltRight) && alone(Key::ControlRight));
-        assert!(!alone(Key::AltLeft) && !alone(Key::ShiftRight) && !alone(Key::F9));
+    fn ctrl_alt_shift_and_caps_lock_can_be_hotkeys_alone() {
+        let key = |text| lone_key_of(text).map(|k| (k.scan_code, k.e0));
+        assert_eq!(key("ControlLeft"), Some((0x1D, false)));
+        assert_eq!(key("ControlRight"), Some((0x1D, true)));
+        assert_eq!(key("AltLeft"), Some((0x38, false)));
+        assert_eq!(key("AltRight"), Some((0x38, true)));
+        assert_eq!(key("ShiftLeft"), Some((0x2A, false)));
+        assert_eq!(key("ShiftRight"), Some((0x36, false)));
+        assert_eq!(key("CapsLock"), Some((0x3A, false)));
+        assert_eq!(key("Ctrl+Alt+R"), None);
+        assert_eq!(key("F9"), None);
+        assert!(alone(Key::ControlLeft) && alone(Key::AltRight) && alone(Key::ShiftRight) && alone(Key::CapsLock));
+        assert!(!alone(Key::F9) && !alone(Key::Space) && !alone(Key::Escape));
     }
 
     #[test]
     fn a_key_alone_goes_down_once_and_up_once() {
         let (e0, up) = (RI_KEY_E0 as u16, RI_KEY_BREAK as u16);
-        let mut keys = LoneKeys::new(vec![(0x38, 6)]);
+        let mut keys = LoneKeys::new(vec![(lone_key(Key::AltRight).unwrap(), 6)]);
         assert_eq!(keys.event(0x38, e0), Some((6, true)), "Right Alt pressed");
         assert_eq!(keys.event(0x38, e0), None, "held: Windows repeats the press");
-        // AltGr also sends a left Ctrl, and a left Alt has no E0: neither is the key watched.
+        // A left Ctrl, and a left Alt (no E0), are other keys.
         assert_eq!(keys.event(0x1D, 0), None);
         assert_eq!(keys.event(0x38, 0), None);
         assert_eq!(keys.event(0x38, e0 | up), Some((6, false)), "let go");
@@ -363,15 +416,46 @@ mod tests {
     }
 
     #[test]
+    fn the_left_and_right_keys_are_told_apart() {
+        let (e0, e1, up) = (RI_KEY_E0 as u16, RI_KEY_E1 as u16, RI_KEY_BREAK as u16);
+        let watched = [Key::ControlLeft, Key::ShiftLeft, Key::CapsLock].map(|k| (lone_key(k).unwrap(), 6));
+        let mut keys = LoneKeys::new(watched.to_vec());
+        // Right Ctrl, Pause (E1 then Num Lock's code) and the Shift the number pad's arrows send.
+        for (code, flags) in [(0x1D, e0), (0x1D, e1), (0x45, 0), (0x2A, e0), (0x2A, e0 | up), (0x36, 0)] {
+            assert_eq!(keys.event(code, flags), None, "{code:#x} {flags:#x}");
+        }
+        assert_eq!(keys.event(0x1D, 0), Some((6, true)), "Left Ctrl pressed");
+        assert_eq!(keys.event(0x1D, up), Some((6, false)));
+        assert_eq!(keys.event(0x2A, 0), Some((6, true)), "Left Shift pressed");
+        assert_eq!(keys.event(0x2A, up), Some((6, false)));
+        assert_eq!(keys.event(0x3A, 0), Some((6, true)), "Caps Lock pressed");
+        assert_eq!(keys.event(0x3A, up), Some((6, false)));
+    }
+
+    #[test]
+    fn the_left_ctrl_of_altgr_is_not_a_left_ctrl() {
+        let (e0, up) = (RI_KEY_E0 as u16, RI_KEY_BREAK as u16);
+        // AltGr: a left Ctrl, then the right Alt at the same time, going the same way.
+        assert!(is_altgr_ctrl((0x1D, 0, 500), Some((0x38, e0, 500))));
+        assert!(is_altgr_ctrl((0x1D, up, 900), Some((0x38, e0 | up, 900))));
+        // A left Ctrl pressed by hand: nothing after it, or another key, or later.
+        assert!(!is_altgr_ctrl((0x1D, 0, 500), None));
+        assert!(!is_altgr_ctrl((0x1D, 0, 500), Some((0x38, 0, 500))), "left Alt");
+        assert!(!is_altgr_ctrl((0x1D, 0, 500), Some((0x38, e0, 516))), "Right Alt pressed after it");
+        assert!(!is_altgr_ctrl((0x1D, 0, 500), Some((0x38, e0 | up, 500))), "Right Alt let go");
+        assert!(!is_altgr_ctrl((0x1D, e0, 500), Some((0x38, e0, 500))), "right Ctrl");
+    }
+
+    #[test]
     fn a_key_alone_let_go_out_of_sight_is_let_go() {
         let e0 = RI_KEY_E0 as u16;
-        let mut keys = LoneKeys::new(vec![(0x38, 6), (0x1D, 2)]);
+        let mut keys = LoneKeys::new(vec![(lone_key(Key::AltRight).unwrap(), 6), (lone_key(Key::ControlRight).unwrap(), 2)]);
         assert!(!keys.any_held());
         assert_eq!(keys.event(0x38, e0), Some((6, true)));
         assert!(keys.any_held());
         // Windows has not said it is down yet (another layout may give it another key code).
         assert_eq!(keys.missed_releases(|_| false), Vec::<usize>::new());
-        assert_eq!(keys.missed_releases(|_| true), Vec::<usize>::new(), "still down");
+        assert_eq!(keys.missed_releases(|key| key.virtual_key == VK_RMENU), Vec::<usize>::new(), "still down");
         // Let go on another desktop: no release came, but Windows says it is up.
         assert_eq!(keys.missed_releases(|_| false), vec![6]);
         assert!(!keys.any_held());
