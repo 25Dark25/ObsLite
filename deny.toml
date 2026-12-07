@@ -5,7 +5,12 @@
 targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [advisories]
-# Fail on any RustSec advisory (vulnerable, unmaintained, unsound or yanked), except:
+# Fail on any RustSec advisory (vulnerable, unmaintained, unsound or yanked) in any crate, not
+# only in obs-lite itself as cargo-deny does by default for unmaintained and unsound ones.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+# Except:
 ignore = [
     # zbus folded these into itself and no longer maintains them as separate crates; zbus 5,
     # which ksni (the Linux tray icon, through tray-icon) uses, still depends on them. No known
