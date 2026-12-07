@@ -197,6 +197,7 @@
   "ft_changelog": "変更履歴",
   "ft_issues": "問題を報告",
   "ft_security": "セキュリティ",
+  "ft_privacy": "プライバシー",
   "legal": "Obs Lite は独立したプロジェクトです。OBS プロジェクトおよび OBS Studio とは提携・承認・後援の関係にありません。「OBS」および「OBS Studio」は各所有者の商標です。",
   "page_weight": "MIT ライセンス · このページ：{{PAGE_KB}} KB、Cookie・トラッカー・Web フォントなし。"
 }

@@ -197,6 +197,7 @@
   "ft_changelog": "Zmiany",
   "ft_issues": "Zgłoś problem",
   "ft_security": "Bezpieczeństwo",
+  "ft_privacy": "Prywatność",
   "legal": "Obs Lite to niezależny projekt. Nie jest powiązany z projektem OBS ani z OBS Studio, ani przez nie wspierany czy sponsorowany. „OBS” i „OBS Studio” są znakami towarowymi ich właścicieli.",
   "page_weight": "Licencja MIT · Ta strona: {{PAGE_KB}} KB, bez ciasteczek, trackerów i fontów internetowych."
 }

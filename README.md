@@ -422,6 +422,24 @@ WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
 - `packaging/flatpak/`: the Flatpak manifest, desktop entry and AppStream metadata.
 - `build.rs`: draws the icon and embeds it in the executable.
 
+## Privacy
+
+Obs Lite collects no data: no telemetry, no analytics, no accounts. Recordings, screenshots and
+settings stay on your computer, in the folders shown in Settings. On Windows it goes online only
+to GitHub, in these cases:
+
+- **Update check**, on by default: at start-up it asks `api.github.com` for the latest release.
+  *Settings › General* turns it off. *File › Check for updates…* makes the same request when you
+  choose it.
+- ***Update now***, only when you click it: it downloads the new installer from
+  `github.com/25Dark25/ObsLite/releases`.
+
+Those requests carry nothing but the program's name and version (`obs-lite/<version>`); GitHub sees
+your IP address like for any web page, under the
+[GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+Links in the app (the website, a release page) open in your browser. On Linux, Obs Lite has no
+network access at all.
+
 ## Security
 
 Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
