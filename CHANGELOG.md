@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same; with two for push-to-talk, Mic/Aux is heard while either is held. Settings saved with a
   second combination still open in older versions, which keep only the first. The French name of
   Pause / Resume Recording is shorter, to fit beside the new button.
+- On Windows, with *Show notifications* on, a hotkey that starts or stops the recording or the
+  replay buffer shows a small notice for two seconds at the top of the screen with the mouse
+  ("Recording started", "Replay buffer stopped"…), so it can be seen that the hotkey worked from a
+  game or another program. Like the Obs Lite window, it is kept out of every capture, so it never
+  ends up in the recording; a Windows notification would. It takes no clicks and no focus. On
+  Linux there is none, as the desktop would record it.
 - The window opens where it was and as big as when Obs Lite last closed, maximized if it was. On
   Windows, if that place is on a screen no longer connected, it opens where Windows puts it. On
   Linux only its size and whether it was maximized are kept: the desktop decides where it goes.
