@@ -21,7 +21,7 @@ use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
 use crate::camera::{self, Camera, CameraConfig, CameraDevice, CameraFrame, PixelRect, Place};
 use crate::capture::{self, RecordConfig, Session, SessionOptions, Source, SourceId};
 use crate::platform::encoder::{Encoder, PendingFile};
-use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, WindowPlace};
+use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, Transform, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
 use crate::tray::{Tray, TrayCommand, TrayState};
@@ -845,6 +845,8 @@ impl App {
             record: Some(RecordConfig {
                 quality: self.config.quality,
                 resolution: self.config.resolution,
+                canvas: self.config.canvas_resolution,
+                transform: self.config.transform,
                 audio: !inputs.is_empty(),
                 region: self.config.region,
                 overlay: self.overlay(),
@@ -1326,6 +1328,8 @@ impl App {
         c.mic_device = new.mic_device;
         c.mic_denoise = new.mic_denoise;
         c.resolution = new.resolution;
+        c.canvas_resolution = new.canvas_resolution;
+        c.transform = new.transform;
         c.fps = new.fps;
         c.preview_fps = new.preview_fps;
         c.hotkeys = new.hotkeys;
@@ -1496,7 +1500,14 @@ impl App {
         }
         let painter = ui.painter_at(rect);
         let picture = self.texture.as_ref().map(|t| t.resolution());
-        let (canvas, pixels) = preview_canvas(rect, ui.ctx().pixels_per_point(), source, picture);
+        // Stretch to screen shows the source filling the canvas, as the recording will; a
+        // region is pixel-exact and keeps the source shape.
+        let preview_source = if self.config.transform == Transform::Stretch && self.config.region.is_none() {
+            source.map(|s| self.config.canvas_resolution.canvas_size(s))
+        } else {
+            source
+        };
+        let (canvas, pixels) = preview_canvas(rect, ui.ctx().pixels_per_point(), preview_source, picture);
         // Ask for a preview as sharp as it is drawn on screen (but never larger than the source).
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
             session.shared.preview_width.store(pixels, Ordering::Relaxed);
@@ -1730,6 +1741,23 @@ impl App {
                         if ui.checkbox(&mut self.config.cursor, tr!("Capturar el cursor", "Capture Cursor")).changed() {
                             self.restart_preview(&ctx);
                         }
+                        // How the source fills the canvas, as in OBS's per-source Transform menu.
+                        ui.menu_button(tr!("Transformar", "Transform"), |ui| {
+                            let mut changed = false;
+                            for mode in Transform::ALL {
+                                if ui.selectable_value(&mut self.config.transform, mode, mode.label()).clicked() {
+                                    changed = true;
+                                }
+                            }
+                            if ui.add_enabled(self.config.transform != Transform::Fit, Button::new(tr!("Restablecer transformación", "Reset Transform"))).clicked() {
+                                self.config.transform = Transform::Fit;
+                                changed = true;
+                            }
+                            if changed {
+                                self.restart_preview(&ctx);
+                                ui.close();
+                            }
+                        });
                         ui.separator();
                         if ui.button(tr!("Seleccionar región…", "Select Region…")).clicked() {
                             self.picking_region = true;
@@ -2297,6 +2325,9 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
         SettingsPage::Video => {
             group_title(ui, tr!("Vídeo", "Video"));
             grid("video").show(ui, |ui| {
+                ui.label(tr!("Resolución base (lienzo)", "Base (Canvas) Resolution"));
+                combo(ui, "canvas", &mut c.canvas_resolution, &Resolution::ALL, |r| r.label().into(), 200.0);
+                ui.end_row();
                 ui.label(tr!("Resolución de salida (Escalada)", "Output (Scaled) Resolution"));
                 combo(ui, "res", &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 200.0);
                 ui.end_row();

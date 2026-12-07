@@ -41,6 +41,26 @@ impl Quality {
     }
 }
 
+/// How the source is placed on the canvas, as in OBS's per-source Transform menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Transform {
+    /// Aspect-preserving, centred, never enlarged: the current behaviour.
+    Fit,
+    /// Fills the whole canvas, stretching non-uniformly when the shapes differ.
+    Stretch,
+}
+
+impl Transform {
+    pub const ALL: [Self; 2] = [Self::Fit, Self::Stretch];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Fit => tr!("Ajustar a la pantalla", "Fit to screen"),
+            Self::Stretch => tr!("Estirar a la pantalla", "Stretch to screen"),
+        }
+    }
+}
+
 /// Output height; the capture is only ever scaled down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Resolution {
@@ -59,6 +79,19 @@ impl Resolution {
             Self::P1440 => "1440p",
             Self::P1080 => "1080p",
             Self::P720 => "720p",
+        }
+    }
+
+    /// Canvas size for a capture of `(w, h)`: the frame the source is placed on, as in
+    /// OBS's Base (Canvas) Resolution. A height preset is its usual 16:9 size, so a
+    /// 1350x1080 screen on a 1080p canvas gets a 1920x1080 frame to fill; Native keeps
+    /// the source size.
+    pub fn canvas_size(self, (w, h): (u32, u32)) -> (u32, u32) {
+        match self {
+            Self::Native => (w & !1, h & !1),
+            Self::P1440 => (2560, 1440),
+            Self::P1080 => (1920, 1080),
+            Self::P720 => (1280, 720),
         }
     }
 
@@ -251,6 +284,10 @@ pub struct Config {
     pub output_dir: PathBuf,
     pub fps: u32,
     pub resolution: Resolution,
+    /// The frame the source is placed on (OBS's Base Resolution); Native is the source size.
+    pub canvas_resolution: Resolution,
+    /// How the source fills the canvas (OBS's per-source Transform).
+    pub transform: Transform,
     pub quality: Quality,
     pub cursor: bool,
     pub system_audio: bool,
@@ -299,6 +336,8 @@ impl Default for Config {
             output_dir: dirs::video_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from(".")),
             fps: 60,
             resolution: Resolution::Native,
+            canvas_resolution: Resolution::Native,
+            transform: Transform::Fit,
             quality: Quality::Medium,
             cursor: true,
             system_audio: true,
@@ -636,6 +675,23 @@ mod tests {
         assert_eq!(Resolution::P1080.apply((1280, 720)), (1280, 720));
         assert_eq!(Resolution::P720.apply((3440, 1440)), (1720, 720));
         assert_eq!(Resolution::Native.apply((1001, 777)), (1000, 776));
+    }
+
+    #[test]
+    fn canvas_size_is_the_usual_16_by_9_frame_for_a_preset() {
+        assert_eq!(Resolution::P1080.canvas_size((1350, 1080)), (1920, 1080));
+        assert_eq!(Resolution::P720.canvas_size((3840, 2160)), (1280, 720));
+        assert_eq!(Resolution::P1440.canvas_size((1920, 1080)), (2560, 1440));
+        assert_eq!(Resolution::Native.canvas_size((1350, 1080)), (1350, 1080));
+        assert_eq!(Resolution::Native.canvas_size((1001, 777)), (1000, 776));
+    }
+
+    #[test]
+    fn old_settings_get_a_native_canvas_and_fit_transform() {
+        let c: Config = serde_json::from_str(r#"{"fps": 30}"#).unwrap();
+        assert_eq!((c.canvas_resolution, c.transform), (Resolution::Native, Transform::Fit));
+        let c: Config = serde_json::from_str(r#"{"canvas_resolution": "P1080", "transform": "Stretch"}"#).unwrap();
+        assert_eq!((c.canvas_resolution, c.transform), (Resolution::P1080, Transform::Stretch));
     }
 
     #[test]

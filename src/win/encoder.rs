@@ -28,6 +28,7 @@ use windows::core::{BOOL, Interface};
 
 use crate::camera::{self, PixelRect, Place};
 use crate::capture::{Placement, placement};
+use crate::config::Transform;
 use crate::i18n::tr;
 use crate::media::{self, Clock, Muxer, Packet, TICKS_PER_SECOND};
 use super::mf::{Aac, Converter, H264, Media, Mp4, Scaler, VideoEvent};
@@ -51,6 +52,8 @@ pub struct EncoderSettings {
     pub audio: bool,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
+    /// How the source fills the canvas (OBS's per-source Transform).
+    pub transform: Transform,
 }
 
 /// A scaler and the frame size it was made for; no scaler if the GPU cannot scale.
@@ -233,6 +236,8 @@ pub struct Encoder {
     overlay_texture: Mutex<Option<Overlay>>,
     /// For frames of another size than the recording (a resized window).
     scaler: Mutex<Option<SizedScaler>>,
+    /// How the source fills the canvas.
+    transform: Transform,
     /// Name of the H.264 encoder in use, for diagnostics.
     encoder_name: String,
     /// Dropped last, after everything that uses Media Foundation.
@@ -332,6 +337,7 @@ impl Encoder {
             overlay: Mutex::new(s.overlay),
             overlay_texture: Mutex::new(None),
             scaler: Mutex::new(None),
+            transform: s.transform,
             encoder_name,
             _media: media,
         })
@@ -373,13 +379,13 @@ impl Encoder {
         canvas.ready.store(true, Ordering::Release);
     }
 
-    /// Draws a `size`-sized frame scaled to fit the canvas; false if the GPU cannot. The scaler
-    /// is made again only when the size changes.
+    /// Draws a `size`-sized frame onto the canvas, placed by the source transform; false if
+    /// the GPU cannot. The scaler is made again only when the size changes.
     fn draw_scaled(&self, source: &ID3D11Texture2D, size: (u32, u32)) -> bool {
         let mut scaler = self.scaler.lock().unwrap();
         if scaler.as_ref().is_none_or(|(made_for, _)| *made_for != size) {
             let canvas = &self.inner.canvas.texture.0;
-            let made = Scaler::new(&self.device.0, canvas, size, self.input, fit(size, self.input)).ok().map(Com);
+            let made = Scaler::new(&self.device.0, canvas, size, self.input, place(size, self.input, self.transform)).ok().map(Com);
             *scaler = Some((size, made));
         }
         let Some((_, Some(scaler))) = scaler.as_ref() else { return false };
@@ -466,6 +472,16 @@ impl Drop for Encoder {
                 let _ = file.finish();
             }
         }
+    }
+}
+
+/// Where a `picture`-sized frame goes on a `canvas`-sized one: Fit scales it down to fit,
+/// never up, centred (the current behaviour); Stretch fills the whole canvas, stretching
+/// non-uniformly when the shapes differ, as in OBS's Transform > Stretch to screen.
+fn place(size: (u32, u32), canvas: (u32, u32), mode: Transform) -> RECT {
+    match mode {
+        Transform::Fit => fit(size, canvas),
+        Transform::Stretch => RECT { left: 0, top: 0, right: canvas.0 as i32, bottom: canvas.1 as i32 },
     }
 }
 
@@ -802,5 +818,14 @@ mod tests {
         assert_eq!(rect(fit((1280, 1440), canvas)), (320, 0, 960, 720), "taller: bands at the sides");
         assert_eq!(rect(fit((640, 360), canvas)), (320, 180, 960, 540), "smaller: centred, not enlarged");
         assert_eq!(rect(fit((1600, 500), canvas)), (0, 160, 1280, 560), "wider than the canvas only: 1280 × 400");
+    }
+
+    #[test]
+    fn stretch_to_screen_fills_the_whole_canvas() {
+        let canvas = (1920, 1080);
+        assert_eq!(rect(place((1350, 1080), canvas, Transform::Stretch)), (0, 0, 1920, 1080));
+        assert_eq!(rect(place((2560, 1440), canvas, Transform::Stretch)), (0, 0, 1920, 1080));
+        assert_eq!(rect(place((1350, 1080), canvas, Transform::Fit)), (285, 0, 1635, 1080), "fit centres the narrower source");
+        assert_eq!(rect(place((640, 360), canvas, Transform::Fit)), (640, 360, 1280, 720), "fit never enlarges");
     }
 }
