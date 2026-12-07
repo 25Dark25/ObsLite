@@ -410,6 +410,8 @@ impl App {
     /// fragmented MP4: make it a regular one. A finished recording is left as it is.
     fn recover_last_recording(&mut self) {
         let Some(path) = self.config.last_recording.take() else { return };
+        // Saved before the repair: a file that crashed it would otherwise crash every start.
+        let _ = self.config.save();
         match crate::mp4::repair(&path) {
             Ok(true) => {
                 let shown = crate::platform::sys::display_path(&path);
@@ -4017,7 +4019,12 @@ mod tests {
 
         let mut app = test_app();
         app.config.last_recording = Some(path.clone());
+        app.config.save().unwrap();
         app.recover_last_recording();
+        // Cleared on disk at once, not at exit: a file that crashed the repair would crash every start.
+        let on_disk = Config::load().last_recording;
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
+        assert!(on_disk.is_none(), "still on disk: {on_disk:?}");
         let status = app.status.as_ref().expect("a status");
         assert!(status.text.starts_with("Se recuperó la grabación interrumpida"), "status: {}", status.text);
         assert_eq!(status.file.as_deref(), Some(path.as_path()));
@@ -4033,6 +4040,7 @@ mod tests {
             assert!(app.config.last_recording.is_none());
         }
         std::fs::remove_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
     }
 
     /// One pass of the settings dialog with `events` as input.
