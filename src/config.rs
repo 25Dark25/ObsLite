@@ -175,6 +175,17 @@ impl Hotkeys {
         ]
     }
 
+    /// Moves each second combination whose first is unset into its place, so that an action
+    /// never has only a second one: Settings does so as the first is cleared, but not while the
+    /// second waits for a key, and a hand edit can do it too.
+    pub fn move_seconds_up(&mut self) {
+        for [first, second] in self.slots_mut() {
+            if first.is_none() {
+                *first = second.take();
+            }
+        }
+    }
+
     pub fn slots_mut(&mut self) -> [[&mut Option<String>; 2]; HOTKEY_ACTIONS] {
         let s = &mut self.second;
         [
@@ -378,6 +389,7 @@ impl Config {
     /// Settings edited by hand brought within limits: a replay buffer of a day would fill
     /// the memory, and a relative folder would put recordings wherever obs-lite was started from.
     fn within_range(mut self) -> Self {
+        self.hotkeys.move_seconds_up();
         self.replay_seconds = self.replay_seconds.clamp(5, 600);
         self.fps = self.fps.clamp(1, 240);
         self.preview_fps = self.preview_fps.clamp(1, 30);
@@ -781,5 +793,8 @@ mod tests {
         let back = Config::parse(&json).unwrap();
         assert_eq!(back.hotkeys, c.hotkeys);
         assert_eq!(back.hotkeys.slots()[6], [&None, &Some("ControlLeft".to_owned())], "push-to-talk is the last action");
+        // Only a second one (written by hand): it becomes the first when the file is read.
+        let c = Config::parse(r#"{"hotkeys": {"record": null, "second": {"record": "F9"}}}"#).unwrap().within_range();
+        assert_eq!((c.hotkeys.record.as_deref(), c.hotkeys.second.record.as_deref()), (Some("F9"), None));
     }
 }

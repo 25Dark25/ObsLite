@@ -98,10 +98,11 @@ fn hotkey_bindings(hotkeys: &Hotkeys) -> (Vec<Binding>, Vec<Action>) {
     (bindings, actions)
 }
 
-/// Whether a push-to-talk hotkey is set and registered: one that could not be would keep Mic/Aux
-/// silent for good.
-fn push_to_talk_registered(bindings: &[Binding], actions: &[Action], failed: &[String]) -> bool {
-    bindings.iter().zip(actions).any(|(binding, action)| matches!(action, Action::Talk(..)) && !failed.contains(&binding.text))
+/// The indexes of the push-to-talk hotkeys that were registered. With none, push-to-talk stays off:
+/// it would keep Mic/Aux silent for good.
+fn registered_talks(bindings: &[Binding], actions: &[Action], failed: &[String]) -> Vec<usize> {
+    let talks = bindings.iter().zip(actions).enumerate();
+    talks.filter(|(_, (binding, action))| matches!(action, Action::Talk(..)) && !failed.contains(&binding.text)).map(|(i, _)| i).collect()
 }
 
 /// What a bound hotkey asks for when it goes down or up: push-to-talk acts on both, the others
@@ -251,6 +252,8 @@ pub struct App {
     push_to_talk: bool,
     /// Each push-to-talk hotkey (first and second combination) is held.
     talking: [bool; 2],
+    /// The indexes, among the bound hotkeys, of the push-to-talk ones that were registered.
+    talk_bindings: Vec<usize>,
     /// The main window, for excluding it from capture.
     native_window: Option<isize>,
     /// Where the window is, kept as it moves and saved when Obs Lite closes.
@@ -337,6 +340,7 @@ impl App {
             bound_actions,
             push_to_talk: false,
             talking: [false; 2],
+            talk_bindings: Vec::new(),
             native_window: crate::platform::sys::window_handle(cc),
             window_place: None,
             tray: None,
@@ -1044,7 +1048,7 @@ impl App {
             self.set_status(tr!("Atajos globales no disponibles: {}", "Global hotkeys unavailable: {}", e), None, true);
         }
         let unassigned = self.hotkeys.as_ref().map(GlobalHotkeys::take_unassigned).unwrap_or_default();
-        let talks: Vec<usize> = self.bound_actions.lock().unwrap().iter().enumerate().filter(|(_, a)| matches!(a, Action::Talk(..))).map(|(i, _)| i).collect();
+        let talks = &self.talk_bindings;
         if self.push_to_talk && !talks.is_empty() && talks.iter().all(|talk| unassigned.contains(talk)) {
             // The desktop gave them no key: nothing could ever let Mic/Aux through.
             self.set_push_to_talk(false);
@@ -1288,6 +1292,7 @@ impl App {
         c.fps = new.fps;
         c.preview_fps = new.preview_fps;
         c.hotkeys = new.hotkeys;
+        c.hotkeys.move_seconds_up();
         let c = &self.config;
         // Also when a chosen device was plugged in or out since its input started.
         let on_other = |input: &Option<Input>, wanted: Option<&str>| input.as_ref().is_some_and(|i| i.device.as_deref() != wanted);
@@ -1350,9 +1355,9 @@ impl App {
         let Some(hotkeys) = &mut self.hotkeys else { return };
         let (bindings, actions) = hotkey_bindings(&self.config.hotkeys);
         let failed = hotkeys.bind(&bindings);
-        let registered = push_to_talk_registered(&bindings, &actions, &failed);
+        self.talk_bindings = registered_talks(&bindings, &actions, &failed);
         *self.bound_actions.lock().unwrap() = actions;
-        self.set_push_to_talk(registered);
+        self.set_push_to_talk(!self.talk_bindings.is_empty());
         if !failed.is_empty() {
             let list = failed.join(", ");
             self.set_status(tr!("Atajos no disponibles (¿los usa otra aplicación?): {}", "Hotkeys unavailable (used by another application?): {}", list), None, true);
@@ -3116,6 +3121,7 @@ mod tests {
             bound_actions: Arc::default(),
             push_to_talk: false,
             talking: [false; 2],
+            talk_bindings: Vec::new(),
             native_window: None,
             window_place: None,
             tray: None,
@@ -3368,7 +3374,7 @@ mod tests {
             let hotkeys = Hotkeys { push_to_talk: first.map(Into::into), second, ..Default::default() };
             let (bindings, actions) = hotkey_bindings(&hotkeys);
             let failed: Vec<String> = failed.iter().map(|&f| f.into()).collect();
-            push_to_talk_registered(&bindings, &actions, &failed)
+            !registered_talks(&bindings, &actions, &failed).is_empty()
         };
         assert!(registered(Some("F9"), None, &[]));
         assert!(registered(Some("F9"), None, &["Ctrl+Alt+R"]));
@@ -3380,6 +3386,11 @@ mod tests {
         assert!(!registered(Some("F9"), Some("F10"), &["F9", "F10"]));
         // The same as another action's: registered once, for that action.
         assert!(!registered(Some("Ctrl+Alt+R"), None, &[]));
+        // Only the registered one counts, so a desktop that gives it no key turns push-to-talk off.
+        let second = crate::config::SecondHotkeys { push_to_talk: Some("F10".into()), ..Default::default() };
+        let hotkeys = Hotkeys { push_to_talk: Some("F9".into()), second, ..Default::default() };
+        let (bindings, actions) = hotkey_bindings(&hotkeys);
+        assert_eq!(registered_talks(&bindings, &actions, &["F9".into()]), [3], "Start / Stop, Pause, F9, F10");
         // Global hotkeys unavailable on this desktop.
         let mut app = test_app();
         app.config.hotkeys.push_to_talk = Some("F9".into());
