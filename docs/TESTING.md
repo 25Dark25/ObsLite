@@ -1262,8 +1262,8 @@ F13 and Take Screenshot on F14, keys sent with `keybd_event`:
 | A screen copy (GDI) and the app's own screenshot through Display Capture, 0.6 s after F13 | No trace of the notice: none of its red dot's pixels at the top centre |
 | The same with a test build that leaves the notice capturable | The notice in both, at the top centre: a rounded dark box with a red dot and "Recording started" (51 red pixels) |
 | With a recording running and Start / Stop Replay Buffer on F15, F15 pressed twice in a row, five times | 0.4 s later each time exactly one `ObsLiteFlash` window, the newer notice; gone 2.6 s later |
-| Executable | 8,316,928 bytes (`main`: 8,309,760) |
-| Automated tests and clippy | 184 passed (three ignored) on Windows; clippy clean |
+| Executable | 8,327,168 bytes (`main`: 8,320,000) |
+| Automated tests and clippy | 185 passed (four ignored) on Windows; clippy clean |
 
 Not verified: a second screen, other display scales, and a game in exclusive full screen (where
 nothing can be drawn over it, as for any notification).
