@@ -172,6 +172,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Press a combination…", "Tastenkombination drücken…"),
     ("(none)", "(keine)"),
     ("Clear", "Entfernen"),
+    ("Add another combination", "Weitere Kombination hinzufügen"),
     ("Replay buffer stopped: {}", "Wiederholungspuffer gestoppt: {}"),
     ("Capture stopped: {}; saving…", "Aufnahme der Quelle angehalten: {}; wird gespeichert…"),
     ("Capture stopped: {}; replay buffer stopped.", "Aufnahme der Quelle angehalten: {}; Wiederholungspuffer gestoppt."),
