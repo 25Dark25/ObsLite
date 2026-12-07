@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest something Obs Lite could do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obs Lite aims to stay light, so streaming, scenes, AV1 and H.265, a virtual camera, multistreaming and on-screen overlays are out of scope (see CONTRIBUTING.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you use it for
+      description: The problem or the situation, more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Other programs that do it, screenshots...

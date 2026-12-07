@@ -8,8 +8,8 @@ Report vulnerabilities privately through
 
 Please include the obs-lite version (or commit), your Windows version or Linux distribution and
 desktop, the steps to reproduce and what an attacker gains. obs-lite is maintained by one person on
-a best-effort basis, so there is no guaranteed response time; you will get an answer in the
-advisory thread.
+a best-effort basis: the aim is a first answer in the advisory thread within 14 days, but there
+is no guaranteed time for a fix.
 
 ## Supported versions
 
