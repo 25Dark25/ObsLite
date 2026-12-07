@@ -29,6 +29,11 @@ pub fn alone(_key: Key) -> bool {
     false
 }
 
+/// Only for keys alone, which Linux has not.
+pub fn other_key_down() -> bool {
+    false
+}
+
 /// The key's name in the shortcuts specification (XKB keysym names).
 fn keysym(key: Key) -> Option<String> {
     let name = key.name();
