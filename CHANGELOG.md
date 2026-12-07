@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every hotkey can have a second combination: + beside it in Settings › Hotkeys asks for one, and
+  × takes it away again (clearing the first moves the second up). Both work the same; with two
+  for push-to-talk, Mic/Aux is heard while either is held. Settings saved with a second
+  combination still open in older versions, which keep only the first. The French name of Pause /
+  Resume Recording is shorter, to fit beside the new button.
+
 - The window opens where it was and as big as when Obs Lite last closed, maximized if it was. On
   Windows, if that place is on a screen no longer connected, it opens where Windows puts it. On
   Linux only its size and whether it was maximized are kept: the desktop decides where it goes.

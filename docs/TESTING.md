@@ -57,6 +57,7 @@ cargo test --locked
 | `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits. |
 | `config::resolution_scales_down_only_and_keeps_aspect` | Output scaling never upscales and keeps even dimensions and aspect ratio. |
 | `config::missing_fields_fall_back_to_defaults` | An old or partial `settings.json` still loads. |
+| `config::second_hotkeys_are_kept_and_left_out_while_there_are_none` | Second hotkeys are saved and read back, and left out of `settings.json` while there are none; a file from before them, with only some hotkeys, keeps the defaults of the others and has no second ones. |
 | `config::a_failed_save_does_not_forget_the_recording_before_a_retry` / `config::a_failed_save_retries_clearing_a_repaired_recording` / `config::a_failed_save_does_not_replace_a_newer_recording_from_another_instance` | A failed settings write can be retried without losing a new recording to repair or restoring one already repaired; adopting another instance's recording after a failed save still preserves its later recording. |
 | `config::settings_saved_with_a_utf8_bom_still_load` | A `settings.json` saved with a UTF-8 BOM (e.g. by Windows PowerShell) still loads. |
 | `config::an_unreadable_settings_file_is_kept_aside` | A `settings.json` that no longer reads as settings (a hand edit gone wrong) is renamed `settings.json.bad` and the defaults are used, instead of the defaults being saved over it. |
@@ -154,13 +155,15 @@ cargo test --locked
 | `app::a_requested_update_check_reuses_a_pending_check_and_shows_a_skipped_release` / `app::a_requested_update_check_reports_success_failure_and_a_stopped_worker` | An explicit check reuses an in-flight request, shows a skipped release without changing preferences, reports up-to-date and error outcomes, and releases the pending state even if the worker stops; automatic errors stay quiet. |
 | `app::a_new_release_opens_the_dialog_unless_skipped` | A newer release opens the update dialog unless the user chose not to be reminded of that version; the status-bar link shows either way. |
 | `app::update_dialog_buttons_stay_inside_it_in_every_language` | In every language, with and without *Update now* and after a long download error, nothing in the update dialog starts left of its title or ends beyond its maximum width (440 points): the buttons fit and long texts wrap; *Update now* is drawn only when the release has an installer for this copy, and not after a failure. |
-| `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, the Settings dialog is as wide on every page as on General, also while a hotkey row waits for a key, and no text in it is cut short. |
+| `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, the Settings dialog is as wide on every page as on General, also while a hotkey row or a second combination being added waits for a key, and no text in it is cut short. |
 | `app::the_window_place_is_kept_while_shown_normally_and_not_while_minimized` | With a 1.5 screen scale, the window's place is kept in desktop pixels (Windows only) and its size in points while it is shown normally; maximized, the place and size to restore to stay and it is marked maximized; minimized, nothing changes. |
 | `app::an_update_check_answering_during_a_download_keeps_the_release_being_installed` | A check that answers while an update downloads leaves the release being installed and its dialog as they are. |
 | `app::a_failed_update_download_is_told` | A failed download or a SHA-256 mismatch is shown in the dialog, with the reason. |
-| `app::push_to_talk_acts_on_press_and_release_the_others_on_press` | The push-to-talk hotkey acts when pressed and when let go; every other hotkey only when pressed, so letting go of Start / Stop does not stop what it started. |
-| `app::push_to_talk_lets_the_mic_through_only_while_held` | With push-to-talk set, the running Mic/Aux input gets its volume only while the hotkey is held, and a restarted one starts with the same; a muted Mic/Aux stays muted while it is held; with the hotkeys let go (Settings open) it is heard again, and push-to-talk starts again with its hotkey up. |
-| `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds, or set where global hotkeys are unavailable, does not leave Mic/Aux silent for good. |
+| `app::push_to_talk_acts_on_press_and_release_the_others_on_press` | Each push-to-talk hotkey (first or second combination) acts when pressed and when let go; every other hotkey only when pressed, so letting go of Start / Stop does not stop what it started. |
+| `app::push_to_talk_lets_the_mic_through_only_while_held` | With push-to-talk set, the running Mic/Aux input gets its volume only while the hotkey is held, and a restarted one starts with the same; with both combinations held, letting go of one keeps it heard; a muted Mic/Aux stays muted while it is held; with the hotkeys let go (Settings open) it is heard again, and push-to-talk starts again with its hotkey up. |
+| `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds (both, when there are two), one that is another action's combination, or one set where global hotkeys are unavailable, does not leave Mic/Aux silent for good. |
+| `app::both_combinations_of_an_action_are_registered_once_each` | The first and second combinations are registered with their own ids and names ("(2)" after the second), push-to-talk's as its first and second, and a combination given twice only once, for the first action that has it. |
+| `app::a_second_combination_is_added_and_moves_up_when_the_first_is_cleared` | In Settings, a second combination waiting for a key is set by it, takes it from another action that had it, moves up when the first is cleared, and is not added when Escape is pressed. |
 | `app::a_key_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt, Left Ctrl or Caps Lock pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
 | `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
@@ -1234,3 +1237,14 @@ once, then one that took 60 ms per key:
 
 Not verified: a physical AltGr key (the owner's hand test), and a key let go on another desktop
 (UAC) with each new key.
+
+2026-12-07, a second combination for every hotkey, Windows 11, the owner's PC, release build:
+
+| Check | Result |
+|---|---|
+| Real registration of Start / Stop Recording on F13 and F14, and push-to-talk on F15 and Right Shift alone, keys sent with `SendInput` | All four registered; F13 and F14 each toggled the recording, F15 and Right Shift each turned push-to-talk on and off as its first and second combination |
+| Settings › Hotkeys in English with two combinations for Start / Stop Recording and push-to-talk, and in French while a second one for Pause waits for a key | + beside the actions with one combination, the second rows under the first, the fields lined up, and the dialog as wide as on its other pages |
+| Executable | 8,307,200 bytes (`main`: 8,283,136) |
+| Automated tests and clippy | 183 passed (three ignored) on Windows; clippy clean |
+
+Not verified: the Linux desktop portal with two shortcuts for one action (outside CI).
