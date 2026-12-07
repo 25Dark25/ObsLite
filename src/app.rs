@@ -107,6 +107,18 @@ fn registered_talks(bindings: &[Binding], actions: &[Action], failed: &[String])
     talks.filter(|(_, (binding, action))| matches!(action, Action::Talk(..)) && !failed.contains(&binding.text)).map(|(i, _)| i).collect()
 }
 
+/// The notice for a hotkey that started or stopped the recording or the replay buffer, from
+/// whether each ran before and after it: its text, and whether something started.
+fn hotkey_notice(before: (bool, bool), after: (bool, bool)) -> Option<(&'static str, bool)> {
+    match (before, after) {
+        ((false, _), (true, _)) => Some((tr!("Grabación iniciada", "Recording started"), true)),
+        ((true, _), (false, _)) => Some((tr!("Grabación detenida", "Recording stopped"), false)),
+        ((_, false), (_, true)) => Some((tr!("Búfer de repetición iniciado", "Replay buffer started"), true)),
+        ((_, true), (_, false)) => Some((tr!("Búfer de repetición detenido", "Replay buffer stopped"), false)),
+        _ => None,
+    }
+}
+
 /// What a bound hotkey asks for when it goes down or up: push-to-talk acts on both, the others
 /// only when pressed.
 fn hotkey_action(bound: Action, down: bool) -> Option<Action> {
@@ -1042,7 +1054,14 @@ impl App {
     fn poll(&mut self, ctx: &egui::Context) {
         let actions: Vec<Action> = self.actions.lock().unwrap().drain(..).collect();
         for action in actions {
+            let before = (self.is_recording(), self.is_replaying());
             self.handle(ctx, action);
+            // Said for hotkeys, which work while the window is out of sight.
+            if self.config.notifications
+                && let Some((text, on)) = hotkey_notice(before, (self.is_recording(), self.is_replaying()))
+            {
+                crate::platform::sys::flash(text, on);
+            }
         }
         if let Some(e) = self.hotkeys.as_ref().and_then(GlobalHotkeys::take_error) {
             // The desktop took none of them: push-to-talk would keep Mic/Aux silent for good.
@@ -3458,6 +3477,21 @@ mod tests {
         let drag = CameraDrag { from: (100, 100, 576, 432), resize: true, moved: egui::Vec2::ZERO };
         let resized = camera::overlay_rect(area, (640, 480), drag.place(area, egui::vec2(192.0, 144.0)));
         assert_eq!(resized, (100, 100, 768, 576));
+    }
+
+    #[test]
+    fn a_hotkey_that_starts_or_stops_something_says_so() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        // (recording, replay buffer) before and after the hotkey.
+        assert_eq!(hotkey_notice((false, false), (true, false)), Some(("Recording started", true)));
+        assert_eq!(hotkey_notice((true, true), (false, true)), Some(("Recording stopped", false)));
+        assert_eq!(hotkey_notice((true, false), (true, true)), Some(("Replay buffer started", true)));
+        assert_eq!(hotkey_notice((false, true), (false, false)), Some(("Replay buffer stopped", false)));
+        // Nothing changed (a pause, a screenshot, a start that failed): nothing to say.
+        assert_eq!(hotkey_notice((true, false), (true, false)), None);
+        assert_eq!(hotkey_notice((false, false), (false, false)), None);
+        i18n::set(Language::Spanish);
     }
 
     #[test]

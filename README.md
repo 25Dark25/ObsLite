@@ -235,7 +235,9 @@ so not *Program Files*.
 With *Show notifications* on (*Settings › General*), a notification says when a recording, a replay
 or a screenshot has been saved. On Windows the app then registers its name for notifications in
 `HKCU\Software\Classes\AppUserModelId\io.github.25Dark25.ObsLite`; uninstalling removes it, and
-with the portable version it can be deleted by hand.
+with the portable version it can be deleted by hand. On Windows, a hotkey that starts or stops the
+recording or the replay buffer also shows a small notice at the top of the screen for two seconds,
+kept out of every capture (a notification there would end up in a recording of the screen).
 
 Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and screenshots likewise
 (`Screenshot 2026-10-16 13-45-02.png`, or `Captura …` in Spanish).

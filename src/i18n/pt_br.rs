@@ -105,6 +105,10 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Saving…", "Salvando…"),
     ("Stop Replay Buffer", "Parar buffer de replay"),
     ("Start Replay Buffer", "Iniciar buffer de replay"),
+    ("Recording started", "Gravação iniciada"),
+    ("Recording stopped", "Gravação parada"),
+    ("Replay buffer started", "Buffer de replay iniciado"),
+    ("Replay buffer stopped", "Buffer de replay parado"),
     (
         "Keeps the last {} s in memory, to save whenever you want. {}",
         "Mantém os últimos {} s na memória, para salvar quando quiser. {}",

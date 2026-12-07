@@ -160,6 +160,7 @@ cargo test --locked
 | `app::the_window_place_is_kept_while_shown_normally_and_not_while_minimized` | With a 1.5 screen scale, the window's place is kept in desktop pixels (Windows only) and its size in points while it is shown normally; maximized, the place and size to restore to stay and it is marked maximized; minimized, nothing changes. |
 | `app::an_update_check_answering_during_a_download_keeps_the_release_being_installed` | A check that answers while an update downloads leaves the release being installed and its dialog as they are. |
 | `app::a_failed_update_download_is_told` | A failed download or a SHA-256 mismatch is shown in the dialog, with the reason. |
+| `app::a_hotkey_that_starts_or_stops_something_says_so` | A hotkey that starts or stops the recording or the replay buffer gets the matching notice (with a red dot when something started); one that changes neither (a pause, a screenshot, a start that failed) gets none. |
 | `app::push_to_talk_acts_on_press_and_release_the_others_on_press` | Each push-to-talk hotkey (first or second combination) acts when pressed and when let go; every other hotkey only when pressed, so letting go of Start / Stop does not stop what it started. |
 | `app::push_to_talk_lets_the_mic_through_only_while_held` | With push-to-talk set, the running Mic/Aux input gets its volume only while the hotkey is held, and a restarted one starts with the same; with both combinations held, letting go of one keeps it heard; a muted Mic/Aux stays muted while it is held; with the hotkeys let go (Settings open) it is heard again, and push-to-talk starts again with its hotkey up. |
 | `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds (both, when there are two), one that is another action's combination, or one set where global hotkeys are unavailable, does not leave Mic/Aux silent for good; only the registered ones are counted when the desktop leaves them without a key. |
@@ -1250,3 +1251,19 @@ Not verified: a physical AltGr key (the owner's hand test), and a key let go on 
 | Automated tests and clippy | 183 passed (three ignored) on Windows; clippy clean |
 
 Not verified: the Linux desktop portal with two shortcuts for one action (outside CI).
+
+2026-12-07, the notice of a hotkey that starts or stops a recording, Windows 11, the owner's PC
+(1920×1080), release build, a portable copy with *Show notifications* on, Start / Stop Recording on
+F13 and Take Screenshot on F14, keys sent with `keybd_event`:
+
+| Check | Result |
+|---|---|
+| F13 pressed with another window in front | Recording started; 0.6 s later a window of class `ObsLiteFlash` was shown with display affinity 17 (`WDA_EXCLUDEFROMCAPTURE`); 2.4 s later it was gone |
+| A screen copy (GDI) and the app's own screenshot through Display Capture, 0.6 s after F13 | No trace of the notice: none of its red dot's pixels at the top centre |
+| The same with a test build that leaves the notice capturable | The notice in both, at the top centre: a rounded dark box with a red dot and "Recording started" (51 red pixels) |
+| With a recording running and Start / Stop Replay Buffer on F15, F15 pressed twice in a row, five times | 0.4 s later each time exactly one `ObsLiteFlash` window, the newer notice; gone 2.6 s later |
+| Executable | 8,327,168 bytes (`main`: 8,320,000) |
+| Automated tests and clippy | 185 passed (four ignored) on Windows; clippy clean |
+
+Not verified: a second screen, other display scales, and a game in exclusive full screen (where
+nothing can be drawn over it, as for any notification).
