@@ -72,3 +72,4 @@ no independent review. It uses `unsafe` Rust to call Windows APIs directly (Dire
 Foundation, COM and a few Win32 functions), all in `src/win/`, plus one `getrusage` call in
 `src/linux/sys.rs`. Dependencies are
 checked for RustSec advisories and licenses with `cargo deny` on every pull request.
+
