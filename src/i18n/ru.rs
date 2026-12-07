@@ -179,6 +179,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Press a combination…", "Нажмите сочетание клавиш…"),
     ("(none)", "(нет)"),
     ("Clear", "Очистить"),
+    ("Add another combination", "Добавить ещё одну комбинацию"),
     ("Replay buffer stopped: {}", "Буфер повтора остановлен: {}"),
     ("Capture stopped: {}; saving…", "Захват остановился: {}; сохранение…"),
     ("Capture stopped: {}; replay buffer stopped.", "Захват остановился: {}; буфер повтора остановлен."),

@@ -5,8 +5,10 @@ use eframe::egui::{Key, Modifiers};
 
 pub use crate::platform::hotkeys::GlobalHotkeys;
 
-/// The binding id of push-to-talk, the only hotkey that can be a key alone (Windows).
+/// The binding ids of push-to-talk's first and second combination, the only hotkeys that can be a
+/// key alone (Windows).
 pub const PUSH_TO_TALK: &str = "push-to-talk";
+pub const PUSH_TO_TALK_2: &str = "push-to-talk-2";
 
 /// A hotkey to register: a stable id (the Linux portal stores shortcuts by it; Windows tells
 /// push-to-talk by it), what it does, and the combination as text.

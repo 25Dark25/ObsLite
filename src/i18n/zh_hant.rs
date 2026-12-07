@@ -161,6 +161,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Press a combination…", "請按下組合鍵…"),
     ("(none)", "（無）"),
     ("Clear", "清除"),
+    ("Add another combination", "新增另一個組合鍵"),
     ("Replay buffer stopped: {}", "重播緩衝已停止：{}"),
     ("Capture stopped: {}; saving…", "擷取已停止：{}；正在儲存…"),
     ("Capture stopped: {}; replay buffer stopped.", "擷取已停止：{}；重播緩衝已停止。"),

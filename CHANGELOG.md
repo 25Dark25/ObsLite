@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every hotkey can have a second combination: + beside it in Settings › Hotkeys asks for one, and
+  × takes it away again (clearing the first moves the second up). Both work the same; with two
+  for push-to-talk, Mic/Aux is heard while either is held. Settings saved with a second
+  combination still open in older versions, which keep only the first. The French name of Pause /
+  Resume Recording is shorter, to fit beside the new button.
+
 - On Windows, with *Show notifications* on, a hotkey that starts or stops the recording or the
   replay buffer shows a small notice for two seconds at the top of the screen with the mouse
   ("Recording started", "Replay buffer stopped"…), so it can be seen that the hotkey worked from a

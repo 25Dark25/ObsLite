@@ -390,7 +390,7 @@ impl GlobalHotkeys {
         let mut lone = Vec::new();
         for (index, binding) in bindings.iter().enumerate() {
             // A key alone only for push-to-talk, even if settings.json gives one to another hotkey.
-            if binding.id == crate::hotkeys::PUSH_TO_TALK
+            if [crate::hotkeys::PUSH_TO_TALK, crate::hotkeys::PUSH_TO_TALK_2].contains(&binding.id)
                 && let Some(key) = lone_key_of(&binding.text)
             {
                 lone.push((key, index));

@@ -176,6 +176,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Press a combination…", "キーの組み合わせを押してください…"),
     ("(none)", "(なし)"),
     ("Clear", "クリア"),
+    ("Add another combination", "別の組み合わせを追加"),
     ("Replay buffer stopped: {}", "リプレイバッファーが停止しました: {}"),
     ("Capture stopped: {}; saving…", "キャプチャが停止しました: {}。保存中…"),
     ("Capture stopped: {}; replay buffer stopped.", "キャプチャが停止しました: {}。リプレイバッファーを停止しました。"),
