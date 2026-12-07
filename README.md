@@ -335,6 +335,23 @@ compiled into the program, with their versions, licenses and hashes.
 
 `gpg` ships with [Gpg4win](https://gpg4win.org/) and with Git for Windows.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [25Dark25](https://github.com/25Dark25). Pull requests from others
+  are reviewed before merging, including changes to the workflows and build files.
+- Approvers: [25Dark25](https://github.com/25Dark25).
+
+Only `obs-lite.exe` and the MSI installer are signed, and only when built by
+[`release-build.yml`](.github/workflows/release-build.yml) on GitHub's hosted runners from `main`.
+Every signing request is approved by hand. Windows shows *SignPath Foundation* as the publisher.
+
+Privacy: this program will not transfer any information to other networked systems unless
+specifically requested by the user or the person installing or operating it; the update check,
+which asks GitHub for the latest version, can be turned off (see [Privacy](#privacy)).
+
 ## Development
 
 Before a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md).
