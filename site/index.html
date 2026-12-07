@@ -139,11 +139,11 @@ h1 .soft{color:var(--text-3)}
 
 /* App mockup (colours from the app's own palette) */
 .app{container-type:inline-size;position:relative}
-.win{font-size:1.52cqw;font-family:var(--sans);color:#e6e7ea;background:#1d1f26;border:1px solid #3c404d;border-radius:.9em;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.8),0 0 0 1px rgba(0,0,0,.4);line-height:1.3;user-select:none}
-.win-title{height:2.6em;background:#13141a;display:flex;align-items:center;justify-content:center;position:relative;font-weight:600;font-size:1.05em}
+.win{font-size:1.52cqw;font-family:var(--sans);color:#e6e7ea;background:#13141a;border:1px solid #3c404d;border-radius:.9em;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.8),0 0 0 1px rgba(0,0,0,.4);line-height:1.3;user-select:none}
+.win-title{height:2.6em;background:#202020;display:flex;align-items:center;justify-content:center;position:relative;font-weight:600;font-size:1.05em}
 .win-title .ctl{position:absolute;right:1em;display:flex;gap:1.3em;color:#8d929e;font-size:.95em}
-.win-menu{height:2.2em;display:flex;align-items:center;padding:0 1em;border-bottom:1px solid #2b2e38;font-size:.95em}
-.win-prev{background:#13141a;padding:.6em 0;display:flex;justify-content:center;border-bottom:1px solid #2b2e38}
+.win-menu{height:2.2em;display:flex;align-items:center;padding:0 1em;font-size:.95em}
+.win-prev{background:#13141a;padding:.6em 0;display:flex;justify-content:center}
 .scene{position:relative;width:62%;aspect-ratio:16/9;overflow:hidden;background:linear-gradient(180deg,#1f1a3d 0%,#4b2f68 38%,#b45c73 70%,#f0a070 100%)}
 .scene .sun{position:absolute;left:58%;top:46%;width:18%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#ffe3b0 0 55%,rgba(255,200,140,0) 72%)}
 .scene .m1{position:absolute;inset:auto 0 0 0;height:52%;background:#5a3366;clip-path:polygon(0 60%,14% 30%,27% 52%,42% 12%,58% 48%,72% 26%,88% 50%,100% 34%,100% 100%,0 100%)}
@@ -153,9 +153,9 @@ h1 .soft{color:var(--text-3)}
 .cam{position:absolute;right:3.5%;bottom:5%;width:24%;aspect-ratio:4/3;border-radius:.25em;overflow:hidden;background:radial-gradient(120% 90% at 30% 20%,#4a5470,#232838);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 .cam::before{content:"";position:absolute;left:36%;top:22%;width:28%;aspect-ratio:1;border-radius:50%;background:#aab3c6}
 .cam::after{content:"";position:absolute;left:20%;top:62%;width:60%;height:60%;border-radius:50% 50% 0 0;background:#8d97ad}
-.docks{display:grid;grid-template-columns:1fr 1.45fr 1fr;gap:.45em;padding:.45em;background:#1d1f26}
-.dock{background:#272a33;border:1px solid #3c404d;border-radius:.35em;min-height:13.5em;display:flex;flex-direction:column}
-.dock-h{padding:.5em .7em;border-bottom:1px solid #3c404d;font-size:.95em}
+.docks{display:grid;grid-template-columns:1fr 1.45fr 1fr;gap:.45em;padding:.45em;background:#13141a}
+.dock{background:#2b2e38;border-radius:.35em;overflow:hidden;min-height:13.5em;display:flex;flex-direction:column}
+.dock-h{padding:.5em .7em;background:#1d1f26;font-size:.95em}
 .dock-b{padding:.6em .7em;display:flex;flex-direction:column;gap:.5em;flex:1}
 .row-sel{background:#284cb8;border-radius:.3em;padding:.4em .6em;font-size:.88em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row{padding:.4em .6em;font-size:.88em;color:#c9ccd3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -177,7 +177,7 @@ h1 .soft{color:var(--text-3)}
 .b-pair{display:flex;gap:.35em}
 .b-pair .b:first-child{flex:1}
 .b-pair .b:last-child{width:2.1em;display:grid;place-items:center;font-weight:700;letter-spacing:-.1em}
-.status{height:2.3em;display:flex;align-items:center;justify-content:flex-end;gap:1.1em;padding:0 1em;border-top:1px solid #2b2e38;font-size:.82em;background:#1d1f26}
+.status{height:2.3em;display:flex;align-items:center;justify-content:flex-end;gap:1.1em;padding:0 1em;font-size:.82em;background:#13141a}
 .status .cpu{color:#969696}
 .status .rec{display:flex;align-items:center;gap:.6em;font-family:var(--mono);font-weight:700;font-size:1.05em}
 .status .rec::before{content:"";width:.7em;height:.7em;border-radius:50%;background:#e33b57}
@@ -357,7 +357,7 @@ footer .langs a[aria-current]{color:var(--text-2)}
 <a class="skip" href="#main">{{t:skip}}</a>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-logo" viewBox="0 0 64 64"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2d37"/><stop offset="1" stop-color="#1a1d25"/></linearGradient></defs><rect x="2.56" y="2.56" width="58.88" height="58.88" rx="14.08" fill="url(#lg)" stroke="#353a46"/><circle cx="32" cy="32" r="19.2" fill="none" stroke="#f2f2f5" stroke-width="3.84"/><circle cx="32" cy="32" r="12.8" fill="#e6474d"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 64 64"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e54c2"/><stop offset="1" stop-color="#2142a8"/></linearGradient></defs><rect x="2.56" y="2.56" width="58.88" height="58.88" rx="14.08" fill="url(#lg)"/><circle cx="32" cy="32" r="19.2" fill="none" stroke="#f2f2f5" stroke-width="3.84"/><circle cx="32" cy="32" r="12.8" fill="#e6474d"/></symbol>
   <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></symbol>
   <symbol id="i-dl" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-5-5m5 5 5-5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6L12 3Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.8 12 2.2 2.2 4.3-4.4"/></symbol>

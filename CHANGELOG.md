@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-07
+
 ### Added
 
 - Every hotkey can have a second combination: + beside it in Settings › Hotkeys asks for one, and
@@ -66,9 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   German and French text shown while a hotkey waits for its keys is shorter, to fit.
 - On Windows, a game started behind an anti-cheat (some Steam games) is now in the list of
   applications whose sound can be recorded. Before, only Steam itself was there, and recording it
-  gave no sound. Its window in Window Capture also shows its program name again.
-- On Windows, the dot in the notice of a hotkey that starts or stops a recording is a smooth
-  circle; before, its edge was jagged.
+  gave no sound. Its window in Window Capture now also shows its program name.
 
 ### Security
 
@@ -699,7 +699,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.9...HEAD
+[0.9.9]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...v0.9.6

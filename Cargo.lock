@@ -2337,7 +2337,7 @@ dependencies = [
 
 [[package]]
 name = "obs-lite"
-version = "0.9.8"
+version = "0.9.9"
 dependencies = [
  "ashpd",
  "dirs",

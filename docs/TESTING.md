@@ -1290,3 +1290,21 @@ test build that leaves the notice capturable, Start / Stop Recording on F13:
 | Automated tests and clippy | 186 passed (four ignored) on Windows; clippy clean |
 
 Not verified: other display scales on a real screen (the test covers 15 and 20 pixels).
+
+2026-12-07, release 0.9.9, Windows 11 (the release build of that branch), same PC as release 0.9.8,
+encoding on its Intel GPU (Quick Sync):
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60, 3 runs | Quick Sync; 471, 471 and 472 frames encoded, 0 lagged |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 397 frames, 0 lagged; replay saved; 33 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| Window open, preview on (5 fps), then recording 1080p60 from the window with a square moving and changing colour every 16 ms, 15 s each, 3 runs each alternating with the published 0.9.8 portable copy | Idle: 0.9.8 9.6 / 7.8 / 11.5 % of one core, 0.9.9 7.9 / 11.2 / 11.4 %; 98–99 MB private for both. Recording: 0.9.8 21.3 / 20.3 / 18.0 %, 0.9.9 21.7 / 20.7 / 24.2 %; 271 MB private for both. The same within the noise |
+| The same with Preview FPS at 30 | Idle: 0.9.8 22.7 / 23.7 / 25.6 %, 0.9.9 25.3 / 27.9 / 28.9 %; 102–104 MB private for both. Recording: 0.9.8 28.4 / 30.4 / 32.7 %, 0.9.9 35.8 / 36.9 / 31.8 %; 275 MB private for both. 0.9.9 keeps the rate it is set to (29 pictures a second instead of about 24, as measured for the Preview FPS fix in this release), and each picture costs about the same in both: about 0.7 % of a core above the 5 fps figure |
+| Hand test by the owner | The two combinations of a hotkey, keys alone for push-to-talk, the notice of a hotkey, the window's place, the new look and icon; the preview and the notice's dot again after their fixes |
+| Executable | 8,329,216 bytes (0.9.8 as published: 8,265,216) |
+| Automated tests and clippy | 187 passed (four ignored) on Windows; clippy clean |
+
+Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, a second
+screen or other display scales, Linux outside CI (two shortcuts for one action through a desktop's
+portal, the preview at 30 a second; the Flatpak is built and validated there), and *Update now*
+from 0.9.8 to 0.9.9 (only possible once 0.9.9 is published).

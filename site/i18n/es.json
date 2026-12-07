@@ -144,7 +144,7 @@
   "f8_t": "Supresión de ruido",
   "f8_p": "Quita el zumbido del ventilador y el ruido del teclado del micrófono, con el mismo filtro que ofrece OBS Studio.",
   "f9_t": "Atajos globales",
-  "f9_p": "Inicia, detén, pausa, guarda una repetición, haz una captura, silencia el micro o pulsa para hablar desde dentro de cualquier juego o programa.",
+  "f9_p": "Inicia, detén, pausa, guarda una repetición, haz una captura, silencia el micro o pulsa para hablar desde dentro de cualquier juego o programa. Cada atajo puede tener dos combinaciones de teclas.",
   "f10_tag": "Sin cortes",
   "f10_t": "Pausar y reanudar",
   "f10_p": "El tiempo en pausa nunca llega al archivo, ni en el vídeo ni en el audio.",
