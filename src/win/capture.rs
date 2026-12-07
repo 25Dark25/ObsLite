@@ -16,9 +16,9 @@ use windows_capture::settings::{
     SecondaryWindowSettings, Settings,
 };
 use windows::System::DispatcherQueueController;
-use windows::Win32::Foundation::{E_INVALIDARG, HWND, LPARAM, RECT, TRUE, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, E_INVALIDARG, HWND, LPARAM, RECT, TRUE, WPARAM};
 use windows::Win32::Graphics::Dxgi::DXGI_ERROR_UNSUPPORTED;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumChildWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetMessageW, GetWindow, GetWindowLongPtrW,
@@ -71,7 +71,7 @@ pub fn list_sources() -> Vec<Source> {
         if title.trim().is_empty() || w.process_id().ok() == Some(own_pid) || cloaked(&w) {
             continue;
         }
-        let process = w.process_name().unwrap_or_default();
+        let process = w.process_id().ok().and_then(process_exe).unwrap_or_default();
         out.push(Source { id: SourceId::Window(w.as_raw_hwnd() as isize), label: format!("{title} — {process}") });
     }
     out
@@ -87,7 +87,8 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
     let own_pid = std::process::id();
     let mut apps: Vec<AudioApp> = Vec::new();
     for w in Window::enumerate().unwrap_or_default() {
-        let (Ok(title), Ok(pid), Ok(exe)) = (w.title(), w.process_id(), w.process_name()) else { continue };
+        let (Ok(title), Ok(pid)) = (w.title(), w.process_id()) else { continue };
+        let Some(exe) = process_exe(pid) else { continue };
         if title.trim().is_empty() || pid == own_pid || cloaked(&w) {
             continue;
         }
@@ -99,6 +100,20 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
     }
     apps.sort_by_key(|a| a.exe.to_lowercase());
     apps
+}
+
+/// The executable's file name of process `pid`, as `game.exe`. Asks only for what any process may
+/// be asked: reading its modules is refused for a game behind an anti-cheat and for one run as
+/// administrator, which left them out of the audio list.
+fn process_exe(pid: u32) -> Option<String> {
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut path = [0u16; 1024];
+    let mut len = path.len() as u32;
+    let read = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, windows::core::PWSTR(path.as_mut_ptr()), &mut len) };
+    let _ = unsafe { CloseHandle(process) };
+    read.ok()?;
+    let path = std::path::PathBuf::from(String::from_utf16_lossy(&path[..len as usize]));
+    Some(path.file_name()?.to_string_lossy().into_owned())
 }
 
 /// A window the desktop hides while it is still "visible": a suspended Store app, one on another
@@ -935,7 +950,9 @@ fn children(window: &Window) -> Vec<Child> {
         let mut class = [0u16; 64];
         let len = unsafe { GetClassNameW(hwnd, &mut class) };
         let child = Window::from_raw_hwnd(hwnd.0);
-        if let (Ok(pid), Ok(exe)) = (child.process_id(), child.process_name()) {
+        if let Ok(pid) = child.process_id()
+            && let Some(exe) = process_exe(pid)
+        {
             children.push((String::from_utf16_lossy(&class[..len.max(0) as usize]), pid, exe));
         }
         TRUE
@@ -959,6 +976,13 @@ mod tests {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
     use super::*;
+
+    #[test]
+    fn the_executable_of_a_process_is_named() {
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(process_exe(std::process::id()).as_deref(), exe.file_name().and_then(|n| n.to_str()));
+        assert_eq!(process_exe(u32::MAX), None, "no such process");
+    }
 
     #[test]
     fn a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive() {

@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the settings file cannot be written, OK in Settings now says so in the status bar instead
   of closing as if it worked. The choices still apply, are saved as soon as the file can be
   written, and the message then goes away. Thanks to @louisdibiasi.
+- On Windows, a game started behind an anti-cheat (some Steam games) is now in the list of
+  applications whose sound can be recorded. Before, only Steam itself was there, and recording it
+  gave no sound. Its window in Window Capture also shows its program name again.
 
 ## [0.9.8] - 2026-12-06
 
