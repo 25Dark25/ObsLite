@@ -2906,7 +2906,8 @@ fn hotkey_hint(hotkey: &Option<String>) -> String {
 
 /// OBS-style hotkey field: click it, then press the combination; Escape cancels, × clears.
 /// One hotkey's button; true when a new combination was just set.
-/// `alone`: a modifier key pressed and let go by itself is taken too (push-to-talk).
+/// `alone`: a key that can be a hotkey by itself (Ctrl, Alt, Shift, Caps Lock), pressed and let go
+/// alone, is taken too (push-to-talk).
 fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool) -> bool {
     let mut set = false;
     ui.horizontal(|ui| {
