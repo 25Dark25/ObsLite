@@ -1479,16 +1479,10 @@ impl App {
             self.take_screenshot(ui.ctx());
         }
         let painter = ui.painter_at(rect);
-        let aspect = self.texture.as_ref().map_or(16.0 / 9.0, |t| t.resolution_vec2().x / t.resolution_vec2().y);
-        let size = if rect.width() / rect.height() > aspect {
-            vec2(rect.height() * aspect, rect.height())
-        } else {
-            vec2(rect.width(), rect.width() / aspect)
-        };
-        let canvas = Rect::from_center_size(rect.center(), size);
+        let picture = self.texture.as_ref().map(|t| t.resolution());
+        let (canvas, pixels) = preview_canvas(rect, ui.ctx().pixels_per_point(), source, picture);
         // Ask for a preview as sharp as it is drawn on screen (but never larger than the source).
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
-            let pixels = (canvas.width() * ui.ctx().pixels_per_point()).round() as usize;
             session.shared.preview_width.store(pixels, Ordering::Relaxed);
         }
         painter.rect_filled(canvas, 0.0, Color32::BLACK);
@@ -3163,6 +3157,36 @@ fn key_alone(pressed: &[egui::Key], key: egui::Key) -> Option<egui::Key> {
     }
 }
 
+/// Where the preview picture goes in `rect`, with `ppp` pixels per point, and how many pixels
+/// wide to ask for it. Its shape is the source's (`source`; before it is known, the `picture`'s,
+/// else 16:9), never the picture's: that one's height is rounded down, so the width asked from its
+/// shape changed the next picture's, which changed the width again, and the preview went back
+/// and forth between two sizes, never drawn pixel for pixel. A picture as wide as asked is drawn
+/// pixel for pixel, on whole pixels; another (the window was just resized, or the source is
+/// smaller than the preview) is scaled to fit.
+fn preview_canvas(rect: Rect, ppp: f32, source: Option<(u32, u32)>, picture: Option<[usize; 2]>) -> (Rect, usize) {
+    let aspect = match (source, picture) {
+        (Some((w, h)), _) if w > 0 && h > 0 => w as f32 / h as f32,
+        (_, Some([w, h])) if w > 0 && h > 0 => w as f32 / h as f32,
+        _ => 16.0 / 9.0,
+    };
+    let fitted = if rect.width() / rect.height() > aspect {
+        vec2(rect.height() * aspect, rect.height())
+    } else {
+        vec2(rect.width(), rect.width() / aspect)
+    };
+    // Rounded down, so that it is never wider than drawn.
+    let pixels = (fitted.x * ppp + 0.001).floor().max(1.0) as usize;
+    match picture {
+        Some([w, h]) if w == pixels && h as f32 <= fitted.y * ppp + 1.0 => {
+            let size = vec2(w as f32, h as f32);
+            let min = (rect.center() * ppp - size / 2.0).round() / ppp;
+            (Rect::from_min_size(min, size / ppp), pixels)
+        }
+        _ => (Rect::from_center_size(rect.center(), fitted), pixels),
+    }
+}
+
 /// A combination set for one action is taken from any other that had it: the system would
 /// refuse the second registration, and blame another application.
 fn take_from_others(slots: &mut [&mut Option<String>], row: usize) {
@@ -4180,6 +4204,42 @@ mod tests {
         settings_pass(&ctx, &mut app, vec![key(ShiftLeft, true)]);
         settings_pass(&ctx, &mut app, vec![key(ShiftLeft, false)]);
         assert_eq!(app.settings.as_ref().unwrap().draft.hotkeys.push_to_talk.as_deref(), cfg!(windows).then_some("ShiftLeft"));
+    }
+
+    #[test]
+    fn the_preview_keeps_one_size_and_is_drawn_pixel_for_pixel() {
+        // The capture's picture for a width asked (`preview_pixels`, `preview_due`).
+        let picture = |(w, h): (u32, u32), asked: usize| {
+            let (w, h) = (w as usize, h as usize);
+            let pw = asked.clamp(64.min(w), w);
+            [pw, (h * pw / w).max(1)]
+        };
+        for source in [(1920, 1080), (2560, 1440), (1366, 768), (1280, 1024)] {
+            for ppp in [1.0, 1.25, 1.5] {
+                for height in (300..700).step_by(7) {
+                    // 490 points high in a 1168 point wide area went back and forth before.
+                    for width in [1168.0, height as f32 * 1.2] {
+                        let rect = Rect::from_min_size(pos2(4.0, 60.0), vec2(width, height as f32));
+                        let (_, first) = preview_canvas(rect, ppp, Some(source), None);
+                        let shown = picture(source, first);
+                        let (canvas, again) = preview_canvas(rect, ppp, Some(source), Some(shown));
+                        assert_eq!(again, first, "{source:?} at {ppp} in {width}x{height}");
+                        assert!(rect.expand(0.01).contains_rect(canvas), "{source:?} at {ppp} in {width}x{height}: {canvas:?}");
+                        if shown[0] == first {
+                            // Pixel for pixel, on whole pixels.
+                            let px = canvas.size() * ppp;
+                            assert!((px.x - shown[0] as f32).abs() < 0.01 && (px.y - shown[1] as f32).abs() < 0.01, "{px:?} for {shown:?}");
+                            let min = canvas.min * ppp;
+                            assert!((min.x - min.x.round()).abs() < 0.01 && (min.y - min.y.round()).abs() < 0.01, "{min:?}");
+                        }
+                    }
+                }
+            }
+        }
+        // A source smaller than the preview: scaled up to fill it.
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(1168.0, 490.0));
+        let (canvas, asked) = preview_canvas(rect, 1.0, Some((640, 360)), Some([640, 360]));
+        assert_eq!((asked, canvas.height()), (871, 490.0));
     }
 
     #[test]
