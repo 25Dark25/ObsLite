@@ -21,7 +21,7 @@ obs-lite is a local desktop application. On Windows it runs with the privileges 
 starts it. The portable zip needs no installation; the MSI installs for the current user under
 `%LOCALAPPDATA%\Programs\obs-lite`, with a Start menu shortcut and an optional desktop shortcut.
 When notifications are enabled, the app also registers its notification identity under `HKCU`.
-While push-to-talk is set to Right Alt or Right Ctrl alone, Windows sends the app every key going
+While push-to-talk is set to a key alone (Ctrl, Alt, Shift or Caps Lock), Windows sends the app every key going
 down or up (raw input); it looks only at that key and keeps nothing.
 
 The optional start-up update check makes an HTTPS request to `api.github.com` for the latest

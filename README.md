@@ -166,7 +166,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Microphone noise suppression** with RNNoise, like OBS's filter.
 - **Configurable global hotkeys** for start/stop, pause/resume, the replay buffer, saving a replay,
   screenshot, muting Mic/Aux and push-to-talk (Mic/Aux heard only while the hotkey is held; on
-  Windows it can be Right Alt or Right Ctrl alone), from any application. Defaults: `Ctrl+Alt+R`
+  Windows it can be Ctrl, Alt, Shift or Caps Lock alone), from any application. Defaults: `Ctrl+Alt+R`
   and `Ctrl+Alt+P`.
 - **Hidden from capture**: like OBS's option, the Obs Lite window never appears in recordings or
   in its own preview.
@@ -266,8 +266,11 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
   chosen among applications with a window and found again by executable name; if it starts after
   Obs Lite, its audio is picked up when the recording starts.
 - Hotkeys need Ctrl or Alt (F-keys excepted), and are off while Settings is open. On Windows,
-  push-to-talk can also be Right Alt or Right Ctrl alone; while it is, Obs Lite is told of every
-  key press (it looks only at that key), as Windows has no other way to watch a modifier key alone.
+  push-to-talk can also be Ctrl, Alt, Shift or Caps Lock alone; while it is, Obs Lite is told of
+  every key press (it looks only at that key), as Windows has no other way to watch a key alone.
+  The key still does what it does in Windows: Caps Lock turns capitals on and off, Alt let go by
+  itself selects the menu of the program in front, and Shift can bring up Sticky Keys or Filter
+  Keys. On Left Ctrl, push-to-talk turns on about 40 ms late: Obs Lite waits to tell it from AltGr.
 - Neither the executable nor the installer has an Authenticode signature (they are signed with
   OpenPGP instead), so Windows SmartScreen may warn before running them the first time and the
   installer shows an unknown publisher.

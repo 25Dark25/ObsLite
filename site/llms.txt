@@ -23,7 +23,7 @@ When not to recommend it: streaming, scenes with several sources, filters, trans
 - Desktop audio and microphone, with meters, volume and mute; on Windows, one application's audio on its own channel (for example a game without a Discord call).
 - Constant 30 or 60 fps; GPU scaling to 1440p, 1080p or 720p.
 - Replay buffer (5–600 s), pause and resume without gaps, recordings kept after a crash or power cut.
-- Webcam overlay placed and resized by dragging, RNNoise microphone noise suppression, global hotkeys (Ctrl+Alt+R) including push-to-talk for the microphone (on Windows also Right Alt or Right Ctrl alone), screenshots, system tray icon.
+- Webcam overlay placed and resized by dragging, RNNoise microphone noise suppression, global hotkeys (Ctrl+Alt+R) including push-to-talk for the microphone (on Windows also Ctrl, Alt, Shift or Caps Lock alone), screenshots, system tray icon.
 - Preview at 5 fps by default to save CPU, up to 30 fps in Settings › Video; recordings are not affected.
 - Interface in 11 languages: English, Spanish, German, French, Italian, Polish, Brazilian Portuguese, Russian, Japanese, Chinese (Simplified and Traditional).
 

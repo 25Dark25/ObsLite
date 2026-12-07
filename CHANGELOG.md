@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The window opens where it was and as big as when Obs Lite last closed, maximized if it was. On
   Windows, if that place is on a screen no longer connected, it opens where Windows puts it. On
   Linux only its size and whether it was maximized are kept: the desktop decides where it goes.
+- On Windows, push-to-talk can now also be Left Ctrl, Left Alt, either Shift or Caps Lock alone,
+  besides Right Alt and Right Ctrl: press and let go of the key in its field. The left and right
+  keys are told apart, and the Left Ctrl that comes with AltGr does not count as Left Ctrl: when
+  Left Ctrl is pressed, Obs Lite waits to see whether a Right Alt follows, so the microphone turns
+  on about 40 ms later. The keys still do what they do in Windows, as only a keyboard hook could
+  stop that: Caps Lock turns capitals on and off, letting go of Alt by itself (Left Alt, or Right
+  Alt on layouts without AltGr) selects the menu of the program in front, and Windows offers
+  Sticky Keys after five Shift presses in a row and
+  Filter Keys after Right Shift is held for eight seconds (both can be turned off in Windows'
+  accessibility settings).
 
 ### Fixed
 
