@@ -1190,7 +1190,7 @@ from outside and closed with a close message as the title bar's button does:
 | Minimized, closed, opened again | Shown normally at the place it had before being minimized |
 | Saved place moved by hand to (5000, 5000), off every screen | Opens where Windows puts a new window, (182, 182), and that place is saved |
 | Executable | 8,282,112 bytes (`main`: 8,269,824). eframe's own `persistence` feature would have added 600,576 bytes and three crates |
-| Automated tests and clippy | 177 passed (three ignored) on Windows; clippy clean |
+| Automated tests and clippy | 176 passed (three ignored) on Windows; clippy clean |
 
 Not verified: two screens with different scales (the window is moved in desktop pixels while
 hidden, as eframe does, and winit keeps its size in points when it lands on another scale), and
