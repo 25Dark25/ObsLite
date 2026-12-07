@@ -890,9 +890,11 @@ impl App {
     /// is not where it should open again; maximized, its size and place are the ones from before.
     fn track_window_place(&mut self, ctx: &egui::Context) {
         let zoom = ctx.zoom_factor();
-        let (minimized, maximized, fullscreen, outer, inner, scale) = ctx.input(|i| {
+        // The size from the area egui draws in, known everywhere: the window's own rectangles
+        // need its position, which Wayland does not tell.
+        let (minimized, maximized, fullscreen, outer, size, scale) = ctx.input(|i| {
             let v = i.viewport();
-            (v.minimized, v.maximized, v.fullscreen, v.outer_rect, v.inner_rect, v.native_pixels_per_point)
+            (v.minimized, v.maximized, v.fullscreen, v.outer_rect, i.viewport_rect().size(), v.native_pixels_per_point)
         });
         if minimized == Some(true) || fullscreen == Some(true) {
             return;
@@ -900,8 +902,8 @@ impl App {
         let maximized = maximized == Some(true);
         let mut place = self.window_place.or(self.config.window).unwrap_or(WindowPlace { position: None, size: [1180.0, 800.0], maximized });
         place.maximized = maximized;
-        if !maximized && let Some(inner) = inner {
-            place.size = [inner.width() * zoom, inner.height() * zoom];
+        if !maximized && size.x > 0.0 && size.y > 0.0 {
+            place.size = [size.x * zoom, size.y * zoom];
             // egui's points are the desktop's pixels divided by the screen's scale and the zoom.
             let pixels = outer.zip(scale).map(|(outer, scale)| outer.min * scale * zoom);
             place.position = if cfg!(windows) { pixels.map(|p| [p.x.round() as i32, p.y.round() as i32]) } else { None };
@@ -3554,32 +3556,36 @@ mod tests {
         let mut app = test_app();
         let ctx = egui::Context::default();
         // A 1.5 screen scale: egui's points are the desktop's pixels / 1.5.
-        let pass = |app: &mut App, minimized: bool, maximized: bool, outer: Rect, inner: Rect| {
+        // `outer` is None where the desktop does not tell where the window is (Wayland).
+        let pass = |app: &mut App, minimized: bool, maximized: bool, outer: Option<Rect>, inner: Rect| {
             let info = egui::ViewportInfo {
                 native_pixels_per_point: Some(1.5),
-                outer_rect: Some(outer),
-                inner_rect: Some(inner),
+                outer_rect: outer,
+                inner_rect: outer.map(|_| inner),
                 minimized: Some(minimized),
                 maximized: Some(maximized),
                 fullscreen: Some(false),
                 ..Default::default()
             };
-            let mut input = egui::RawInput::default();
+            let mut input = egui::RawInput { screen_rect: Some(inner), ..Default::default() };
             input.viewports.insert(egui::ViewportId::ROOT, info);
             let mut output = ctx.run_ui(input, |ui| app.track_window_place(ui.ctx()));
             output.textures_delta.clear(); // no renderer
         };
         let normal = Rect::from_min_size(egui::pos2(200.0, 100.0), vec2(1000.0, 700.0));
-        pass(&mut app, false, false, normal, normal.shrink(5.0));
+        pass(&mut app, false, false, Some(normal), normal.shrink(5.0));
         let kept = WindowPlace { position: cfg!(windows).then_some([300, 150]), size: [990.0, 690.0], maximized: false };
         assert_eq!(app.window_place, Some(kept));
         // Maximized: the size and place to restore to stay.
         let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0));
-        pass(&mut app, false, true, screen, screen);
+        pass(&mut app, false, true, Some(screen), screen);
         assert_eq!(app.window_place, Some(WindowPlace { maximized: true, ..kept }));
         // Minimized (to the tray, say) it is not where it should open again.
-        pass(&mut app, true, false, Rect::from_min_size(egui::pos2(-21333.0, -21333.0), vec2(100.0, 20.0)), Rect::NOTHING);
+        pass(&mut app, true, false, None, Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO));
         assert_eq!(app.window_place, Some(WindowPlace { maximized: true, ..kept }));
+        // Where the window's position is not known, its size still is.
+        pass(&mut app, false, false, None, Rect::from_min_size(egui::Pos2::ZERO, vec2(1100.0, 750.0)));
+        assert_eq!(app.window_place.map(|w| (w.size, w.maximized)), Some(([1100.0, 750.0], false)));
     }
 
     #[test]
