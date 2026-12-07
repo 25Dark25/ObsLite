@@ -1209,3 +1209,22 @@ from outside and closed with a close message as the title bar's button does:
 Not verified: two screens with different scales (the window is moved in desktop pixels while
 hidden, as eframe does, and winit keeps its size in points when it lands on another scale), and
 Linux outside CI.
+
+2026-12-07, push-to-talk on any Ctrl, Alt, Shift or Caps Lock alone, Windows 11, the owner's PC
+with a Spanish keyboard layout (AltGr), release build. The real key listener watched Left Ctrl,
+Caps Lock, Left Shift and Right Alt at once, and keys were sent by scan code with `SendInput`:
+
+| Check | Result |
+|---|---|
+| AltGr pressed and let go | Right Alt down and up; no Left Ctrl (Windows sent its extra Ctrl with Right Alt's code) |
+| Left Ctrl pressed and let go | Left Ctrl down and up |
+| A left Ctrl and a right Alt sent together with the same time, as AltGr is on some keyboards | Only Right Alt: the left Ctrl was left out |
+| Left Ctrl, then Right Alt 16 ms later, let go in reverse | Both keys down and up |
+| Pause (E1 1D 45), Right Ctrl, Right Shift | Nothing |
+| Left Shift held, its press repeated | One press, then one release |
+| Caps Lock pressed twice | Two presses and releases; capitals off before and after |
+| Executable | 8,281,600 bytes (`main`: 8,282,112) |
+| Automated tests and clippy | 179 passed (three ignored) on Windows; clippy clean |
+
+Not verified: a physical AltGr key (the owner's hand test), and a key let go on another desktop
+(UAC) with each new key.
