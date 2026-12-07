@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- At some window sizes the preview went back and forth between two sizes a pixel apart with every
+  picture, so it seemed to pulse and looked blurrier than it is. Its shape now comes from the
+  source, and a picture as wide as the preview is drawn pixel for pixel.
 - On Windows, the folder picker of Settings › Output and the *File › Export Settings* dialog now
   belong to the Obs Lite window: they stay in front of it, and Obs Lite no longer looks frozen
   behind them. Thanks to @louisdibiasi.
