@@ -21,7 +21,7 @@ use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
 use crate::camera::{self, Camera, CameraConfig, CameraDevice, CameraFrame, PixelRect, Place};
 use crate::capture::{self, RecordConfig, Session, SessionOptions, Source, SourceId};
 use crate::platform::encoder::{Encoder, PendingFile};
-use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, WindowPlace};
+use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
 use crate::tray::{Tray, TrayCommand, TrayState};
@@ -1354,9 +1354,10 @@ impl App {
         self.hotkeys_bound = true;
         let Some(hotkeys) = &mut self.hotkeys else { return };
         let (bindings, actions) = hotkey_bindings(&self.config.hotkeys);
+        // Before they are registered: a press of a new one must not be read as the old list's.
+        *self.bound_actions.lock().unwrap() = actions.clone();
         let failed = hotkeys.bind(&bindings);
         self.talk_bindings = registered_talks(&bindings, &actions, &failed);
-        *self.bound_actions.lock().unwrap() = actions;
         self.set_push_to_talk(!self.talk_bindings.is_empty());
         if !failed.is_empty() {
             let list = failed.join(", ");
@@ -2281,7 +2282,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
             let mut slots = c.hotkeys.slots_mut();
             // A second combination moves up when the first is cleared, or taken by another action.
             for (i, [first, second]) in slots.iter_mut().enumerate() {
-                if first.is_none() && second.is_some() && !matches!(*capturing, Some(row) if row % HOTKEY_ACTIONS == i) {
+                if SECONDS_MOVE_UP && first.is_none() && second.is_some() && !matches!(*capturing, Some(row) if row % HOTKEY_ACTIONS == i) {
                     **first = second.take();
                 }
             }
@@ -2301,7 +2302,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         set = Some(i);
                     }
                     if add {
-                        *capturing = Some(more);
+                        wait_for_key(ui, capturing, more);
                     }
                     ui.end_row();
                     if shown || add {
@@ -2956,6 +2957,10 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
     let mut added = false;
     ui.horizontal(|ui| {
         let waiting = *capturing == Some(row);
+        let waited_on = egui::Id::unique(KEYS_WAITED_ON);
+        if !waiting && ui.data(|d| d.get_temp::<(usize, Vec<egui::Key>)>(waited_on)).is_some_and(|(r, _)| r == row) {
+            ui.data_mut(|d| d.remove::<(usize, Vec<egui::Key>)>(waited_on));
+        }
         let text = if waiting {
             tr!("Pulsa una combinación…", "Press a combination…").to_owned()
         } else {
@@ -2969,7 +2974,7 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
         let width = fit(ui, 220.0, buttons);
         let button = Button::new(RichText::new(text).monospace()).min_size(vec2(width, 24.0));
         if ui.add(button.fill(if waiting { PRIMARY } else { GREY4 })).clicked() {
-            *capturing = Some(row);
+            wait_for_key(ui, capturing, row);
         }
         if ui.add_enabled(slot.is_some(), Button::new("×")).on_hover_text(tr!("Quitar", "Clear")).clicked() {
             *slot = None;
@@ -2979,15 +2984,30 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
         }
         if waiting {
             // Ctrl, Alt and Shift arrive as key presses of their own before the actual key. One let
-            // go while still waiting is a key alone: a combination ends the wait at its key.
+            // go while still waiting is a key alone, if no other key was pressed meanwhile: a
+            // combination that is refused (Shift+T) or that another application takes is not.
+            let mut keys = match ui.data(|d| d.get_temp::<(usize, Vec<egui::Key>)>(waited_on)) {
+                Some((r, keys)) if r == row => keys,
+                _ => Vec::new(),
+            };
             let pressed = ui.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Key { key: egui::Key::Escape, pressed: true, .. } => Some(None),
-                    egui::Event::Key { key, pressed: true, modifiers, .. } => hotkeys::format(*modifiers, *key).map(Some),
-                    egui::Event::Key { key, pressed: false, .. } if alone => hotkeys::format_alone(*key).map(Some),
+                    egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                        if !keys.contains(key) {
+                            keys.push(*key);
+                        }
+                        hotkeys::format(*modifiers, *key).map(Some)
+                    }
+                    egui::Event::Key { key, pressed: false, .. } if alone => key_alone(&keys, *key).and_then(hotkeys::format_alone).map(Some),
                     _ => None,
                 })
             });
+            if pressed.is_some() {
+                ui.data_mut(|d| d.remove::<(usize, Vec<egui::Key>)>(waited_on));
+            } else {
+                ui.data_mut(|d| d.insert_temp(waited_on, (row, keys)));
+            }
             if let Some(text) = pressed {
                 if text.is_some() {
                     *slot = text;
@@ -2998,6 +3018,28 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
         }
     });
     (set, added)
+}
+
+/// Where the waiting hotkey field keeps its row and the keys pressed since it started waiting.
+const KEYS_WAITED_ON: &str = "keys waited on";
+
+/// Makes the hotkey field of `row` wait for a key, none pressed yet.
+fn wait_for_key(ui: &egui::Ui, capturing: &mut Option<usize>, row: usize) {
+    *capturing = Some(row);
+    ui.data_mut(|d| d.remove::<(usize, Vec<egui::Key>)>(egui::Id::unique(KEYS_WAITED_ON)));
+}
+
+/// The key alone that letting go of `key` gives, from the keys pressed while waiting: `key`, if it
+/// was the only one. AltGr is Right Alt, also when Windows' made-up Left Ctrl that comes with it
+/// gets through (a program with a keyboard hook can hold back the Right Alt it is told apart by),
+/// as the hotkey then sees it.
+fn key_alone(pressed: &[egui::Key], key: egui::Key) -> Option<egui::Key> {
+    use egui::Key::{AltRight, ControlLeft};
+    match pressed {
+        [only] if *only == key => Some(key),
+        [a, b] if cfg!(windows) && matches!((*a, *b), (ControlLeft, AltRight) | (AltRight, ControlLeft)) && [ControlLeft, AltRight].contains(&key) => Some(AltRight),
+        _ => None,
+    }
 }
 
 /// A combination set for one action is taken from any other that had it: the system would
@@ -3941,6 +3983,35 @@ mod tests {
     }
 
     #[test]
+    fn a_key_alone_is_one_let_go_with_no_other_pressed_since_the_wait_began() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        use egui::Key::{AltRight, ControlLeft, ShiftLeft, T};
+        let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        // Push-to-talk's hotkey (row 6) waits; each frame's keys, and what is set.
+        for (frames, wanted) in [
+            // Shift+T is refused: letting go of Shift afterwards does not make Shift alone.
+            (vec![vec![key(ShiftLeft, true)], vec![key(T, true), key(T, false)], vec![key(ShiftLeft, false)]], None),
+            // AltGr, with Windows' made-up Left Ctrl let go before Right Alt.
+            (vec![vec![key(ControlLeft, true), key(AltRight, true)], vec![key(ControlLeft, false)], vec![key(AltRight, false)]], cfg!(windows).then_some("AltRight")),
+            // A key held before the wait began, let go during it.
+            (vec![vec![key(ShiftLeft, false)]], None),
+            // Then pressed and let go alone.
+            (vec![vec![key(ShiftLeft, true)], vec![key(ShiftLeft, false)]], cfg!(windows).then_some("ShiftLeft")),
+        ] {
+            let ctx = egui::Context::default();
+            let mut app = test_app();
+            app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(6) });
+            settings_pass(&ctx, &mut app, Vec::new());
+            for events in frames {
+                settings_pass(&ctx, &mut app, events);
+            }
+            let dialog = app.settings.as_ref().unwrap();
+            assert_eq!(dialog.draft.hotkeys.push_to_talk.as_deref(), wanted);
+            assert_eq!(dialog.capturing, if wanted.is_some() { None } else { Some(6) });
+        }
+    }
+
+    #[test]
     fn both_combinations_of_an_action_are_registered_once_each() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         i18n::set(Language::English);
@@ -3986,11 +4057,12 @@ mod tests {
         settings_pass(&ctx, &mut app, vec![egui::Event::Key { key: egui::Key::P, physical_key: None, pressed: true, repeat: false, modifiers: ctrl_alt }]);
         let hotkeys = &app.settings.as_ref().unwrap().draft.hotkeys;
         assert_eq!((hotkeys.second.record.as_deref(), hotkeys.pause.as_deref()), (Some("Ctrl+Alt+P"), None));
-        // The first cleared: the second moves up.
+        // The first cleared: the second moves up (not on Linux, see `SECONDS_MOVE_UP`).
         app.settings.as_mut().unwrap().draft.hotkeys.record = None;
         settings_pass(&ctx, &mut app, Vec::new());
         let hotkeys = &app.settings.as_ref().unwrap().draft.hotkeys;
-        assert_eq!((hotkeys.record.as_deref(), hotkeys.second.record.as_deref()), (Some("Ctrl+Alt+P"), None));
+        let wanted = if SECONDS_MOVE_UP { (Some("Ctrl+Alt+P"), None) } else { (None, Some("Ctrl+Alt+P")) };
+        assert_eq!((hotkeys.record.as_deref(), hotkeys.second.record.as_deref()), wanted);
         // Adding one, then Escape: nothing changes.
         app.settings.as_mut().unwrap().capturing = Some(13);
         settings_pass(&ctx, &mut app, Vec::new());
