@@ -2663,13 +2663,14 @@ fn paste_camera(rgba: &mut [u8], width: u32, height: u32, frame: &CameraFrame, p
     }
 }
 
-/// An OBS-style dock: titled panel with a border.
+/// An OBS-style dock: a titled panel, set apart from the window by its lighter fill and from its
+/// darker title strip.
 fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, content: impl FnOnce(&mut egui::Ui)) {
     ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
         egui::Frame::new().fill(DOCK).corner_radius(4).show(ui, |ui| {
             ui.set_min_size(size);
             ui.set_max_width(size.x);
-            egui::Frame::new().fill(GREY6).corner_radius(CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
+            egui::Frame::new().fill(GREY7).corner_radius(CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(title).strong());
             });
