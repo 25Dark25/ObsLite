@@ -2984,8 +2984,9 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
         }
         if waiting {
             // Ctrl, Alt and Shift arrive as key presses of their own before the actual key. One let
-            // go while still waiting is a key alone, if no other key was pressed meanwhile: a
-            // combination that is refused (Shift+T) or that another application takes is not.
+            // go while still waiting is a key alone, if no other key was pressed since all were
+            // last up: a combination that is refused (Shift+T) or that another application takes
+            // is not. A key held down repeats, but was pressed only once (maybe before the wait).
             let mut keys = match ui.data(|d| d.get_temp::<(usize, Vec<egui::Key>)>(waited_on)) {
                 Some((r, keys)) if r == row => keys,
                 _ => Vec::new(),
@@ -2993,8 +2994,8 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
             let pressed = ui.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Key { key: egui::Key::Escape, pressed: true, .. } => Some(None),
-                    egui::Event::Key { key, pressed: true, modifiers, .. } => {
-                        if !keys.contains(key) {
+                    egui::Event::Key { key, pressed: true, repeat, modifiers, .. } => {
+                        if !repeat && !keys.contains(key) {
                             keys.push(*key);
                         }
                         hotkeys::format(*modifiers, *key).map(Some)
@@ -3003,7 +3004,9 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                     _ => None,
                 })
             });
-            if pressed.is_some() {
+            // With every key up, or the window left (its keys are let go unseen), it starts over.
+            let start_over = ui.input(|i| i.keys_down.is_empty() || i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(false))));
+            if pressed.is_some() || start_over {
                 ui.data_mut(|d| d.remove::<(usize, Vec<egui::Key>)>(waited_on));
             } else {
                 ui.data_mut(|d| d.insert_temp(waited_on, (row, keys)));
@@ -3985,7 +3988,7 @@ mod tests {
     #[test]
     fn a_key_alone_is_one_let_go_with_no_other_pressed_since_the_wait_began() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        use egui::Key::{AltRight, ControlLeft, ShiftLeft, T};
+        use egui::Key::{AltLeft, AltRight, ControlLeft, ShiftLeft, T};
         let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
         // Push-to-talk's hotkey (row 6) waits; each frame's keys, and what is set.
         for (frames, wanted) in [
@@ -3997,6 +4000,10 @@ mod tests {
             (vec![vec![key(ShiftLeft, false)]], None),
             // Then pressed and let go alone.
             (vec![vec![key(ShiftLeft, true)], vec![key(ShiftLeft, false)]], cfg!(windows).then_some("ShiftLeft")),
+            // A refused key let go first, then a key alone.
+            (vec![vec![key(T, true)], vec![key(T, false)], vec![key(ControlLeft, true)], vec![key(ControlLeft, false)]], cfg!(windows).then_some("ControlLeft")),
+            // The window left with Alt down (Alt+Tab), then a key alone once back.
+            (vec![vec![key(AltLeft, true)], vec![egui::Event::WindowFocused(false)], vec![egui::Event::WindowFocused(true), key(ControlLeft, true)], vec![key(ControlLeft, false)]], cfg!(windows).then_some("ControlLeft")),
         ] {
             let ctx = egui::Context::default();
             let mut app = test_app();
@@ -4009,6 +4016,16 @@ mod tests {
             assert_eq!(dialog.draft.hotkeys.push_to_talk.as_deref(), wanted);
             assert_eq!(dialog.capturing, if wanted.is_some() { None } else { Some(6) });
         }
+        // Shift pressed before the wait began, held until it repeats, then let go: not taken.
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: None });
+        settings_pass(&ctx, &mut app, vec![key(ShiftLeft, true)]);
+        app.settings.as_mut().unwrap().capturing = Some(6);
+        settings_pass(&ctx, &mut app, vec![key(ShiftLeft, true)]);
+        settings_pass(&ctx, &mut app, vec![key(ShiftLeft, false)]);
+        let dialog = app.settings.as_ref().unwrap();
+        assert_eq!((dialog.draft.hotkeys.push_to_talk.as_deref(), dialog.capturing), (None, Some(6)));
     }
 
     #[test]
