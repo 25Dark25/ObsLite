@@ -151,6 +151,7 @@ cargo test --locked
 | `app::a_new_release_opens_the_dialog_unless_skipped` | A newer release opens the update dialog unless the user chose not to be reminded of that version; the status-bar link shows either way. |
 | `app::update_dialog_buttons_stay_inside_it_in_every_language` | In every language, with and without *Update now* and after a long download error, nothing in the update dialog starts left of its title or ends beyond its maximum width (440 points): the buttons fit and long texts wrap; *Update now* is drawn only when the release has an installer for this copy, and not after a failure. |
 | `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, the Settings dialog is as wide on every page as on General, also while a hotkey row waits for a key, and no text in it is cut short. |
+| `app::the_window_place_is_kept_while_shown_normally_and_not_while_minimized` | With a 1.5 screen scale, the window's place is kept in desktop pixels (Windows only) and its size in points while it is shown normally; maximized, the place and size to restore to stay and it is marked maximized; minimized, nothing changes. |
 | `app::an_update_check_answering_during_a_download_keeps_the_release_being_installed` | A check that answers while an update downloads leaves the release being installed and its dialog as they are. |
 | `app::a_failed_update_download_is_told` | A failed download or a SHA-256 mismatch is shown in the dialog, with the reason. |
 | `app::push_to_talk_acts_on_press_and_release_the_others_on_press` | The push-to-talk hotkey acts when pressed and when let go; every other hotkey only when pressed, so letting go of Start / Stop does not stop what it started. |
@@ -1177,3 +1178,20 @@ preview is off. In three alternating pairs during 60 fps recordings, the old cod
 blue two seconds after the preview was turned on again; with the change it turned green every
 time, and also when not recording. The six recordings decoded at 1002×564 with frame
 timestamps 16.667 ms apart and the same blue-to-green change.
+
+2026-12-07, the window opening where it was, Windows 11, the same PC (one 1920×1080 screen at
+100 %), release builds, a portable copy with its own `settings.json`, the window moved and sized
+from outside and closed with a close message as the title bar's button does:
+
+| Check | Result |
+|---|---|
+| Moved to (300, 150) at 1000×700, closed, opened again | At (300, 150), 1000×700; saved `{"position":[300,150],"size":[984.0,661.0],"maximized":false}` |
+| Maximized, closed, opened again | Maximized; restored down it goes back to (300, 150), 1000×700 |
+| Minimized, closed, opened again | Shown normally at the place it had before being minimized |
+| Saved place moved by hand to (5000, 5000), off every screen | Opens where Windows puts a new window, (182, 182), and that place is saved |
+| Executable | 8,282,112 bytes (`main`: 8,269,824). eframe's own `persistence` feature would have added 600,576 bytes and three crates |
+| Automated tests and clippy | 177 passed (three ignored) on Windows; clippy clean |
+
+Not verified: two screens with different scales (the window is moved in desktop pixels while
+hidden, as eframe does, and winit keeps its size in points when it lands on another scale), and
+Linux outside CI.
