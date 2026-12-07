@@ -2958,8 +2958,8 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
     ui.horizontal(|ui| {
         let waiting = *capturing == Some(row);
         let waited_on = egui::Id::unique(KEYS_WAITED_ON);
-        if !waiting && ui.data(|d| d.get_temp::<(usize, Vec<egui::Key>)>(waited_on)).is_some_and(|(r, _)| r == row) {
-            ui.data_mut(|d| d.remove::<(usize, Vec<egui::Key>)>(waited_on));
+        if !waiting && ui.data(|d| d.get_temp::<KeyWait>(waited_on)).is_some_and(|wait| wait.row == row) {
+            ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
         }
         let text = if waiting {
             tr!("Pulsa una combinación…", "Press a combination…").to_owned()
@@ -2983,33 +2983,23 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
             added = true;
         }
         if waiting {
-            // Ctrl, Alt and Shift arrive as key presses of their own before the actual key. One let
-            // go while still waiting is a key alone, if no other key was pressed since all were
-            // last up: a combination that is refused (Shift+T) or that another application takes
-            // is not. A key held down repeats, but was pressed only once (maybe before the wait).
-            let mut keys = match ui.data(|d| d.get_temp::<(usize, Vec<egui::Key>)>(waited_on)) {
-                Some((r, keys)) if r == row => keys,
-                _ => Vec::new(),
+            let mut wait = match ui.data(|d| d.get_temp::<KeyWait>(waited_on)) {
+                Some(wait) if wait.row == row => wait,
+                _ => KeyWait { row, ..Default::default() },
             };
             let pressed = ui.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Key { key: egui::Key::Escape, pressed: true, .. } => Some(None),
-                    egui::Event::Key { key, pressed: true, repeat, modifiers, .. } => {
-                        if !repeat && !keys.contains(key) {
-                            keys.push(*key);
-                        }
-                        hotkeys::format(*modifiers, *key).map(Some)
-                    }
-                    egui::Event::Key { key, pressed: false, .. } if alone => key_alone(&keys, *key).and_then(hotkeys::format_alone).map(Some),
-                    _ => None,
-                })
+                // The window left: the keys it let go meanwhile (Alt of Alt+Tab, say) go unseen, or
+                // are made-up releases that come with leaving. It starts over.
+                if i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(false))) {
+                    wait = KeyWait { row, ..Default::default() };
+                    return None;
+                }
+                i.events.iter().find_map(|e| wait.event(e, alone))
             });
-            // With every key up, or the window left (its keys are let go unseen), it starts over.
-            let start_over = ui.input(|i| i.keys_down.is_empty() || i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(false))));
-            if pressed.is_some() || start_over {
-                ui.data_mut(|d| d.remove::<(usize, Vec<egui::Key>)>(waited_on));
+            if pressed.is_some() {
+                ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
             } else {
-                ui.data_mut(|d| d.insert_temp(waited_on, (row, keys)));
+                ui.data_mut(|d| d.insert_temp(waited_on, wait));
             }
             if let Some(text) = pressed {
                 if text.is_some() {
@@ -3023,17 +3013,84 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
     (set, added)
 }
 
-/// Where the waiting hotkey field keeps its row and the keys pressed since it started waiting.
+/// Where the waiting hotkey field keeps its `KeyWait`.
 const KEYS_WAITED_ON: &str = "keys waited on";
 
 /// Makes the hotkey field of `row` wait for a key, none pressed yet.
 fn wait_for_key(ui: &egui::Ui, capturing: &mut Option<usize>, row: usize) {
     *capturing = Some(row);
-    ui.data_mut(|d| d.remove::<(usize, Vec<egui::Key>)>(egui::Id::unique(KEYS_WAITED_ON)));
+    ui.data_mut(|d| d.remove::<KeyWait>(egui::Id::unique(KEYS_WAITED_ON)));
 }
 
-/// The key alone that letting go of `key` gives, from the keys pressed while waiting: `key`, if it
-/// was the only one. AltGr is Right Alt, also when Windows' made-up Left Ctrl that comes with it
+/// The keys a hotkey field has seen while it waits. Ctrl, Alt and Shift arrive as key presses of
+/// their own before the actual key, so one let go is a key alone only if no other key was pressed
+/// since all were last up: not after a combination that is refused (Shift+T), that another
+/// application takes, or that egui turns into Copy, Cut or Paste. Keys are told apart by where
+/// they are on the keyboard: one let go can be named after other modifiers than when pressed
+/// (Shift+1 is "!" pressed and "1" let go if Shift goes first).
+#[derive(Clone, Default)]
+struct KeyWait {
+    row: usize,
+    /// Pressed during the wait and not let go yet.
+    down: Vec<egui::Key>,
+    /// Pressed since `down` was last empty; `Copy` for a press egui did not tell.
+    pressed: Vec<egui::Key>,
+    /// Already held when the wait began (seen as they repeat).
+    before: Vec<egui::Key>,
+}
+
+impl KeyWait {
+    /// What one event ends the wait with, if it does: a combination, a key alone (`alone`), or
+    /// none (Escape).
+    fn event(&mut self, event: &egui::Event, alone: bool) -> Option<Option<String>> {
+        match event {
+            egui::Event::Key { key: egui::Key::Escape, pressed: true, .. } => Some(None),
+            egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers } => {
+                let place = physical_key.unwrap_or(*key);
+                if self.down.contains(&place) || self.before.contains(&place) {
+                    return None; // held down, repeating
+                }
+                if *repeat && self.down.is_empty() {
+                    // Held since before the wait: egui saw it go down then.
+                    self.before.push(place);
+                    return None;
+                }
+                self.down.push(place);
+                self.pressed.push(*key);
+                hotkeys::format(*modifiers, *key).map(Some)
+            }
+            egui::Event::Key { key, physical_key, pressed: false, .. } => {
+                let place = physical_key.unwrap_or(*key);
+                if let Some(i) = self.before.iter().position(|k| *k == place) {
+                    self.before.remove(i);
+                    return None;
+                }
+                let Some(i) = self.down.iter().position(|k| *k == place) else {
+                    // Its press went elsewhere (Ctrl+V with nothing to paste, another
+                    // application's hotkey): another key all the same.
+                    if !self.down.is_empty() {
+                        self.pressed.push(egui::Key::Copy);
+                    }
+                    return None;
+                };
+                self.down.remove(i);
+                let set = if alone { key_alone(&self.pressed, *key).and_then(hotkeys::format_alone) } else { None };
+                if self.down.is_empty() {
+                    self.pressed.clear();
+                }
+                set.map(Some)
+            }
+            egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) | egui::Event::PasteImage(_) => {
+                self.pressed.push(egui::Key::Copy);
+                None
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The key alone that letting go of `key` gives, from the keys pressed since all were up: `key`,
+/// if it was the only one. AltGr is Right Alt, also when Windows' made-up Left Ctrl that comes with it
 /// gets through (a program with a keyboard hook can hold back the Right Alt it is told apart by),
 /// as the hotkey then sees it.
 fn key_alone(pressed: &[egui::Key], key: egui::Key) -> Option<egui::Key> {
@@ -3988,8 +4045,12 @@ mod tests {
     #[test]
     fn a_key_alone_is_one_let_go_with_no_other_pressed_since_the_wait_began() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        use egui::Key::{AltLeft, AltRight, ControlLeft, ShiftLeft, T};
+        use egui::Key::{AltLeft, AltRight, C, ControlLeft, Exclamationmark, Num1, ShiftLeft, T, V};
         let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        // The key on the 1 key, named after the modifiers held.
+        let one = |key, pressed| egui::Event::Key { key, physical_key: Some(Num1), pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        let shift_one = || vec![vec![key(ShiftLeft, true)], vec![one(Exclamationmark, true)], vec![key(ShiftLeft, false)], vec![one(Num1, false)]];
+        let ctrl_alone = [vec![key(ControlLeft, true)], vec![key(ControlLeft, false)]];
         // Push-to-talk's hotkey (row 6) waits; each frame's keys, and what is set.
         for (frames, wanted) in [
             // Shift+T is refused: letting go of Shift afterwards does not make Shift alone.
@@ -4002,8 +4063,19 @@ mod tests {
             (vec![vec![key(ShiftLeft, true)], vec![key(ShiftLeft, false)]], cfg!(windows).then_some("ShiftLeft")),
             // A refused key let go first, then a key alone.
             (vec![vec![key(T, true)], vec![key(T, false)], vec![key(ControlLeft, true)], vec![key(ControlLeft, false)]], cfg!(windows).then_some("ControlLeft")),
-            // The window left with Alt down (Alt+Tab), then a key alone once back.
-            (vec![vec![key(AltLeft, true)], vec![egui::Event::WindowFocused(false)], vec![egui::Event::WindowFocused(true), key(ControlLeft, true)], vec![key(ControlLeft, false)]], cfg!(windows).then_some("ControlLeft")),
+            // The window left with Alt down (Alt+Tab): the made-up release that comes with leaving
+            // is not Alt alone; a key alone once back is.
+            (vec![vec![key(AltLeft, true)], vec![key(AltLeft, false), egui::Event::WindowFocused(false)], vec![egui::Event::WindowFocused(true), key(ControlLeft, true)], vec![key(ControlLeft, false)]], cfg!(windows).then_some("ControlLeft")),
+            // Ctrl+C, which egui turns into Copy, with Ctrl let go first.
+            (vec![vec![key(ControlLeft, true)], vec![egui::Event::Copy], vec![key(ControlLeft, false)], vec![key(C, false)]], None),
+            // Ctrl+V with nothing to paste: egui tells only the V let go.
+            (vec![vec![key(ControlLeft, true)], vec![key(V, false)], vec![key(ControlLeft, false)]], None),
+            // Shift+1 with Shift let go first, so the key goes down as "!" and up as "1", twice
+            // (egui then still thinks "!" is held), and then a key alone.
+            (
+                [shift_one(), shift_one(), ctrl_alone.to_vec()].concat(),
+                cfg!(windows).then_some("ControlLeft"),
+            ),
         ] {
             let ctx = egui::Context::default();
             let mut app = test_app();
