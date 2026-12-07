@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Each release also has its build provenance attestation as a file
+  (`obs-lite-<version>.sigstore.json`), to verify the files without asking GitHub for it, and an
+  SBOM in CycloneDX format for Windows and for Linux (`*.cdx.json`) listing the crates compiled
+  in, with their versions, licenses and hashes.
+
 ### Fixed
 
 - At start-up, Obs Lite forgets the recording it repairs before repairing it, not when it closes.

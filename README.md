@@ -328,6 +328,11 @@ the [GitHub CLI](https://cli.github.com/):
 gh attestation verify obs-lite-<version>-portable-windows-x64.zip -R 25Dark25/ObsLite
 ```
 
+Releases after 0.9.9 also have that attestation as a file, `obs-lite-<version>.sigstore.json`,
+to verify without asking GitHub for it (add `--bundle obs-lite-<version>.sigstore.json` to the
+command above), and an SBOM in CycloneDX format for each system (`*.cdx.json`): the crates
+compiled into the program, with their versions, licenses and hashes.
+
 `gpg` ships with [Gpg4win](https://gpg4win.org/) and with Git for Windows.
 
 ## Development
