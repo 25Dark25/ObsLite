@@ -35,6 +35,8 @@ const GREY3: Color32 = Color32::from_rgb(0x46, 0x4B, 0x59);
 const GREY4: Color32 = Color32::from_rgb(0x3C, 0x40, 0x4D);
 const GREY6: Color32 = Color32::from_rgb(0x27, 0x2A, 0x33);
 const GREY7: Color32 = Color32::from_rgb(0x1D, 0x1F, 0x26);
+/// The docks' body: lighter than the window around them, which has no lines between its parts.
+const DOCK: Color32 = Color32::from_rgb(0x2B, 0x2E, 0x38);
 const GREY8: Color32 = Color32::from_rgb(0x13, 0x14, 0x1A);
 const PRIMARY: Color32 = Color32::from_rgb(0x28, 0x4C, 0xB8);
 const PRIMARY_LIGHT: Color32 = Color32::from_rgb(0x47, 0x6B, 0xD7);
@@ -2297,11 +2299,16 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.update_texture(&ctx);
         self.update_camera_texture(&ctx);
-        let bar = egui::Frame::new().fill(GREY7).inner_margin(Margin::symmetric(8, 3));
-        egui::Panel::top("menu").frame(bar).show(ui, |ui| self.menu_bar(ui, frame));
-        egui::Panel::bottom("status").frame(bar.inner_margin(Margin::symmetric(10, 4))).show(ui, |ui| self.status_bar(ui));
+        // No lines between the parts of the window: the docks stand out by being lighter.
+        let bar = egui::Frame::new().fill(GREY8).inner_margin(Margin::symmetric(8, 3));
+        egui::Panel::top("menu").frame(bar).show_separator_line(false).show(ui, |ui| self.menu_bar(ui, frame));
+        egui::Panel::bottom("status")
+            .frame(bar.inner_margin(Margin::symmetric(10, 4)))
+            .show_separator_line(false)
+            .show(ui, |ui| self.status_bar(ui));
         egui::Panel::bottom("docks")
-            .frame(egui::Frame::new().fill(GREY7).inner_margin(Margin::symmetric(4, 4)))
+            .frame(egui::Frame::new().fill(GREY8).inner_margin(Margin::symmetric(4, 4)))
+            .show_separator_line(false)
             .resizable(false)
             .exact_size(DOCK_HEIGHT)
             .show(ui, |ui| self.docks(ui));
@@ -2560,10 +2567,10 @@ fn paste_camera(rgba: &mut [u8], width: u32, height: u32, frame: &CameraFrame, p
 /// An OBS-style dock: titled panel with a border.
 fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, content: impl FnOnce(&mut egui::Ui)) {
     ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-        egui::Frame::new().fill(GREY6).stroke(Stroke::new(1.0, GREY4)).corner_radius(4).show(ui, |ui| {
-            ui.set_min_size(size - vec2(2.0, 2.0));
-            ui.set_max_width(size.x - 2.0);
-            egui::Frame::new().fill(GREY7).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
+        egui::Frame::new().fill(DOCK).corner_radius(4).show(ui, |ui| {
+            ui.set_min_size(size);
+            ui.set_max_width(size.x);
+            egui::Frame::new().fill(GREY6).corner_radius(CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(title).strong());
             });

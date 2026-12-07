@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Sources, Audio Mixer and Controls docks lose their outlines, and the lines between the menu,
+  the preview, the docks and the status bar are gone: the docks are a little lighter than the
+  window around them instead, which is a little darker.
+
 ### Fixed
 
 - On Windows, the folder picker of Settings › Output and the *File › Export Settings* dialog now
