@@ -52,6 +52,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applications whose sound can be recorded. Before, only Steam itself was there, and recording it
   gave no sound. Its window in Window Capture also shows its program name again.
 
+### Security
+
+- serde_json is updated to 1.0.157, which fixes two problems published on 2026-12-06
+  (RUSTSEC-2026-0649 and RUSTSEC-2026-0650). The one that could matter here: a very deeply nested
+  JSON text could overflow the stack while being read. Obs Lite reads JSON from its settings file
+  and from GitHub's answer to the update check.
+
 ## [0.9.8] - 2026-12-06
 
 ### Added
