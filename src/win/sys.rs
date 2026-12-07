@@ -270,13 +270,20 @@ pub fn flash(text: &str, on: bool) {
         return;
     }
     let text: Vec<u16> = text.encode_utf16().collect();
+    // Numbered here, in the order asked for: each box is made on its own thread, and an older one
+    // can be ready after a newer one.
+    let number = FLASHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     std::thread::spawn(move || {
-        let _ = show_flash(text, on);
+        let _ = show_flash(text, on, number);
     });
 }
 
-/// The box shown by `flash`, if any, to close when another comes.
-static FLASH: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// How many `flash` boxes were asked for.
+static FLASHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The number of the newest `flash` box shown, and its window while it is open (0 otherwise), to
+/// close when a newer one comes.
+static FLASH: std::sync::Mutex<(u64, isize)> = std::sync::Mutex::new((0, 0));
 
 /// What a `flash` box draws.
 struct Flash {
@@ -287,8 +294,7 @@ struct Flash {
     dpi: i32,
 }
 
-fn show_flash(text: Vec<u16>, on: bool) -> windows::core::Result<()> {
-    use std::sync::atomic::Ordering;
+fn show_flash(text: Vec<u16>, on: bool, number: u64) -> windows::core::Result<()> {
     use windows::Win32::Foundation::{LPARAM, POINT, SIZE, WPARAM};
     use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
     use windows::Win32::Graphics::Gdi::{
@@ -365,16 +371,25 @@ fn show_flash(text: Vec<u16>, on: bool) -> windows::core::Result<()> {
     // Out of captures before it is ever shown; where Windows cannot do that, it is not shown.
     let shown = unsafe { SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE) }.is_ok()
         && unsafe { SetLayeredWindowAttributes(window, Default::default(), 240, LWA_ALPHA) }.is_ok();
-    if shown {
+    // Shown only if no newer box was shown meanwhile; an older one still open is closed.
+    let newest = shown && {
+        let mut newest = FLASH.lock().unwrap_or_else(|e| e.into_inner());
+        if number > newest.0 {
+            if newest.1 != 0 {
+                let _ = unsafe { PostMessageW(Some(HWND(newest.1 as _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            }
+            *newest = (number, window.0 as isize);
+            true
+        } else {
+            false
+        }
+    };
+    if newest {
         unsafe {
             SetWindowLongPtrW(window, GWLP_USERDATA, &mut flash as *mut Flash as isize);
             // Rounded like other Windows 11 pop-ups; Windows 10 ignores it.
             let round = DWMWCP_ROUND;
             let _ = DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, size_of_val(&round) as u32);
-            let previous = FLASH.swap(window.0 as isize, Ordering::AcqRel);
-            if previous != 0 {
-                let _ = PostMessageW(Some(HWND(previous as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
-            }
             let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
             SetTimer(Some(window), 1, 2000, None);
             let mut message = MSG::default();
@@ -382,7 +397,10 @@ fn show_flash(text: Vec<u16>, on: bool) -> windows::core::Result<()> {
                 DispatchMessageW(&message);
             }
         }
-        let _ = FLASH.compare_exchange(window.0 as isize, 0, Ordering::AcqRel, Ordering::Acquire);
+        let mut newest = FLASH.lock().unwrap_or_else(|e| e.into_inner());
+        if newest.1 == window.0 as isize {
+            newest.1 = 0;
+        }
     } else {
         let _ = unsafe { DestroyWindow(window) };
     }
