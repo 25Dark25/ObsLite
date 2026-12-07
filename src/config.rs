@@ -59,6 +59,21 @@ impl Transform {
             Self::Stretch => tr!("Estirar a la pantalla", "Stretch to screen"),
         }
     }
+
+    /// The frame the source is placed on: the configured canvas, except that
+    /// Stretch with a Native canvas fills a 16:9 frame at the source height,
+    /// so Stretch alone stretches a 1350x1080 screen to 1920x1080 instead of
+    /// doing nothing (a Native canvas is the source size, so there was nothing
+    /// wider to fill). Never narrower than the source itself: an ultrawide
+    /// source already fills the frame.
+    pub fn canvas_size(self, canvas: Resolution, source: (u32, u32)) -> (u32, u32) {
+        if self == Self::Stretch && canvas == Resolution::Native {
+            let height = (source.1 & !1).max(2);
+            let wide = ((height as u64 * 16 / 9 + 1) as u32) & !1;
+            return (wide.max(source.0 & !1).max(2), height);
+        }
+        canvas.canvas_size(source)
+    }
 }
 
 /// Output height; the capture is only ever scaled down.
@@ -684,6 +699,17 @@ mod tests {
         assert_eq!(Resolution::P1440.canvas_size((1920, 1080)), (2560, 1440));
         assert_eq!(Resolution::Native.canvas_size((1350, 1080)), (1350, 1080));
         assert_eq!(Resolution::Native.canvas_size((1001, 777)), (1000, 776));
+    }
+
+    #[test]
+    fn stretch_with_a_native_canvas_fills_a_16_by_9_frame() {
+        assert_eq!(Transform::Stretch.canvas_size(Resolution::Native, (1350, 1080)), (1920, 1080));
+        assert_eq!(Transform::Stretch.canvas_size(Resolution::Native, (1920, 1080)), (1920, 1080));
+        assert_eq!(Transform::Stretch.canvas_size(Resolution::Native, (1024, 768)), (1366, 768));
+        assert_eq!(Transform::Stretch.canvas_size(Resolution::Native, (3440, 1440)), (3440, 1440), "an ultrawide source already fills the frame");
+        assert_eq!(Transform::Stretch.canvas_size(Resolution::P1080, (1350, 1080)), (1920, 1080));
+        assert_eq!(Transform::Fit.canvas_size(Resolution::Native, (1350, 1080)), (1350, 1080));
+        assert_eq!(Transform::Fit.canvas_size(Resolution::P1080, (1350, 1080)), (1920, 1080));
     }
 
     #[test]

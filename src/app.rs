@@ -1503,7 +1503,7 @@ impl App {
         // Stretch to screen shows the source filling the canvas, as the recording will; a
         // region is pixel-exact and keeps the source shape.
         let preview_source = if self.config.transform == Transform::Stretch && self.config.region.is_none() {
-            source.map(|s| self.config.canvas_resolution.canvas_size(s))
+            source.map(|s| self.config.transform.canvas_size(self.config.canvas_resolution, s))
         } else {
             source
         };
