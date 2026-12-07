@@ -43,8 +43,8 @@ pub fn format(mods: Modifiers, key: Key) -> Option<String> {
     Some(text)
 }
 
-/// The text for a key pressed and let go by itself in Settings, for push-to-talk: a modifier key
-/// alone where the platform can watch one (Right Alt, Right Ctrl on Windows).
+/// The text for a key pressed and let go by itself in Settings, for push-to-talk: a key alone
+/// where the platform can watch one (Ctrl, Alt, Shift or Caps Lock on Windows).
 pub fn format_alone(key: Key) -> Option<String> {
     crate::platform::hotkeys::alone(key).then(|| key.name().to_owned())
 }

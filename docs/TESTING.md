@@ -99,8 +99,11 @@ cargo test --locked
 | `hotkeys::keys_that_would_break_typing_are_rejected` | A hotkey needs Ctrl or Alt unless it is an F-key. |
 | `hotkeys::a_modifier_alone_is_not_a_hotkey` | Pressing Ctrl or Alt alone does not end hotkey capture. |
 | `win::hotkeys::text_round_trips_to_a_registrable_hotkey` | Windows only: "Ctrl+Alt+R" in the settings becomes the right registered hotkey. |
-| `win::hotkeys::right_alt_and_right_ctrl_can_be_hotkeys_alone` | Windows only: Right Alt and Right Ctrl, and no other key, can be a hotkey alone, and are watched by their scan code. |
-| `win::hotkeys::a_key_alone_goes_down_once_and_up_once` | Windows only: a key watched alone is pressed once while Windows repeats it and let go once; AltGr's own left Ctrl and a left Alt are not taken for it. |
+| `win::hotkeys::ctrl_alt_shift_and_caps_lock_can_be_hotkeys_alone` | Windows only: Ctrl, Alt and Shift on either side and Caps Lock, and no other key, can be a hotkey alone, and are watched by their scan code and E0 flag. |
+| `win::hotkeys::a_key_alone_goes_down_once_and_up_once` | Windows only: a key watched alone is pressed once while Windows repeats it and let go once; a left Ctrl (which then does not wait) and a left Alt are not taken for Right Alt. |
+| `win::hotkeys::the_left_and_right_keys_are_told_apart` | Windows only: Right Ctrl, Left Shift and Caps Lock watched alone are not taken for Left Ctrl, Pause (E1), the Shift the grey arrows and editing keys send (E0) or Right Shift. |
+| `win::hotkeys::a_left_ctrl_press_waits_for_the_next_key_or_the_wait_to_end` | Windows only: a watched left Ctrl press is passed on when the AltGr wait ends or another key comes (before it, also before Pause or its own quick release); a repeated press and a release never wait. |
+| `win::hotkeys::the_left_ctrl_of_altgr_is_not_a_left_ctrl` | Windows only: a left Ctrl press followed by a right Alt press within the wait is AltGr's and is dropped with its release, or taken back when the right Alt came after the wait; a left Ctrl before a left Alt, a later right Alt or a right Alt let go is a left Ctrl; a release is never held back; AltGr held keeps being AltGr; a lost AltGr release does not swallow the next left Ctrl release. |
 | `win::hotkeys::a_key_alone_let_go_out_of_sight_is_let_go` | Windows only: a key watched alone that Windows says is up, although its release never came (let go on a UAC prompt or Ctrl+Alt+Del), is let go, but only once Windows has said it is down (some layouts give the key another code), and its next press counts. |
 | `win::hotkeys::invalid_text_is_rejected` | Windows only: malformed hotkeys in the settings are ignored. |
 | `linux::hotkeys::hotkeys_become_portal_triggers` | Linux only: "Ctrl+Alt+R" becomes the shortcut text the desktop expects ("CTRL+ALT+r"); unknown modifiers are rejected. |
@@ -158,7 +161,7 @@ cargo test --locked
 | `app::push_to_talk_acts_on_press_and_release_the_others_on_press` | The push-to-talk hotkey acts when pressed and when let go; every other hotkey only when pressed, so letting go of Start / Stop does not stop what it started. |
 | `app::push_to_talk_lets_the_mic_through_only_while_held` | With push-to-talk set, the running Mic/Aux input gets its volume only while the hotkey is held, and a restarted one starts with the same; a muted Mic/Aux stays muted while it is held; with the hotkeys let go (Settings open) it is heard again, and push-to-talk starts again with its hotkey up. |
 | `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds, or set where global hotkeys are unavailable, does not leave Mic/Aux silent for good. |
-| `app::right_alt_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
+| `app::a_key_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt, Left Ctrl or Caps Lock pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
 | `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
 | `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
@@ -1207,3 +1210,27 @@ from outside and closed with a close message as the title bar's button does:
 Not verified: two screens with different scales (the window is moved in desktop pixels while
 hidden, as eframe does, and winit keeps its size in points when it lands on another scale), and
 Linux outside CI.
+
+2026-12-07, push-to-talk on any Ctrl, Alt, Shift or Caps Lock alone, Windows 11, the owner's PC
+with a Spanish keyboard layout (AltGr), release build. The real key listener watched Left Ctrl,
+Caps Lock, Left Shift and Right Alt at once, and keys were sent by scan code with `SendInput`.
+The AltGr checks were run with no keyboard hook, and again while another thread of the test had
+a low-level keyboard hook (`WH_KEYBOARD_LL`, as Discord or AutoHotkey install) that answered at
+once, then one that took 60 ms per key:
+
+| Check | Result |
+|---|---|
+| AltGr pressed and let go | Right Alt down and up; no Left Ctrl (Windows sent its extra Ctrl with Right Alt's code). Same with both hooks |
+| Left Ctrl pressed | Passed on after 36 ms with no hook, 48 ms with the quick hook, 101 ms with the 60 ms hook (the AltGr wait) |
+| A left Ctrl and a right Alt sent together with the same time, as AltGr comes from some keyboards | No hook and quick hook: only Right Alt. 60 ms hook: Left Ctrl passed on, then taken back when the right Alt came |
+| Left Ctrl held, Right Alt 40 ms later, Left Ctrl let go, Right Alt 5 ms after it | Left Ctrl down and up, Right Alt down and up, with and without the hooks |
+| Left Ctrl, then Right Alt 80 ms later, let go in reverse | Both keys down and up, with and without the hooks |
+| Pause (E1 1D 45), Right Ctrl, Right Shift | Nothing |
+| Left Ctrl then Pause at once | Left Ctrl down and up |
+| Left Shift held, its press repeated | One press, then one release |
+| Caps Lock pressed twice | Two presses and releases; capitals off before and after |
+| Executable | 8,283,136 bytes (`main`: 8,282,112) |
+| Automated tests and clippy | 180 passed (three ignored) on Windows; clippy clean |
+
+Not verified: a physical AltGr key (the owner's hand test), and a key let go on another desktop
+(UAC) with each new key.
