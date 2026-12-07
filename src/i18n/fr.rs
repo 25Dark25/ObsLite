@@ -172,7 +172,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ),
     ("Default", "Par défaut"),
     ("Disabled", "Désactivé"),
-    ("Press a combination…", "Appuyez sur une combinaison…"),
+    ("Press a combination…", "Tapez une combinaison…"),
     ("(none)", "(aucun)"),
     ("Clear", "Effacer"),
     ("Replay buffer stopped: {}", "Tampon de relecture arrêté : {}"),

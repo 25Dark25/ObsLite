@@ -14,12 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behind them. Thanks to @louisdibiasi.
 - On Windows, the preview keeps the rate set in Preview FPS when frames come a little late: at 30
   it showed about 24 pictures a second, now 29. Thanks to @louisdibiasi.
+- On Linux too, the preview keeps the rate set in Preview FPS when frames come a little late, with
+  the same rule as on Windows.
 - On Windows, a preview turned on again shows the source as it is now, even when the source
   changed while the preview was off and has stayed still since; before, it could keep showing the
   old picture. Thanks to @louisdibiasi.
 - When the settings file cannot be written, OK in Settings now says so in the status bar instead
   of closing as if it worked. The choices still apply, are saved as soon as the file can be
   written, and the message then goes away. Thanks to @louisdibiasi.
+- The Settings dialog keeps its width on every page: in some languages a page with long labels
+  (Audio in Russian or Spanish, Output and Hotkeys in French) made it wider than the others. The
+  German and French text shown while a hotkey waits for its keys is shorter, to fit.
 - On Windows, a game started behind an anti-cheat (some Steam games) is now in the list of
   applications whose sound can be recorded. Before, only Steam itself was there, and recording it
   gave no sound. Its window in Window Capture also shows its program name again.
