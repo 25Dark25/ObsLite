@@ -115,6 +115,10 @@ pub struct Hotkeys {
     pub push_to_talk: Option<String>,
     pub replay: Option<String>,
     pub save_replay: Option<String>,
+    /// A second combination for any action ("+" in Settings). Left out of the file while there
+    /// is none; versions before it ignore it.
+    #[serde(skip_serializing_if = "SecondHotkeys::is_empty")]
+    pub second: SecondHotkeys,
 }
 
 impl Default for Hotkeys {
@@ -127,7 +131,61 @@ impl Default for Hotkeys {
             push_to_talk: None,
             replay: None,
             save_replay: None,
+            second: SecondHotkeys::default(),
         }
+    }
+}
+
+/// Each action's second combination; none by default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecondHotkeys {
+    pub record: Option<String>,
+    pub pause: Option<String>,
+    pub screenshot: Option<String>,
+    pub mute_mic: Option<String>,
+    pub push_to_talk: Option<String>,
+    pub replay: Option<String>,
+    pub save_replay: Option<String>,
+}
+
+impl SecondHotkeys {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How many actions have hotkeys.
+pub const HOTKEY_ACTIONS: usize = 7;
+
+impl Hotkeys {
+    /// Each action's first and second combination, in the order Settings lists them: Start / Stop
+    /// Recording, Pause / Resume, the replay buffer, Save Replay, Screenshot, Mute and
+    /// push-to-talk.
+    pub fn slots(&self) -> [[&Option<String>; 2]; HOTKEY_ACTIONS] {
+        let s = &self.second;
+        [
+            [&self.record, &s.record],
+            [&self.pause, &s.pause],
+            [&self.replay, &s.replay],
+            [&self.save_replay, &s.save_replay],
+            [&self.screenshot, &s.screenshot],
+            [&self.mute_mic, &s.mute_mic],
+            [&self.push_to_talk, &s.push_to_talk],
+        ]
+    }
+
+    pub fn slots_mut(&mut self) -> [[&mut Option<String>; 2]; HOTKEY_ACTIONS] {
+        let s = &mut self.second;
+        [
+            [&mut self.record, &mut s.record],
+            [&mut self.pause, &mut s.pause],
+            [&mut self.replay, &mut s.replay],
+            [&mut self.save_replay, &mut s.save_replay],
+            [&mut self.screenshot, &mut s.screenshot],
+            [&mut self.mute_mic, &mut s.mute_mic],
+            [&mut self.push_to_talk, &mut s.push_to_talk],
+        ]
     }
 }
 
@@ -707,5 +765,21 @@ mod tests {
         let c = Config::parse(json).expect("every setting was lost");
         assert_eq!((c.fps, c.resolution, c.cursor), (30, Resolution::Native, true));
         assert_eq!(c.last_recording, Some(PathBuf::from("cut.mp4")), "the recording to repair");
+    }
+
+    #[test]
+    fn second_hotkeys_are_kept_and_left_out_while_there_are_none() {
+        let json = serde_json::to_string(&Config::default()).unwrap();
+        assert!(!json.contains("\"second\""), "nothing for older versions to stumble on");
+        // A file from before second hotkeys, with only some of the first ones.
+        let c = Config::parse(r#"{"hotkeys": {"pause": null, "screenshot": "F9"}}"#).unwrap();
+        assert_eq!((c.hotkeys.record.as_deref(), c.hotkeys.pause.as_deref(), c.hotkeys.screenshot.as_deref()), (Some("Ctrl+Alt+R"), None, Some("F9")));
+        assert_eq!(c.hotkeys.second, SecondHotkeys::default());
+        let mut c = Config::default();
+        c.hotkeys.second.push_to_talk = Some("ControlLeft".into());
+        let json = serde_json::to_string(&c).unwrap();
+        let back = Config::parse(&json).unwrap();
+        assert_eq!(back.hotkeys, c.hotkeys);
+        assert_eq!(back.hotkeys.slots()[6], [&None, &Some("ControlLeft".to_owned())], "push-to-talk is the last action");
     }
 }
