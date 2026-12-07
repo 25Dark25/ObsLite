@@ -197,6 +197,7 @@
   "ft_changelog": "更新日志",
   "ft_issues": "反馈问题",
   "ft_security": "安全",
+  "ft_privacy": "隐私",
   "legal": "Obs Lite 是一个独立项目，与 OBS 项目及 OBS Studio 没有关联，也未获其认可或赞助。“OBS”和“OBS Studio”是其各自所有者的商标。",
   "page_weight": "MIT 许可证 · 本页：{{PAGE_KB}} KB，无 Cookie、无追踪器、无网络字体。"
 }
