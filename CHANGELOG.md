@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, a game started behind an anti-cheat (some Steam games) is now in the list of
   applications whose sound can be recorded. Before, only Steam itself was there, and recording it
   gave no sound. Its window in Window Capture also shows its program name again.
+- On Windows, the dot in the notice of a hotkey that starts or stops a recording is a smooth
+  circle; before, its edge was jagged.
 
 ### Security
 

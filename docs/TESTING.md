@@ -162,6 +162,7 @@ cargo test --locked
 | `app::an_update_check_answering_during_a_download_keeps_the_release_being_installed` | A check that answers while an update downloads leaves the release being installed and its dialog as they are. |
 | `app::a_failed_update_download_is_told` | A failed download or a SHA-256 mismatch is shown in the dialog, with the reason. |
 | `app::a_hotkey_that_starts_or_stops_something_says_so` | A hotkey that starts or stops the recording or the replay buffer gets the matching notice (with a red dot when something started); one that changes neither (a pause, a screenshot, a start that failed) gets none. |
+| `win::sys::the_notice_dot_is_round_with_a_smoothed_edge` | The notice's dot, at 10, 15 and 20 pixels, is the same mirrored and turned; its middle is the full colour and its corners the background; only the pixels within one of the edge are mixed, and its area is within 3% of a circle's. |
 | `app::push_to_talk_acts_on_press_and_release_the_others_on_press` | Each push-to-talk hotkey (first or second combination) acts when pressed and when let go; every other hotkey only when pressed, so letting go of Start / Stop does not stop what it started. |
 | `app::push_to_talk_lets_the_mic_through_only_while_held` | With push-to-talk set, the running Mic/Aux input gets its volume only while the hotkey is held, and a restarted one starts with the same; with both combinations held, letting go of one keeps it heard; a muted Mic/Aux stays muted while it is held; with the hotkeys let go (Settings open) it is heard again, and push-to-talk starts again with its hotkey up. |
 | `app::push_to_talk_that_cannot_be_registered_does_not_silence_the_mic` | A push-to-talk hotkey that another application holds (both, when there are two), one that is another action's combination, or one set where global hotkeys are unavailable, does not leave Mic/Aux silent for good; only the registered ones are counted when the desktop leaves them without a key. |
@@ -1277,3 +1278,15 @@ preview at 30 a second, 8 s each:
 |---|---|
 | Before (main) | Every other picture 873×491 and 871×489, drawn 872.78 and 871.22 points wide in a 1168×490 area: never pixel for pixel |
 | After | Every picture 871×489, drawn at 871×489 points on whole pixels (155, 37) |
+
+2026-12-07, the notice's dot, Windows 11, the owner's PC (1920×1080, scale 1), release build, a
+test build that leaves the notice capturable, Start / Stop Recording on F13:
+
+| Check | Result |
+|---|---|
+| Before (`main`), the dot enlarged 16 times | Drawn with GDI's `Ellipse`: a jagged edge, with corners that stick out |
+| After, the dot enlarged 16 times | A round dot, 10 pixels across, the same on all four sides, with a smoothed edge; its corners are exactly the box's colour, so no square shows around it |
+| Executable | 8,328,704 bytes (`main`: 8,327,168) |
+| Automated tests and clippy | 186 passed (four ignored) on Windows; clippy clean |
+
+Not verified: other display scales on a real screen (the test covers 15 and 20 pixels).

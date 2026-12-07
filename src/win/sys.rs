@@ -408,11 +408,35 @@ fn show_flash(text: Vec<u16>, on: bool, number: u64) -> windows::core::Result<()
     Ok(())
 }
 
+/// A `size` pixels wide circle of `colour` on `background` (RGB), its edge smoothed from 4×4
+/// samples per pixel, as 32-bit BGR pixels, top row first.
+fn round_dot(size: i32, background: [u8; 3], colour: [u8; 3]) -> Vec<u32> {
+    const SAMPLES: i32 = 4;
+    let radius = size as f32 / 2.0;
+    let mut pixels = Vec::with_capacity((size * size).max(0) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let mut inside = 0;
+            for sy in 0..SAMPLES {
+                for sx in 0..SAMPLES {
+                    let dx = x as f32 + (sx as f32 + 0.5) / SAMPLES as f32 - radius;
+                    let dy = y as f32 + (sy as f32 + 0.5) / SAMPLES as f32 - radius;
+                    inside += i32::from(dx * dx + dy * dy <= radius * radius);
+                }
+            }
+            let cover = inside as f32 / (SAMPLES * SAMPLES) as f32;
+            let mix = |i: usize| (f32::from(background[i]) + (f32::from(colour[i]) - f32::from(background[i])) * cover).round() as u32;
+            pixels.push(mix(0) << 16 | mix(1) << 8 | mix(2));
+        }
+    }
+    pixels
+}
+
 unsafe extern "system" fn flash_procedure(window: HWND, message: u32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::{COLORREF, LRESULT, RECT};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, CreateSolidBrush, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject,
-        NULL_PEN, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CreateSolidBrush, DIB_RGB_COLORS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
+        EndPaint, FillRect, PAINTSTRUCT, SelectObject, SetBkMode, SetDIBitsToDevice, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, PostQuitMessage, WM_CLOSE, WM_DESTROY, WM_PAINT, WM_TIMER};
     let rgb = |r: u8, g: u8, b: u8| COLORREF(u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16);
@@ -438,14 +462,23 @@ unsafe extern "system" fn flash_procedure(window: HWND, message: u32, wparam: wi
                     let background = CreateSolidBrush(rgb(0x27, 0x2A, 0x33));
                     FillRect(dc, &area, background);
                     let _ = DeleteObject(background.into());
-                    let dot = CreateSolidBrush(if flash.on { rgb(0xE3, 0x3B, 0x57) } else { rgb(0x5B, 0x62, 0x73) });
-                    let old_brush = SelectObject(dc, dot.into());
-                    let old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
-                    let middle = (area.top + area.bottom) / 2;
-                    let _ = Ellipse(dc, px(16), middle - px(5), px(26), middle + px(5));
-                    SelectObject(dc, old_pen);
-                    SelectObject(dc, old_brush);
-                    let _ = DeleteObject(dot.into());
+                    // GDI draws a small circle with jagged edges: this one is smoothed.
+                    let size = px(10);
+                    let colour = if flash.on { [0xE3, 0x3B, 0x57] } else { [0x5B, 0x62, 0x73] };
+                    let dot = round_dot(size, [0x27, 0x2A, 0x33], colour);
+                    let header = BITMAPINFOHEADER {
+                        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: size,
+                        biHeight: -size, // top row first
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB.0,
+                        ..Default::default()
+                    };
+                    let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+                    let top = (area.top + area.bottom - size) / 2;
+                    let rows = size as u32;
+                    SetDIBitsToDevice(dc, px(16), top, rows, rows, 0, 0, 0, rows, dot.as_ptr().cast(), &info, DIB_RGB_COLORS);
                     let old_font = SelectObject(dc, flash.font.into());
                     SetTextColor(dc, rgb(0xE8, 0xEA, 0xF0));
                     SetBkMode(dc, TRANSPARENT);
@@ -551,6 +584,47 @@ fn system_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_notice_dot_is_round_with_a_smoothed_edge() {
+        let (back, red) = ([0x27, 0x2A, 0x33], [0xE3, 0x3B, 0x57]);
+        let bgr = |[r, g, b]: [u8; 3]| u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
+        // At 100 %, 150 % and 200 %.
+        for size in [10, 15, 20] {
+            let dot = round_dot(size, back, red);
+            let at = |x: i32, y: i32| dot[(y * size + x) as usize];
+            let red_part = |x, y| f32::from((at(x, y) >> 16) as u8 - back[0]) / f32::from(red[0] - back[0]);
+            let last = size - 1;
+            // Mirrored both ways and across the diagonal: no side sticks out.
+            for y in 0..size {
+                for x in 0..size {
+                    for (mx, my) in [(last - x, y), (x, last - y), (y, x)] {
+                        assert_eq!(at(x, y), at(mx, my), "{size}: ({x}, {y}) and ({mx}, {my})");
+                    }
+                }
+            }
+            // Solid in the middle, background in the corners, in between only along the edge.
+            assert_eq!(at(size / 2, size / 2), bgr(red));
+            assert_eq!(at(0, 0), bgr(back));
+            let radius = size as f32 / 2.0;
+            let mut smoothed = 0;
+            for y in 0..size {
+                for x in 0..size {
+                    let part = red_part(x, y);
+                    if part > 0.0 && part < 1.0 {
+                        smoothed += 1;
+                        let from_middle = ((x as f32 + 0.5 - radius).powi(2) + (y as f32 + 0.5 - radius).powi(2)).sqrt();
+                        assert!((from_middle - radius).abs() < 1.0, "{size}: ({x}, {y}) is {part} red");
+                    }
+                }
+            }
+            assert!(smoothed >= size, "{size}: only {smoothed} pixels smoothed");
+            // The middle of an edge is no more covered than a circle's: the old dot's 1-pixel spike was solid.
+            let area: f32 = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).map(|(x, y)| red_part(x, y)).sum();
+            let circle = std::f32::consts::PI * (size as f32 / 2.0).powi(2);
+            assert!((area - circle).abs() < circle * 0.03, "{size}: {area} for {circle}");
+        }
+    }
 
     #[test]
     fn explorer_is_started_from_the_windows_folder_with_the_path_in_quotes() {
