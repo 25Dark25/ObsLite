@@ -1301,6 +1301,7 @@ encoding on its Intel GPU (Quick Sync):
 | Window open, preview on (5 fps), then recording 1080p60 from the window with a square moving and changing colour every 16 ms, 15 s each, 3 runs each alternating with the published 0.9.8 portable copy | Idle: 0.9.8 9.6 / 7.8 / 11.5 % of one core, 0.9.9 7.9 / 11.2 / 11.4 %; 98–99 MB private for both. Recording: 0.9.8 21.3 / 20.3 / 18.0 %, 0.9.9 21.7 / 20.7 / 24.2 %; 271 MB private for both. The same within the noise |
 | The same with Preview FPS at 30 | Idle: 0.9.8 22.7 / 23.7 / 25.6 %, 0.9.9 25.3 / 27.9 / 28.9 %; 102–104 MB private for both. Recording: 0.9.8 28.4 / 30.4 / 32.7 %, 0.9.9 35.8 / 36.9 / 31.8 %; 275 MB private for both. 0.9.9 keeps the rate it is set to (29 pictures a second instead of about 24, as measured for the Preview FPS fix in this release), and each picture costs about the same in both: about 0.7 % of a core above the 5 fps figure |
 | Hand test by the owner | The two combinations of a hotkey, keys alone for push-to-talk, the notice of a hotkey, the window's place, the new look and icon; the preview and the notice's dot again after their fixes |
+| Flatpak in CI, `flatpak info --show-size` | 14,023,168 bytes installed, 13.4 MB (0.9.8: 13,967,360) |
 | Executable | 8,329,216 bytes (0.9.8 as published: 8,265,216) |
 | Automated tests and clippy | 187 passed (four ignored) on Windows; clippy clean |
 
