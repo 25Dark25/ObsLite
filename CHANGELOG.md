@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The icon is on the app's blue instead of dark grey, so it is no longer mistaken for another
+  recorder's icon with a red dot in a white ring (#217). The website's icons match.
 - The Sources, Audio Mixer and Controls docks lose their outlines, and the lines between the menu,
   the preview, the docks and the status bar are gone: the docks are a little lighter than the
   window around them instead, which is a little darker.
