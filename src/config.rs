@@ -134,6 +134,17 @@ impl Default for Hotkeys {
 /// The volume sliders' top: 1 is 100 % (0 dB) and the gain is the square, so 2 is +12 dB.
 pub const MAX_VOLUME: f32 = 2.0;
 
+/// Where the main window was and how big when Obs Lite last closed.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowPlace {
+    /// Top-left corner of the window's frame on the desktop, in pixels. Only Windows places a
+    /// window itself; on Linux the desktop does.
+    pub position: Option<[i32; 2]>,
+    /// The size inside the frame, in points, when neither maximized nor minimized.
+    pub size: [f32; 2],
+    pub maximized: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -181,6 +192,8 @@ pub struct Config {
     pub hotkeys: Hotkeys,
     /// Seconds the replay buffer keeps.
     pub replay_seconds: u32,
+    /// Saved when Obs Lite closes, so the window opens again where it was.
+    pub window: Option<WindowPlace>,
     /// The last recording started, repaired at start-up in case obs-lite stopped while writing it.
     pub last_recording: Option<PathBuf>,
     /// `last_recording` as this obs-lite last read or wrote it (see `save_to`).
@@ -221,6 +234,7 @@ impl Default for Config {
             camera: None,
             hotkeys: Hotkeys::default(),
             replay_seconds: 20,
+            window: None,
             last_recording: None,
             last_recording_on_disk: None,
         }

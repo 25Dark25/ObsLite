@@ -19,6 +19,46 @@ pub fn window_handle(cc: &eframe::CreationContext<'_>) -> Option<isize> {
     }
 }
 
+/// Moves the hidden window's top-left corner to `position` (desktop pixels), unless its title bar
+/// would then not be on any screen (one unplugged since): it then stays where the system put it.
+/// A maximized window stays maximized, and goes there when restored.
+pub fn move_window(window: isize, position: [i32; 2], maximized: bool) {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowPlacement, SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT,
+    };
+    let [x, y] = position;
+    // A point of the title bar, past the frame's invisible border, to take hold of it by.
+    let grip = POINT { x: x.saturating_add(80), y: y.saturating_add(16) };
+    if unsafe { MonitorFromPoint(grip, MONITOR_DEFAULTTONULL) }.is_invalid() {
+        return;
+    }
+    let hwnd = HWND(window as *mut _);
+    if !maximized {
+        let _ = unsafe { SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+        return;
+    }
+    let mut placement = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    if unsafe { GetWindowPlacement(hwnd, &mut placement) }.is_err() {
+        return;
+    }
+    // The restored place is counted from the main screen's work area (left of a taskbar on the
+    // left, say), not from the desktop's corner.
+    let mut main = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let primary = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+    if !unsafe { GetMonitorInfoW(primary, &mut main) }.as_bool() {
+        return;
+    }
+    let normal = &mut placement.rcNormalPosition;
+    let (dx, dy) = (x - (main.rcWork.left - main.rcMonitor.left) - normal.left, y - (main.rcWork.top - main.rcMonitor.top) - normal.top);
+    (normal.left, normal.right, normal.top, normal.bottom) = (normal.left + dx, normal.right + dx, normal.top + dy, normal.bottom + dy);
+    // Still hidden: eframe shows it, maximized, after its first picture.
+    placement.showCmd = SW_HIDE.0 as u32;
+    placement.flags = Default::default();
+    let _ = unsafe { SetWindowPlacement(hwnd, &placement) };
+}
+
 /// Shows or removes the window's taskbar button (minimize to tray).
 pub fn set_taskbar_button(window: isize, visible: bool) {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};

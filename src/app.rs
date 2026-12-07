@@ -21,7 +21,7 @@ use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
 use crate::camera::{self, Camera, CameraConfig, CameraDevice, CameraFrame, PixelRect, Place};
 use crate::capture::{self, RecordConfig, Session, SessionOptions, Source, SourceId};
 use crate::platform::encoder::{Encoder, PendingFile};
-use crate::config::{Config, Hotkeys, MAX_VOLUME, Quality, Region, Resolution};
+use crate::config::{Config, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
 use crate::tray::{Tray, TrayCommand, TrayState};
@@ -217,6 +217,8 @@ pub struct App {
     talking: bool,
     /// The main window, for excluding it from capture.
     native_window: Option<isize>,
+    /// Where the window is, kept as it moves and saved when Obs Lite closes.
+    window_place: Option<WindowPlace>,
     tray: Option<Tray>,
     tray_commands: Arc<Mutex<Vec<TrayCommand>>>,
     /// Minimized to the tray.
@@ -234,12 +236,11 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, config: Config) -> Self {
         // In the background: otherwise the first recording would start more than a second late.
         #[cfg(windows)]
         crate::platform::encoder::list_hardware_encoders_early();
         apply_theme(&cc.egui_ctx);
-        let config = Config::load();
         let font_warning = apply_language(&cc.egui_ctx, config.language, crate::platform::sys::cjk_font);
         let actions = Arc::new(Mutex::new(Vec::new()));
         let bound_actions: Arc<Mutex<Vec<Action>>> = Arc::default();
@@ -301,6 +302,7 @@ impl App {
             push_to_talk: false,
             talking: false,
             native_window: crate::platform::sys::window_handle(cc),
+            window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
             hidden: false,
@@ -311,6 +313,13 @@ impl App {
             jobs: Vec::new(),
             named: HashSet::new(),
         };
+        // Still hidden: shown where it was, not first where the system puts a new window.
+        #[cfg(windows)]
+        if let (Some(window), Some(place)) = (app.native_window, app.config.window)
+            && let Some(position) = place.position
+        {
+            crate::platform::sys::move_window(window, position, place.maximized);
+        }
         // An installer downloaded by the last update has been run by now.
         #[cfg(windows)]
         let _ = std::fs::remove_file(update::installer_path());
@@ -877,6 +886,29 @@ impl App {
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
 
+    /// Keeps where the window is and how big, for `on_exit` to save. Minimized or full screen it
+    /// is not where it should open again; maximized, its size and place are the ones from before.
+    fn track_window_place(&mut self, ctx: &egui::Context) {
+        let zoom = ctx.zoom_factor();
+        let (minimized, maximized, fullscreen, outer, inner, scale) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.minimized, v.maximized, v.fullscreen, v.outer_rect, v.inner_rect, v.native_pixels_per_point)
+        });
+        if minimized == Some(true) || fullscreen == Some(true) {
+            return;
+        }
+        let maximized = maximized == Some(true);
+        let mut place = self.window_place.or(self.config.window).unwrap_or(WindowPlace { position: None, size: [1180.0, 800.0], maximized });
+        place.maximized = maximized;
+        if !maximized && let Some(inner) = inner {
+            place.size = [inner.width() * zoom, inner.height() * zoom];
+            // egui's points are the desktop's pixels divided by the screen's scale and the zoom.
+            let pixels = outer.zip(scale).map(|(outer, scale)| outer.min * scale * zoom);
+            place.position = if cfg!(windows) { pixels.map(|p| [p.x.round() as i32, p.y.round() as i32]) } else { None };
+        }
+        self.window_place = Some(place);
+    }
+
     fn set_taskbar_button(&self, visible: bool) {
         if let Some(window) = self.native_window {
             crate::platform::sys::set_taskbar_button(window, visible);
@@ -1051,6 +1083,7 @@ impl App {
                 TrayCommand::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
+        self.track_window_place(ctx);
         // Minimize to tray: the window stays minimized (a hidden window would stop eframe from
         // handling hotkeys and tray clicks) and only loses its taskbar button.
         let minimized = ctx.input(|i| i.viewport().minimized);
@@ -2313,6 +2346,9 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.window_place.is_some() {
+            self.config.window = self.window_place;
+        }
         // Saved first, in case finishing the recording hangs.
         let _ = self.config.save();
         if let Some(path) = finish_on_exit(std::mem::replace(&mut self.rec, RecState::Idle)) {
@@ -3032,6 +3068,7 @@ mod tests {
             push_to_talk: false,
             talking: false,
             native_window: None,
+            window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
             hidden: false,
@@ -3510,6 +3547,39 @@ mod tests {
             _ => panic!("not failed"),
         }
         i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn the_window_place_is_kept_while_shown_normally_and_not_while_minimized() {
+        let mut app = test_app();
+        let ctx = egui::Context::default();
+        // A 1.5 screen scale: egui's points are the desktop's pixels / 1.5.
+        let pass = |app: &mut App, minimized: bool, maximized: bool, outer: Rect, inner: Rect| {
+            let info = egui::ViewportInfo {
+                native_pixels_per_point: Some(1.5),
+                outer_rect: Some(outer),
+                inner_rect: Some(inner),
+                minimized: Some(minimized),
+                maximized: Some(maximized),
+                fullscreen: Some(false),
+                ..Default::default()
+            };
+            let mut input = egui::RawInput::default();
+            input.viewports.insert(egui::ViewportId::ROOT, info);
+            let mut output = ctx.run_ui(input, |ui| app.track_window_place(ui.ctx()));
+            output.textures_delta.clear(); // no renderer
+        };
+        let normal = Rect::from_min_size(egui::pos2(200.0, 100.0), vec2(1000.0, 700.0));
+        pass(&mut app, false, false, normal, normal.shrink(5.0));
+        let kept = WindowPlace { position: cfg!(windows).then_some([300, 150]), size: [990.0, 690.0], maximized: false };
+        assert_eq!(app.window_place, Some(kept));
+        // Maximized: the size and place to restore to stay.
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0));
+        pass(&mut app, false, true, screen, screen);
+        assert_eq!(app.window_place, Some(WindowPlace { maximized: true, ..kept }));
+        // Minimized (to the tray, say) it is not where it should open again.
+        pass(&mut app, true, false, Rect::from_min_size(egui::pos2(-21333.0, -21333.0), vec2(100.0, 20.0)), Rect::NOTHING);
+        assert_eq!(app.window_place, Some(WindowPlace { maximized: true, ..kept }));
     }
 
     #[test]
