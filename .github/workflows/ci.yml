@@ -17,8 +17,48 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Pull requests that change only text (*.md), docs/ (pictures for the README) or site/ (the
+  # website, published by pages.yml) cannot change what the jobs below check, so those jobs are
+  # skipped there. Pushes to main and runs by hand always run everything.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      # A pull request is checked out as its merge commit; its first parent is the base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Anything besides text, docs/ and site/?
+        id: files
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=false
+          if [ "$EVENT" = pull_request ]; then
+            # Without renames, a file moved into docs/ also counts where it came from. An empty
+            # list counts as code too.
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            while IFS= read -r f; do
+              case "$f" in
+                *.md | docs/* | site/*) ;;
+                *) code=true ;;
+              esac
+            done <<< "$files"
+          else
+            code=true
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   test:
     name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -54,6 +94,8 @@ jobs:
 
   deny:
     name: cargo-deny
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # The action runs in a Docker container, so it needs Linux; deny.toml
     # restricts the dependency graph to the Windows target.
     runs-on: ubuntu-latest
@@ -68,6 +110,8 @@ jobs:
 
   licenses:
     name: third-party licenses
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Fails if any dependency has a license that is not accepted in about.toml,
     # so release builds can always generate THIRD-PARTY-LICENSES.html.
     runs-on: windows-latest
@@ -95,6 +139,8 @@ jobs:
 
   installer:
     name: installer
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Builds the MSI and installs, upgrades and uninstalls it for the runner's user.
     runs-on: windows-latest
     timeout-minutes: 30
@@ -133,6 +179,8 @@ jobs:
 
   flatpak:
     name: flatpak
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Builds the Flatpak as release builds do, and validates its desktop entry and metainfo.
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -165,20 +213,25 @@ jobs:
           flatpak install --user --noninteractive local io.github._25Dark25.ObsLite
           flatpak info --user --show-size io.github._25Dark25.ObsLite
 
-  # Single stable check for the branch ruleset: fails if any job above failed,
-  # was cancelled or was skipped.
+  # Single stable check for the branch ruleset: fails if any job above failed or was cancelled,
+  # or was skipped when the pull request changes more than text, docs/ and site/.
   all-tests:
     name: all-tests
     if: always()
-    needs: [test, deny, licenses, installer, flatpak]
+    needs: [changes, test, deny, licenses, installer, flatpak]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check job results
         env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "Results: $RESULTS"
+          echo "Changes: $CHANGES, code: $CODE, results: $RESULTS"
+          [ "$CHANGES" = success ] || exit 1
           for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
+            [ "$result" = success ] && continue
+            [ "$result" = skipped ] && [ "$CODE" = false ] && continue
+            exit 1
           done
