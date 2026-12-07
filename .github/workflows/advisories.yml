@@ -1,0 +1,30 @@
+name: Advisories
+
+# A RustSec advisory published for a dependency already in Cargo.lock does not show up until the
+# next pull request runs cargo deny. This checks once a week anyway; a failed run is emailed to
+# the maintainer like any other failed workflow.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  advisories:
+    name: cargo deny (advisories)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories
+          arguments: --all-features --locked

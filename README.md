@@ -337,6 +337,8 @@ compiled into the program, with their versions, licenses and hashes.
 
 ## Development
 
+Before a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Requires Rust 1.95 or later and the MSVC Build Tools with the Windows SDK (used to embed the icon).
 
 ```powershell

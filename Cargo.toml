@@ -40,6 +40,10 @@ pollster = "0.4.0"
 # StatusNotifierItem over D-Bus, without GTK.
 tray-icon = { version = "0.28.0", default-features = false, features = ["ksni"] }
 
+[lints.rust]
+# Set by cargo-fuzz for the fuzz target in fuzz/, which builds src/mp4.rs.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
 [profile.release]
 opt-level = 3
 lto = true

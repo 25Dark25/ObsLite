@@ -8,8 +8,8 @@ Report vulnerabilities privately through
 
 Please include the obs-lite version (or commit), your Windows version or Linux distribution and
 desktop, the steps to reproduce and what an attacker gains. obs-lite is maintained by one person on
-a best-effort basis, so there is no guaranteed response time; you will get an answer in the
-advisory thread.
+a best-effort basis: the aim is a first answer in the advisory thread within 14 days, but there
+is no guaranteed time for a fix.
 
 ## Supported versions
 
@@ -70,6 +70,6 @@ Out of scope:
 obs-lite has not been audited. Most of the code was written with an AI coding assistant and has had
 no independent review. It uses `unsafe` Rust to call Windows APIs directly (Direct3D 11, Media
 Foundation, COM and a few Win32 functions), all in `src/win/`, plus one `getrusage` call in
-`src/linux/sys.rs`. Dependencies are
-checked for RustSec advisories and licenses with `cargo deny` on every pull request, and the CI
-workflows with `zizmor`.
+`src/linux/sys.rs`. Dependencies are checked for RustSec advisories and licenses with
+`cargo deny` on every pull request (advisories also once a week), and the CI workflows with
+`zizmor`.

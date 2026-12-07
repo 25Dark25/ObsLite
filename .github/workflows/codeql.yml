@@ -1,0 +1,52 @@
+name: CodeQL
+
+# Static analysis of the Rust code and of these workflows; results go to the repository's code
+# scanning alerts. Rust is analysed on both systems, as most of the code (all the unsafe Windows
+# code in src/win/, the GStreamer code in src/linux/) is compiled for one only.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write # to upload the results as code scanning alerts
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: rust, os: windows-latest }
+          - { language: rust, os: ubuntu-latest }
+          - { language: actions, os: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The extractor runs the build scripts, and GStreamer's look for its libraries.
+      - name: Install GStreamer
+        if: matrix.language == 'rust' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}/${{ runner.os }}

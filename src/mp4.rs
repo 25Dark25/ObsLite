@@ -51,6 +51,26 @@ impl Storage for File {
     }
 }
 
+/// A file in memory, for the tests and the fuzz target.
+#[cfg(any(test, fuzzing))]
+impl Storage for io::Cursor<Vec<u8>> {
+    fn truncate(&mut self, len: u64) -> io::Result<()> {
+        self.get_mut().truncate(len as usize);
+        Ok(())
+    }
+
+    fn sync(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The start-up repair of a file held in memory, for the fuzz target in `fuzz/` (which builds
+/// with `--cfg fuzzing`).
+#[cfg(fuzzing)]
+pub fn repair_in_memory(file: Vec<u8>) -> io::Result<bool> {
+    convert(&mut io::Cursor::new(file), true)
+}
+
 fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("fragmented MP4: {what}"))
 }
@@ -877,17 +897,6 @@ pub(crate) mod tests {
             Err(_) => vec![0; count],
         };
         (0..count).map(|i| (file[positions[i]..positions[i] + sizes[i] as usize].to_vec(), durations[i], sync[i], offsets[i])).collect()
-    }
-
-    impl Storage for Cursor<Vec<u8>> {
-        fn truncate(&mut self, len: u64) -> io::Result<()> {
-            self.get_mut().truncate(len as usize);
-            Ok(())
-        }
-
-        fn sync(&mut self) -> io::Result<()> {
-            Ok(())
-        }
     }
 
     /// A file in memory that logs what is done to it, and can stop working after some writes,
