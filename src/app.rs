@@ -2994,7 +2994,7 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                     wait = KeyWait { row, ..Default::default() };
                     return None;
                 }
-                i.events.iter().find_map(|e| wait.event(e, alone))
+                wait.frame(&i.events, alone)
             });
             if pressed.is_some() {
                 ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
@@ -3026,8 +3026,9 @@ fn wait_for_key(ui: &egui::Ui, capturing: &mut Option<usize>, row: usize) {
 /// their own before the actual key, so one let go is a key alone only if no other key was pressed
 /// since all were last up: not after a combination that is refused (Shift+T) or that egui turns
 /// into Copy, Cut or Paste. A key egui never tells of (Ctrl+V with nothing to paste, one another
-/// application's hotkey takes) counts when it is let go before the modifier, and Windows is asked
-/// whether one is still down when the modifier goes first. Keys are told apart by where
+/// application registered as a hotkey) counts when it is let go before the modifier or in the same
+/// frame, and Windows is asked whether one is still down when the modifier goes first. One that a
+/// keyboard hook swallows (AutoHotkey) cannot be seen at all. Keys are told apart by where
 /// they are on the keyboard: one let go can be named after other modifiers than when pressed
 /// (Shift+1 is "!" pressed and "1" let go if Shift goes first).
 #[derive(Clone, Default)]
@@ -3042,6 +3043,32 @@ struct KeyWait {
 }
 
 impl KeyWait {
+    /// What a frame's events end the wait with, if they do. A key alone is not taken when a key
+    /// whose press went unseen is let go after it in the same frame: let go after the modifier,
+    /// but before Windows could be asked whether it is down.
+    fn frame(&mut self, events: &[egui::Event], alone: bool) -> Option<Option<String>> {
+        let place = |key: &egui::Key, physical_key: &Option<egui::Key>| physical_key.unwrap_or(*key);
+        for (i, event) in events.iter().enumerate() {
+            let Some(end) = self.event(event, alone) else { continue };
+            let later = &events[i + 1..];
+            let pressed_later: Vec<egui::Key> = later
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::Key { key, physical_key, pressed: true, .. } => Some(place(key, physical_key)),
+                    _ => None,
+                })
+                .collect();
+            let unseen_let_go = later.iter().any(|e| {
+                matches!(e, egui::Event::Key { key, physical_key, pressed: false, .. }
+                    if !pressed_later.contains(&place(key, physical_key)) && !self.before.contains(&place(key, physical_key)))
+            });
+            if !(matches!(event, egui::Event::Key { pressed: false, .. }) && unseen_let_go) {
+                return Some(end);
+            }
+        }
+        None
+    }
+
     /// What one event ends the wait with, if it does: a combination, a key alone (`alone`), or
     /// none (Escape).
     fn event(&mut self, event: &egui::Event, alone: bool) -> Option<Option<String>> {
@@ -4075,6 +4102,10 @@ mod tests {
             (vec![vec![key(ControlLeft, true)], vec![egui::Event::Copy], vec![key(ControlLeft, false)], vec![key(C, false)]], None),
             // Ctrl+V with nothing to paste: egui tells only the V let go.
             (vec![vec![key(ControlLeft, true)], vec![key(V, false)], vec![key(ControlLeft, false)]], None),
+            // The same with Ctrl let go just before V, in one frame; then Shift alone is taken.
+            (vec![vec![key(ControlLeft, true)], vec![key(ControlLeft, false), key(V, false)], vec![key(ShiftLeft, true)], vec![key(ShiftLeft, false)]], cfg!(windows).then_some("ShiftLeft")),
+            // Ctrl alone, then T pressed and let go, all in one frame: Ctrl alone.
+            (vec![vec![key(ControlLeft, true)], vec![key(ControlLeft, false), key(T, true), key(T, false)]], cfg!(windows).then_some("ControlLeft")),
             // Shift+1 with Shift let go first, so the key goes down as "!" and up as "1", twice
             // (egui then still thinks "!" is held), and then a key alone.
             (

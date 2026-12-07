@@ -40,9 +40,11 @@ pub fn alone(key: Key) -> bool {
 /// application's hotkey takes, numpad * with Ctrl), and a modifier let go before it is no key
 /// alone.
 pub fn other_key_down() -> bool {
-    // Below 0x08 are the mouse buttons.
+    // Below 0x08 are the mouse buttons. Left out too: the input mode keys of Japanese and Korean
+    // keyboards (0x15 to 0x1F but Escape, 0xF0 to 0xF5) and the IME's VK_PROCESSKEY (0xE5),
+    // which can stay down for Windows, VK_PACKET (0xE7, typed text) and the gamepad (0xC3 to 0xDA).
     (0x08..=0xFE)
-        .filter(|vk| !matches!(vk, 0x10..=0x12 | 0x14 | 0x5B | 0x5C | 0xA0..=0xA5))
+        .filter(|vk| !matches!(vk, 0x10..=0x12 | 0x14 | 0x15..=0x1A | 0x1C..=0x1F | 0x5B | 0x5C | 0xA0..=0xA5 | 0xC3..=0xDA | 0xE5 | 0xE7 | 0xF0..=0xF5))
         .any(|vk| unsafe { GetAsyncKeyState(vk) } < 0)
 }
 
