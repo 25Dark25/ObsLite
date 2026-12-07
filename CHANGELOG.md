@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Settings dialog keeps its width on every page: in some languages a page with long labels
   (Audio in Russian or Spanish, Output and Hotkeys in French) made it wider than the others. The
   German and French text shown while a hotkey waits for its keys is shorter, to fit.
+- On Windows, a game started behind an anti-cheat (some Steam games) is now in the list of
+  applications whose sound can be recorded. Before, only Steam itself was there, and recording it
+  gave no sound. Its window in Window Capture also shows its program name again.
 
 ## [0.9.8] - 2026-12-06
 

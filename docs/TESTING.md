@@ -32,6 +32,7 @@ cargo test --locked
 | `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
 | `win::capture::a_closed_window_ends_its_capture` | Windows only, skipped where windows cannot be captured: Window Capture runs while its window is open and ends without an error once it is closed, so the window can look for a new one of the same name. |
 | `win::capture::a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive` | Windows only, skipped without a D3D11 device: a blue preview is hidden, the capture gets a single green frame, and the shown preview turns green even though no more frames arrive. |
+| `win::capture::the_executable_of_a_process_is_named` | Windows: the executable name of a process is read with the least access a process can be asked for (so also for a game behind an anti-cheat), and a process that does not exist has none. |
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
 | `mp4::a_fragmented_file_becomes_a_regular_one_with_every_sample_in_place` | A fragmented MP4, with fragments laid out as Media Foundation and as GStreamer write them, becomes a regular one in place: one full index at the end, no fragment boxes left, and every sample's bytes, duration, keyframe flag and composition offset read back through the new index. |
 | `mp4::a_file_cut_short_is_repaired_up_to_its_last_whole_fragment` | A file whose writing stopped inside its last fragment's data, or inside that fragment's own index, is refused as a finished file, and repaired into a regular MP4 with the whole fragments before it. |
@@ -1179,6 +1180,17 @@ blue two seconds after the preview was turned on again; with the change it turne
 time, and also when not recording. The six recordings decoded at 1002×564 with frame
 timestamps 16.667 ms apart and the same blue-to-green change.
 
+2026-12-07, a game behind an anti-cheat in the application audio list, Windows 11, the owner's PC,
+with Steam and *Rob Run* (started through Steam's `start_protected_game.exe`) open:
+
+| Check | Result |
+|---|---|
+| Audio applications before the change | brave.exe, steamwebhelper.exe, VSCodium.exe: *Rob Run* missing (reading its modules is refused) |
+| Audio applications after it | brave.exe, ROB RUN.exe, steamwebhelper.exe, VSCodium.exe |
+| Window Capture list | "ROB RUN — ROB RUN.exe" instead of "ROB RUN — " |
+| 3 s of process loopback from `ROB RUN.exe` while it played music, and from `steamwebhelper.exe` | Peak 0.0375 (the game's sound), against 0.0000 (silence, what the owner got by picking Steam) |
+| Automated tests and clippy | 175 passed (three ignored) on Windows; clippy clean |
+
 2026-12-07, the window opening where it was, Windows 11, the same PC (one 1920×1080 screen at
 100 %), release builds, a portable copy with its own `settings.json`, the window moved and sized
 from outside and closed with a close message as the title bar's button does:
@@ -1190,7 +1202,7 @@ from outside and closed with a close message as the title bar's button does:
 | Minimized, closed, opened again | Shown normally at the place it had before being minimized |
 | Saved place moved by hand to (5000, 5000), off every screen | Opens where Windows puts a new window, (182, 182), and that place is saved |
 | Executable | 8,282,112 bytes (`main`: 8,269,824). eframe's own `persistence` feature would have added 600,576 bytes and three crates |
-| Automated tests and clippy | 176 passed (three ignored) on Windows; clippy clean |
+| Automated tests and clippy | 177 passed (three ignored) on Windows; clippy clean |
 
 Not verified: two screens with different scales (the window is moved in desktop pixels while
 hidden, as eframe does, and winit keeps its size in points when it lands on another scale), and
