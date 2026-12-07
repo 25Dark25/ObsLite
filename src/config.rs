@@ -116,8 +116,9 @@ pub struct Hotkeys {
     pub replay: Option<String>,
     pub save_replay: Option<String>,
     /// A second combination for any action ("+" in Settings). Left out of the file while there
-    /// is none; versions before it ignore it.
-    #[serde(skip_serializing_if = "SecondHotkeys::is_empty")]
+    /// is none; versions before it ignore it. One that cannot be read (a hand edit, another
+    /// version's shape) loses only the second combinations, not the first ones with it.
+    #[serde(skip_serializing_if = "SecondHotkeys::is_empty", deserialize_with = "second_or_none")]
     pub second: SecondHotkeys,
 }
 
@@ -158,6 +159,17 @@ impl SecondHotkeys {
 /// How many actions have hotkeys.
 pub const HOTKEY_ACTIONS: usize = 7;
 
+/// Whether a second combination takes the place of a first one that was cleared. Not on Linux:
+/// the desktop keeps each shortcut's key under its id, the second one's under its own, so moved
+/// up it would be offered under the first one's id, which still has the key that was cleared.
+pub const SECONDS_MOVE_UP: bool = !cfg!(target_os = "linux");
+
+/// `second` as read, or none if it cannot be read.
+fn second_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<SecondHotkeys, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 impl Hotkeys {
     /// Each action's first and second combination, in the order Settings lists them: Start / Stop
     /// Recording, Pause / Resume, the replay buffer, Save Replay, Screenshot, Mute and
@@ -177,8 +189,11 @@ impl Hotkeys {
 
     /// Moves each second combination whose first is unset into its place, so that an action
     /// never has only a second one: Settings does so as the first is cleared, but not while the
-    /// second waits for a key, and a hand edit can do it too.
+    /// second waits for a key, and a hand edit can do it too. Not on Linux (`SECONDS_MOVE_UP`).
     pub fn move_seconds_up(&mut self) {
+        if !SECONDS_MOVE_UP {
+            return;
+        }
         for [first, second] in self.slots_mut() {
             if first.is_none() {
                 *first = second.take();
@@ -793,8 +808,16 @@ mod tests {
         let back = Config::parse(&json).unwrap();
         assert_eq!(back.hotkeys, c.hotkeys);
         assert_eq!(back.hotkeys.slots()[6], [&None, &Some("ControlLeft".to_owned())], "push-to-talk is the last action");
-        // Only a second one (written by hand): it becomes the first when the file is read.
+        // Only a second one (written by hand): it becomes the first when the file is read,
+        // except on Linux, where the desktop keeps it under the second one's id.
         let c = Config::parse(r#"{"hotkeys": {"record": null, "second": {"record": "F9"}}}"#).unwrap().within_range();
-        assert_eq!((c.hotkeys.record.as_deref(), c.hotkeys.second.record.as_deref()), (Some("F9"), None));
+        let wanted = if SECONDS_MOVE_UP { (Some("F9"), None) } else { (None, Some("F9")) };
+        assert_eq!((c.hotkeys.record.as_deref(), c.hotkeys.second.record.as_deref()), wanted);
+        // Second combinations that cannot be read lose only themselves.
+        for second in ["null", r#"{"record": 5}"#, r#""F9""#] {
+            let c = Config::parse(&format!(r#"{{"hotkeys": {{"record": "F9", "push_to_talk": "F10", "second": {second}}}}}"#)).unwrap();
+            assert_eq!((c.hotkeys.record.as_deref(), c.hotkeys.push_to_talk.as_deref()), (Some("F9"), Some("F10")), "{second}");
+            assert_eq!(c.hotkeys.second, SecondHotkeys::default());
+        }
     }
 }

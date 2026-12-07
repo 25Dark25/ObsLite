@@ -10,16 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Every hotkey can have a second combination: + beside it in Settings › Hotkeys asks for one, and
-  × takes it away again (clearing the first moves the second up). Both work the same; with two
-  for push-to-talk, Mic/Aux is heard while either is held. Settings saved with a second
-  combination still open in older versions, which keep only the first. The French name of Pause /
-  Resume Recording is shorter, to fit beside the new button.
-
+  × takes it away again (on Windows, clearing the first moves the second up). Both work the
+  same; with two for push-to-talk, Mic/Aux is heard while either is held. Settings saved with a
+  second combination still open in older versions, which keep only the first. The French name of
+  Pause / Resume Recording is shorter, to fit beside the new button.
 - The window opens where it was and as big as when Obs Lite last closed, maximized if it was. On
   Windows, if that place is on a screen no longer connected, it opens where Windows puts it. On
   Linux only its size and whether it was maximized are kept: the desktop decides where it goes.
 - On Windows, push-to-talk can now also be Left Ctrl, Left Alt, either Shift or Caps Lock alone,
-  besides Right Alt and Right Ctrl: press and let go of the key in its field. The left and right
+  besides Right Alt and Right Ctrl: press and let go of the key in its field, with no other key
+  pressed meanwhile (letting go of Shift after a refused Shift+T sets nothing). The left and right
   keys are told apart, and the Left Ctrl that comes with AltGr does not count as Left Ctrl: when
   Left Ctrl is pressed, Obs Lite waits to see whether a Right Alt follows, so the microphone turns
   on about 40 ms later. The keys still do what they do in Windows, as only a keyboard hook could
