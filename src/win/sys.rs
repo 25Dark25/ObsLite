@@ -261,6 +261,188 @@ pub fn install_and_restart(msi: &Path, exe: &Path) -> Result<(), String> {
     Command::new(system.join("cmd.exe")).raw_arg(line).creation_flags(CREATE_NO_WINDOW).spawn().map(drop).map_err(|e| e.to_string())
 }
 
+/// Shows `text` for two seconds in a small box at the top of the screen with the mouse, kept out
+/// of every capture as the window can be: a toast would end up in a recording of the screen. A
+/// red dot heads it when `on`, a grey one otherwise. A newer one replaces it. Nothing is shown
+/// where Windows cannot keep it out of captures (before Windows 10 2004).
+pub fn flash(text: &str, on: bool) {
+    if cfg!(test) {
+        return;
+    }
+    let text: Vec<u16> = text.encode_utf16().collect();
+    std::thread::spawn(move || {
+        let _ = show_flash(text, on);
+    });
+}
+
+/// The box shown by `flash`, if any, to close when another comes.
+static FLASH: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// What a `flash` box draws.
+struct Flash {
+    text: Vec<u16>,
+    font: windows::Win32::Graphics::Gdi::HFONT,
+    on: bool,
+    /// Pixels per point on its screen, times 96.
+    dpi: i32,
+}
+
+fn show_flash(text: Vec<u16>, on: bool) -> windows::core::Result<()> {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Foundation::{LPARAM, POINT, SIZE, WPARAM};
+    use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+    use windows::Win32::Graphics::Gdi::{
+        CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DeleteObject, FW_SEMIBOLD, GetDC, GetMonitorInfoW,
+        GetTextExtentPoint32W, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject,
+    };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW, MSG, PostMessageW, RegisterClassW,
+        SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW, ShowWindow, LWA_ALPHA,
+        WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        WS_POPUP,
+    };
+    use windows::core::{PCWSTR, w};
+
+    let instance = unsafe { GetModuleHandleW(None) }?;
+    let class = w!("ObsLiteFlash");
+    let window_class = WNDCLASSW { lpfnWndProc: Some(flash_procedure), hInstance: instance.into(), lpszClassName: class, ..Default::default() };
+    // Fails once the class is registered, which is fine.
+    unsafe { RegisterClassW(&window_class) };
+
+    let mut cursor = POINT::default();
+    unsafe { GetCursorPos(&mut cursor) }?;
+    let monitor = unsafe { MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY) };
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(monitor, &mut info) }.ok()?;
+    let (mut dpi, mut dpi_y) = (96, 96);
+    let _ = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y) };
+    let dpi = dpi as i32;
+    let px = |points: i32| points * dpi / 96;
+
+    let font = unsafe {
+        CreateFontW(
+            -px(15),
+            0,
+            0,
+            0,
+            FW_SEMIBOLD.0 as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            0,
+            w!("Segoe UI"),
+        )
+    };
+    let mut size = SIZE::default();
+    unsafe {
+        let dc = GetDC(None);
+        let old = SelectObject(dc, font.into());
+        let _ = GetTextExtentPoint32W(dc, &text, &mut size);
+        SelectObject(dc, old);
+        ReleaseDC(None, dc);
+    }
+    let (width, height) = (px(16 + 10 + 10 + 18) + size.cx, px(20) + size.cy);
+    let work = info.rcWork;
+    let (x, y) = (work.left + (work.right - work.left - width) / 2, work.top + px(24));
+
+    // Never activated, never in the way of the mouse, on top of everything but exclusive full screen.
+    let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    let window = unsafe { CreateWindowExW(style, class, PCWSTR::null(), WS_POPUP, x, y, width, height, None, None, Some(instance.into()), None) };
+    let window = match window {
+        Ok(window) => window,
+        Err(e) => {
+            let _ = unsafe { DeleteObject(font.into()) };
+            return Err(e);
+        }
+    };
+    let mut flash = Flash { text, font, on, dpi };
+    // Out of captures before it is ever shown; where Windows cannot do that, it is not shown.
+    let shown = unsafe { SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE) }.is_ok()
+        && unsafe { SetLayeredWindowAttributes(window, Default::default(), 240, LWA_ALPHA) }.is_ok();
+    if shown {
+        unsafe {
+            SetWindowLongPtrW(window, GWLP_USERDATA, &mut flash as *mut Flash as isize);
+            // Rounded like other Windows 11 pop-ups; Windows 10 ignores it.
+            let round = DWMWCP_ROUND;
+            let _ = DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, size_of_val(&round) as u32);
+            let previous = FLASH.swap(window.0 as isize, Ordering::AcqRel);
+            if previous != 0 {
+                let _ = PostMessageW(Some(HWND(previous as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            SetTimer(Some(window), 1, 2000, None);
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+                DispatchMessageW(&message);
+            }
+        }
+        let _ = FLASH.compare_exchange(window.0 as isize, 0, Ordering::AcqRel, Ordering::Acquire);
+    } else {
+        let _ = unsafe { DestroyWindow(window) };
+    }
+    let _ = unsafe { DeleteObject(flash.font.into()) };
+    Ok(())
+}
+
+unsafe extern "system" fn flash_procedure(window: HWND, message: u32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::Foundation::{COLORREF, LRESULT, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        BeginPaint, CreateSolidBrush, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject,
+        NULL_PEN, PAINTSTRUCT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, PostQuitMessage, WM_CLOSE, WM_DESTROY, WM_PAINT, WM_TIMER};
+    let rgb = |r: u8, g: u8, b: u8| COLORREF(u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16);
+    match message {
+        WM_TIMER | WM_CLOSE => {
+            let _ = unsafe { DestroyWindow(window) };
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            let flash = unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } as *mut Flash;
+            let mut paint = PAINTSTRUCT::default();
+            let dc = unsafe { BeginPaint(window, &mut paint) };
+            if let Some(flash) = unsafe { flash.as_mut() } {
+                let px = |points: i32| points * flash.dpi / 96;
+                let mut area = RECT::default();
+                let _ = unsafe { GetClientRect(window, &mut area) };
+                unsafe {
+                    // The app's colours: grey 6 behind, red or grey 1 for the dot, light text.
+                    let background = CreateSolidBrush(rgb(0x27, 0x2A, 0x33));
+                    FillRect(dc, &area, background);
+                    let _ = DeleteObject(background.into());
+                    let dot = CreateSolidBrush(if flash.on { rgb(0xE3, 0x3B, 0x57) } else { rgb(0x5B, 0x62, 0x73) });
+                    let old_brush = SelectObject(dc, dot.into());
+                    let old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+                    let middle = (area.top + area.bottom) / 2;
+                    let _ = Ellipse(dc, px(16), middle - px(5), px(26), middle + px(5));
+                    SelectObject(dc, old_pen);
+                    SelectObject(dc, old_brush);
+                    let _ = DeleteObject(dot.into());
+                    let old_font = SelectObject(dc, flash.font.into());
+                    SetTextColor(dc, rgb(0xE8, 0xEA, 0xF0));
+                    SetBkMode(dc, TRANSPARENT);
+                    let mut text_area = RECT { left: px(36), ..area };
+                    DrawTextW(dc, &mut flash.text, &mut text_area, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+                    SelectObject(dc, old_font);
+                }
+            }
+            let _ = unsafe { EndPaint(window, &paint) };
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
+}
+
 /// Shows `text` in a Windows toast notification, on its own thread; one that cannot be shown is
 /// left out. Windows heads it with the app's name, registered per user in HKCU (the installer
 /// removes it on uninstall), so the portable version shows it too.
