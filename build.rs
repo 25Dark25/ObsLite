@@ -41,7 +41,8 @@ fn render(size: u32) -> Vec<u8> {
     out
 }
 
-/// Colour at normalized coordinates: a dark rounded tile with a white ring and a red dot.
+/// Colour at normalized coordinates: a rounded tile in the app's blue with a white ring and a red
+/// dot (a dark tile looked like another recorder's icon).
 fn shade(x: f32, y: f32) -> [f32; 4] {
     let (dx, dy) = (x - 0.5, y - 0.5);
     let d = (dx * dx + dy * dy).sqrt();
@@ -56,8 +57,8 @@ fn shade(x: f32, y: f32) -> [f32; 4] {
     let qx = (dx.abs() - (0.5 - m - r)).max(0.0);
     let qy = (dy.abs() - (0.5 - m - r)).max(0.0);
     if (qx * qx + qy * qy).sqrt() <= r {
-        let t = y; // subtle vertical gradient
-        return [0.13 - 0.04 * t, 0.14 - 0.04 * t, 0.17 - 0.04 * t, 1.0];
+        let t = y; // subtle vertical gradient, around the app's blue (#284CB8)
+        return [0.18 - 0.05 * t, 0.33 - 0.07 * t, 0.76 - 0.10 * t, 1.0];
     }
     [0.0, 0.0, 0.0, 0.0]
 }
