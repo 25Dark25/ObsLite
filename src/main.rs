@@ -42,18 +42,23 @@ fn main() -> eframe::Result {
         });
     }
 
+    let config = config::Config::load();
+    let place = config.window.filter(|w| w.size.iter().all(|s| s.is_finite() && *s > 0.0));
     let icon = eframe::egui::IconData { rgba: ICON_RGBA.to_vec(), width: 64, height: 64 };
+    // As big as when it closed (eframe keeps it within the largest screen), maximized if it was;
+    // `App::new` puts it back where it was before it is first shown.
     let viewport = eframe::egui::ViewportBuilder::default()
         .with_title("Obs Lite")
         .with_icon(icon)
-        .with_inner_size([1180.0, 800.0])
-        .with_min_inner_size([900.0, 620.0]);
+        .with_inner_size(place.map_or([1180.0, 800.0], |w| w.size))
+        .with_min_inner_size([900.0, 620.0])
+        .with_maximized(place.is_some_and(|w| w.maximized));
     // The desktop matches the window to the registered app by this id; GNOME only lets the
     // focused app ask for permissions (camera access).
     #[cfg(target_os = "linux")]
     let viewport = viewport.with_app_id(platform::APP_ID);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    let result = eframe::run_native("obs-lite", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))));
+    let result = eframe::run_native("obs-lite", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, config)))));
     // After the window and everything in it are gone, the installer can replace this copy.
     #[cfg(windows)]
     update::run_pending_install();

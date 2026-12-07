@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The window opens where it was and as big as when Obs Lite last closed, maximized if it was. On
+  Windows, if that place is on a screen no longer connected, it opens where Windows puts it. On
+  Linux only its size and whether it was maximized are kept: the desktop decides where it goes.
 - On Windows, push-to-talk can now also be Left Ctrl, Left Alt, either Shift or Caps Lock alone,
   besides Right Alt and Right Ctrl: press and let go of the key in its field. The left and right
   keys are told apart, and the Left Ctrl that Windows adds to every AltGr press does not count as
