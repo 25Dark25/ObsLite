@@ -1,5 +1,7 @@
 # Obs Lite
 
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17716/badge)](https://www.bestpractices.dev/projects/17716)
+
 Lightweight screen recorder for Windows and Linux, a small alternative to OBS Studio for recording:
 on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled browser. The interface
 follows OBS Studio, so OBS users find everything where they expect it.
