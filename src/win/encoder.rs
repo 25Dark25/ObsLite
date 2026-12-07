@@ -1,4 +1,4 @@
-﻿//! Hardware H.264 encoder producing constant-frame-rate MP4.
+//! Hardware H.264 encoder producing constant-frame-rate MP4.
 //!
 //! Windows Graphics Capture only delivers frames when the screen changes, so the capture side
 //! (and the webcam) just draw into a GPU "canvas" texture. Like OBS's video thread, a producer
