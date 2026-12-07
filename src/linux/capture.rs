@@ -92,7 +92,7 @@ struct Handler {
     record: Option<RecordConfig>,
     fps: u32,
     preview_interval: Option<Duration>,
-    last_preview: Option<Instant>,
+    next_preview: Option<Instant>,
     /// Why handling a frame failed (the encoder could not be made, say), which ends the stream.
     failed: Option<String>,
     /// The GPU could not encode the frames it was sent, so they are taken in memory.
@@ -108,7 +108,7 @@ impl Handler {
             record,
             fps,
             preview_interval: (preview_fps > 0).then(|| Duration::from_secs_f64(1.0 / preview_fps as f64)),
-            last_preview: None,
+            next_preview: None,
             failed: None,
             gpu_failed: false,
             scaler: None,
@@ -206,10 +206,10 @@ impl Handler {
     /// The size to make a preview picture of a `size` frame at, if one is due.
     fn preview_due(&mut self, size: Size) -> Option<Size> {
         let interval = self.preview_interval?;
-        if self.shared.preview_hidden.load(Ordering::Relaxed) || self.last_preview.is_some_and(|t| !crate::capture::preview_is_due(t.elapsed(), interval, self.fps)) {
+        if self.shared.preview_hidden.load(Ordering::Relaxed) {
             return None;
         }
-        self.last_preview = Some(Instant::now());
+        self.next_preview = Some(crate::capture::next_preview_deadline(Instant::now(), self.next_preview, interval, self.fps)?);
         let (w, h) = (size.0 as usize, size.1 as usize);
         let pw = self.shared.preview_width.load(Ordering::Relaxed).clamp(64.min(w), w);
         Some((pw as u32, (h * pw / w).max(1) as u32))

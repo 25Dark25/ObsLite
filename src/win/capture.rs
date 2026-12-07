@@ -571,7 +571,7 @@ impl Sink {
         let hidden = shared.preview_hidden.load(Ordering::Relaxed);
         if let Some(interval) = self.flags.preview_interval
             && !hidden
-            && let Some(next) = next_preview_deadline(Instant::now(), self.next_preview, interval, self.flags.fps)
+            && let Some(next) = crate::capture::next_preview_deadline(Instant::now(), self.next_preview, interval, self.flags.fps)
         {
             self.next_preview = Some(next);
             let _ = self.update_preview(device, context, texture, desc);
@@ -683,18 +683,6 @@ fn refresh_preview(shared: &Shared) {
             replace_preview(&mut preview, rgba, size);
         }
     }
-}
-
-/// Takes a frame up to half a capture frame early, then advances on the preview's own clock.
-/// When a whole preview interval has passed, resume from the current frame without catching up.
-fn next_preview_deadline(now: Instant, next: Option<Instant>, interval: Duration, capture_fps: u32) -> Option<Instant> {
-    let due = next.unwrap_or(now);
-    let early = Duration::from_secs_f64(0.5 / f64::from(capture_fps.max(1)));
-    if now + early < due {
-        return None;
-    }
-    let following = due + interval;
-    Some(if following > now { following } else { now + interval })
 }
 
 /// The thread a session captures on.
@@ -996,32 +984,6 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(color().as_deref(), Some([0, 255, 0, 255].as_slice()));
-    }
-
-    #[test]
-    fn a_late_frame_does_not_push_the_preview_clock_back() {
-        let start = Instant::now();
-        let interval = Duration::from_secs_f64(1.0 / 30.0);
-        let mut next = None;
-        let mut shown = Vec::new();
-        for ms in (0..=198).step_by(22) {
-            if let Some(deadline) = next_preview_deadline(start + Duration::from_millis(ms), next, interval, 60) {
-                next = Some(deadline);
-                shown.push(ms);
-            }
-        }
-        assert_eq!(shown, [0, 44, 66, 110, 132, 176, 198]);
-    }
-
-    #[test]
-    fn a_preview_resuming_after_a_stall_does_not_try_to_catch_up() {
-        let start = Instant::now();
-        let interval = Duration::from_millis(200);
-        let next = next_preview_deadline(start, None, interval, 60);
-        let resumed = start + Duration::from_secs(2);
-        let next = next_preview_deadline(resumed, next, interval, 60);
-        assert_eq!(next, Some(resumed + interval));
-        assert_eq!(next_preview_deadline(resumed + Duration::from_millis(17), next, interval, 60), None);
     }
 
     #[test]
