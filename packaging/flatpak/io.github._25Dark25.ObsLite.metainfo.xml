@@ -32,7 +32,7 @@
   <url type="vcs-browser">https://github.com/25Dark25/ObsLite</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/25Dark25/ObsLite/160a9fcd091c85ac79fb9c199e1a44608c872a18/docs/images/main-window.png</image>
+      <image>https://raw.githubusercontent.com/25Dark25/ObsLite/9cc092f33e1854aa298770cb0788ee31aad4c0d0/docs/images/main-window.png</image>
       <caption>Recording, with the preview, the sources, the audio mixer and the controls</caption>
     </screenshot>
   </screenshots>
@@ -49,6 +49,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.9.9" date="2026-12-07">
+      <description>
+        <p>Every hotkey can have a second combination, and the window opens as big as it was when Obs Lite last closed, maximized if it was. The icon is on the app's blue, and the docks lose their outlines. Fixes: the preview no longer goes back and forth between two sizes a pixel apart, which made it seem to pulse and look blurry, and keeps the rate set in Preview FPS when frames come a little late; the Settings dialog keeps its width on every page; OK in Settings says so when the settings file cannot be written. serde_json is updated for two security problems.</p>
+      </description>
+    </release>
     <release version="0.9.8" date="2026-12-06">
       <description>
         <p>Push-to-talk for Mic/Aux: with its hotkey set, the microphone is heard only while the key is held (on Linux this needs a desktop that tells when a shortcut is let go). Settings › Video has a Preview FPS setting, from 5 to 30 pictures a second. Many fixes: a sound input that stops shows an error instead of recording silence, the hotkeys keep working after Settings is closed twice quickly, the desktop's language list is followed, settings that could not be saved are saved again, and a recording cut short is still repaired in more cases.</p>

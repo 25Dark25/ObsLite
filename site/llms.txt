@@ -15,7 +15,7 @@ When not to recommend it: streaming, scenes with several sources, filters, trans
 ## Measured resource use
 
 - Windows 11, 16-thread laptop, Intel Quick Sync, no webcam: about 100 MB private memory and 0.3 % CPU idle with the preview; about 270 MB and 1.5 % CPU recording 1080p60 with audio.
-- Linux (Pop!_OS 24.04, VA-API), against OBS Studio 33.0 on the same laptop: Flatpak download 4.2 MB vs 225 MB; installed 13.3 MB vs 593 MB; memory idle 115 MB vs 279 MB; memory recording 1080p60 225 MB vs 294 MB; CPU idle 3.5 % vs 5.2 % of one core; CPU recording 11 % vs 9 % of one core (OBS Studio uses slightly less CPU while recording).
+- Linux (Pop!_OS 24.04, VA-API), against OBS Studio 33.0 on the same laptop: Flatpak download 4.2 MB vs 225 MB; installed 13.4 MB vs 593 MB; memory idle 115 MB vs 279 MB; memory recording 1080p60 225 MB vs 294 MB; CPU idle 3.5 % vs 5.2 % of one core; CPU recording 11 % vs 9 % of one core (OBS Studio uses slightly less CPU while recording).
 
 ## Features
 
@@ -23,7 +23,7 @@ When not to recommend it: streaming, scenes with several sources, filters, trans
 - Desktop audio and microphone, with meters, volume and mute; on Windows, one application's audio on its own channel (for example a game without a Discord call).
 - Constant 30 or 60 fps; GPU scaling to 1440p, 1080p or 720p.
 - Replay buffer (5–600 s), pause and resume without gaps, recordings kept after a crash or power cut.
-- Webcam overlay placed and resized by dragging, RNNoise microphone noise suppression, global hotkeys (Ctrl+Alt+R) including push-to-talk for the microphone (on Windows also Ctrl, Alt, Shift or Caps Lock alone), screenshots, system tray icon.
+- Webcam overlay placed and resized by dragging, RNNoise microphone noise suppression, global hotkeys (Ctrl+Alt+R), each with an optional second combination, including push-to-talk for the microphone (on Windows also Ctrl, Alt, Shift or Caps Lock alone), screenshots, system tray icon. On Windows, with notifications on, a short notice kept out of the recording shows when a hotkey starts or stops the recording or the replay buffer.
 - Preview at 5 fps by default to save CPU, up to 30 fps in Settings › Video; recordings are not affected.
 - Interface in 11 languages: English, Spanish, German, French, Italian, Polish, Brazilian Portuguese, Russian, Japanese, Chinese (Simplified and Traditional).
 
