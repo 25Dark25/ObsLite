@@ -3024,8 +3024,10 @@ fn wait_for_key(ui: &egui::Ui, capturing: &mut Option<usize>, row: usize) {
 
 /// The keys a hotkey field has seen while it waits. Ctrl, Alt and Shift arrive as key presses of
 /// their own before the actual key, so one let go is a key alone only if no other key was pressed
-/// since all were last up: not after a combination that is refused (Shift+T), that another
-/// application takes, or that egui turns into Copy, Cut or Paste. Keys are told apart by where
+/// since all were last up: not after a combination that is refused (Shift+T) or that egui turns
+/// into Copy, Cut or Paste. A key egui never tells of (Ctrl+V with nothing to paste, one another
+/// application's hotkey takes) counts when it is let go before the modifier, and Windows is asked
+/// whether one is still down when the modifier goes first. Keys are told apart by where
 /// they are on the keyboard: one let go can be named after other modifiers than when pressed
 /// (Shift+1 is "!" pressed and "1" let go if Shift goes first).
 #[derive(Clone, Default)]
@@ -3074,14 +3076,19 @@ impl KeyWait {
                     return None;
                 };
                 self.down.remove(i);
-                let set = if alone { key_alone(&self.pressed, *key).and_then(hotkeys::format_alone) } else { None };
+                // A key egui never told of may still be down (see `other_key_down`); not in tests,
+                // where the keys are made up.
+                let others = || !cfg!(test) && crate::platform::hotkeys::other_key_down();
+                let set = if alone { key_alone(&self.pressed, *key).filter(|_| !others()).and_then(hotkeys::format_alone) } else { None };
                 if self.down.is_empty() {
                     self.pressed.clear();
                 }
                 set.map(Some)
             }
             egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) | egui::Event::PasteImage(_) => {
-                self.pressed.push(egui::Key::Copy);
+                if !self.down.is_empty() {
+                    self.pressed.push(egui::Key::Copy);
+                }
                 None
             }
             _ => None,
@@ -4057,10 +4064,8 @@ mod tests {
             (vec![vec![key(ShiftLeft, true)], vec![key(T, true), key(T, false)], vec![key(ShiftLeft, false)]], None),
             // AltGr, with Windows' made-up Left Ctrl let go before Right Alt.
             (vec![vec![key(ControlLeft, true), key(AltRight, true)], vec![key(ControlLeft, false)], vec![key(AltRight, false)]], cfg!(windows).then_some("AltRight")),
-            // A key held before the wait began, let go during it.
-            (vec![vec![key(ShiftLeft, false)]], None),
-            // Then pressed and let go alone.
-            (vec![vec![key(ShiftLeft, true)], vec![key(ShiftLeft, false)]], cfg!(windows).then_some("ShiftLeft")),
+            // A key held before the wait began, let go during it, then pressed and let go alone.
+            (vec![vec![key(ShiftLeft, false)], vec![key(ShiftLeft, true)], vec![key(ShiftLeft, false)]], cfg!(windows).then_some("ShiftLeft")),
             // A refused key let go first, then a key alone.
             (vec![vec![key(T, true)], vec![key(T, false)], vec![key(ControlLeft, true)], vec![key(ControlLeft, false)]], cfg!(windows).then_some("ControlLeft")),
             // The window left with Alt down (Alt+Tab): the made-up release that comes with leaving
@@ -4098,6 +4103,10 @@ mod tests {
         settings_pass(&ctx, &mut app, vec![key(ShiftLeft, false)]);
         let dialog = app.settings.as_ref().unwrap();
         assert_eq!((dialog.draft.hotkeys.push_to_talk.as_deref(), dialog.capturing), (None, Some(6)));
+        // Pressed again during the wait and let go alone: taken.
+        settings_pass(&ctx, &mut app, vec![key(ShiftLeft, true)]);
+        settings_pass(&ctx, &mut app, vec![key(ShiftLeft, false)]);
+        assert_eq!(app.settings.as_ref().unwrap().draft.hotkeys.push_to_talk.as_deref(), cfg!(windows).then_some("ShiftLeft"));
     }
 
     #[test]

@@ -35,6 +35,17 @@ pub fn alone(key: Key) -> bool {
     lone_key(key).is_some()
 }
 
+/// Whether a key other than Ctrl, Alt, Shift, Windows and Caps Lock is down now, as Windows
+/// says: the window may never be told of a key (Ctrl+V with nothing it can paste, a key another
+/// application's hotkey takes, numpad * with Ctrl), and a modifier let go before it is no key
+/// alone.
+pub fn other_key_down() -> bool {
+    // Below 0x08 are the mouse buttons.
+    (0x08..=0xFE)
+        .filter(|vk| !matches!(vk, 0x10..=0x12 | 0x14 | 0x5B | 0x5C | 0xA0..=0xA5))
+        .any(|vk| unsafe { GetAsyncKeyState(vk) } < 0)
+}
+
 /// A key watched alone, as raw input and Windows name it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct LoneKey {
@@ -434,6 +445,27 @@ impl GlobalHotkeys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "presses Left Shift and F24, run by hand: cargo test another_key_held_down_is_seen -- --ignored"]
+    fn another_key_held_down_is_seen() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_F24};
+        let send = |key: VIRTUAL_KEY, up: bool| {
+            let flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
+            let input = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, dwFlags: flags, ..Default::default() } } };
+            unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert!(!other_key_down(), "a key is down before the test");
+        send(VK_LSHIFT, false);
+        let shift_alone = other_key_down();
+        send(VK_F24, false);
+        let with_f24 = other_key_down();
+        send(VK_F24, true);
+        let f24_let_go = other_key_down();
+        send(VK_LSHIFT, true);
+        assert_eq!((shift_alone, with_f24, f24_let_go, other_key_down()), (false, true, false, false));
+    }
 
     #[test]
     fn text_round_trips_to_a_registrable_hotkey() {
