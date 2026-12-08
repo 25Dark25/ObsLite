@@ -97,6 +97,9 @@ every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less
      `flatpak install --user obs-lite-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
      Flathub the first time) and start *Obs Lite* from the applications menu. A newer bundle
      installs over it.
+   - **Arch Linux** (unofficial community repository, [obslite-arch](https://github.com/jaweed3/obslite-arch)):
+     add the repository to `/etc/pacman.conf` and install with `sudo pacman -Syu obs-lite`
+     (no Flatpak runtime required).
 2. Press *Start Recording* (*Iniciar Grabación* in Spanish), or `Ctrl+Alt+R`. By default it
    records the main display and desktop audio at 60 fps to your *Videos* folder.
    On Linux, the desktop first asks which screen or window to share.
