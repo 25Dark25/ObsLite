@@ -2594,14 +2594,18 @@ fn channel_gain(volume: f32, muted: bool) -> f32 {
     if muted { 0.0 } else { volume * volume }
 }
 
-/// The saved source: the one with the saved name, or else the topmost window of the same
-/// application, as a window's title changes (Discord's shows the channel).
+/// The saved source: the one with the saved name, or else the only window of the same
+/// application, as a window's title changes (Discord's shows the channel). With several, which
+/// one was meant is not known. Store apps (ApplicationFrameHost.exe) and folders (explorer.exe)
+/// share their executable with unrelated windows, so they need the same name.
 fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
     sources.iter().find(|s| s.label == label).or_else(|| {
-        let app = window_app(label)?;
-        sources
+        let app = window_app(label).filter(|app| !["ApplicationFrameHost.exe", "explorer.exe"].iter().any(|h| app.eq_ignore_ascii_case(h)))?;
+        let mut same = sources
             .iter()
-            .find(|s| matches!(s.id, SourceId::Window(_)) && window_app(&s.label).is_some_and(|a| a.eq_ignore_ascii_case(app)))
+            .filter(|s| matches!(s.id, SourceId::Window(_)) && window_app(&s.label).is_some_and(|a| a.eq_ignore_ascii_case(app)));
+        let only = same.next()?;
+        same.next().is_none().then_some(only)
     })
 }
 
@@ -3716,18 +3720,23 @@ mod tests {
         let window = |id, label: &str| Source { id: SourceId::Window(id), label: label.into() };
         let sources = vec![
             Source { id: SourceId::Monitor(1), label: "Display 1 (1920×1080)".into() },
-            window(2, "Page — Mozilla Firefox — firefox.exe"),
-            window(3, "#general | Server - Discord — Discord.exe"),
-            window(4, "Friends - Discord — Discord.exe"),
-            window(5, "Untitled — "),
+            window(2, "#general | Server - Discord — Discord.exe"),
+            window(3, "Page — Mozilla Firefox — firefox.exe"),
+            window(4, "Mail — Mozilla Firefox — firefox.exe"),
+            window(5, "Settings — ApplicationFrameHost.exe"),
+            window(6, "Downloads — explorer.exe"),
+            window(7, "Untitled — "),
         ];
         let found = |label| saved_source(&sources, label).map(|s| s.id);
-        // The same name first, even below another window of the application.
-        assert_eq!(found("Friends - Discord — Discord.exe"), Some(SourceId::Window(4)));
+        // The same name first, also with other windows of the application.
+        assert_eq!(found("Mail — Mozilla Firefox — firefox.exe"), Some(SourceId::Window(4)));
         assert_eq!(found("Display 1 (1920×1080)"), Some(SourceId::Monitor(1)));
-        // Its title changed: the topmost window of the same application.
-        assert_eq!(found("#old | Server - Discord — discord.exe"), Some(SourceId::Window(3)));
-        assert_eq!(found("Other — Mozilla Firefox — firefox.exe"), Some(SourceId::Window(2)));
+        // Its title changed: the only window of the application.
+        assert_eq!(found("#old | Server - Discord — discord.exe"), Some(SourceId::Window(2)));
+        // Not which of several, nor a Store app or a folder (other applications): none.
+        assert_eq!(found("Other — Mozilla Firefox — firefox.exe"), None);
+        assert_eq!(found("Calculator — ApplicationFrameHost.exe"), None);
+        assert_eq!(found("Pictures — explorer.exe"), None);
         // Not open, an application whose name could not be read, a display that is gone: none.
         assert_eq!(found("Chat — Slack.exe"), None);
         assert_eq!(found("Other — "), None);
