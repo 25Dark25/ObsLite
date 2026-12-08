@@ -8,7 +8,7 @@ use crate::config::{Quality, Region, Resolution};
 use crate::i18n::tr;
 
 pub use crate::platform::capture::{Session, list_audio_apps, list_sources};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use crate::platform::capture::window_open;
 #[cfg(target_os = "linux")]
 pub use crate::platform::capture::forget_choice;
@@ -56,7 +56,7 @@ pub(crate) fn next_preview_deadline(
     Some(if following > now { following } else { now + interval })
 }
 
-// Windows lists displays and windows itself; on Linux the portal picks them.
+// Windows and macOS list displays and windows themselves; on Linux the portal picks them.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SourceId {

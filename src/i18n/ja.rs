@@ -233,4 +233,23 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Show notifications", "通知を表示"),
     ("Enable Preview", "プレビューを有効にする"),
     ("Preview disabled · right-click to enable it", "プレビューは無効です · 右クリックで有効にできます"),
+
+    // macOS
+    ("Obs Lite has no access to the camera: turn it on in System Settings > Privacy & Security > Camera", "Obs Lite はカメラにアクセスできません。システム設定 > プライバシーとセキュリティ > カメラ でオンにしてください"),
+    ("Obs Lite needs the Screen Recording permission: turn it on in System Settings > Privacy & Security, then open Obs Lite again", "Obs Lite には「画面収録」の許可が必要です。システム設定 > プライバシーとセキュリティ でオンにしてから、Obs Lite を開き直してください"),
+    ("ScreenCaptureKit did not answer", "ScreenCaptureKit が応答しませんでした"),
+    ("could not create the AAC encoder", "AAC エンコーダーを作成できませんでした"),
+    ("could not create the H.264 encoder", "H.264 エンコーダーを作成できませんでした"),
+    ("could not open the camera", "カメラを開けませんでした"),
+    ("could not open the microphone", "マイクを開けませんでした"),
+    ("could not prepare the picture", "画像を準備できませんでした"),
+    ("not available on macOS yet", "macOS ではまだ利用できません"),
+    ("the AAC encoder failed", "AAC エンコーダーでエラーが発生しました"),
+    ("the H.264 encoder did not start", "H.264 エンコーダーが起動しませんでした"),
+    ("the H.264 encoder failed", "H.264 エンコーダーでエラーが発生しました"),
+    ("the application is no longer open", "アプリケーションはもう開いていません"),
+    ("the microphone is not connected", "マイクが接続されていません"),
+    ("the source is no longer available", "ソースが使用できなくなりました"),
+    ("there is no display", "ディスプレイがありません"),
+    ("there is no microphone", "マイクがありません"),
 ];

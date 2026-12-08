@@ -236,4 +236,23 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Show notifications", "Показывать уведомления"),
     ("Enable Preview", "Включить предпросмотр"),
     ("Preview disabled · right-click to enable it", "Предпросмотр отключён · щёлкните правой кнопкой, чтобы включить"),
+
+    // macOS
+    ("Obs Lite has no access to the camera: turn it on in System Settings > Privacy & Security > Camera", "У Obs Lite нет доступа к камере: включите его в Системных настройках > Конфиденциальность и безопасность > Камера"),
+    ("Obs Lite needs the Screen Recording permission: turn it on in System Settings > Privacy & Security, then open Obs Lite again", "Obs Lite нужно разрешение «Запись экрана»: включите его в Системных настройках > Конфиденциальность и безопасность, затем откройте Obs Lite снова"),
+    ("ScreenCaptureKit did not answer", "ScreenCaptureKit не ответил"),
+    ("could not create the AAC encoder", "не удалось создать кодировщик AAC"),
+    ("could not create the H.264 encoder", "не удалось создать кодировщик H.264"),
+    ("could not open the camera", "не удалось открыть камеру"),
+    ("could not open the microphone", "не удалось открыть микрофон"),
+    ("could not prepare the picture", "не удалось подготовить изображение"),
+    ("not available on macOS yet", "пока недоступно в macOS"),
+    ("the AAC encoder failed", "сбой кодировщика AAC"),
+    ("the H.264 encoder did not start", "кодировщик H.264 не запустился"),
+    ("the H.264 encoder failed", "сбой кодировщика H.264"),
+    ("the application is no longer open", "приложение больше не открыто"),
+    ("the microphone is not connected", "микрофон не подключён"),
+    ("the source is no longer available", "источник больше недоступен"),
+    ("there is no display", "нет ни одного экрана"),
+    ("there is no microphone", "нет ни одного микрофона"),
 ];

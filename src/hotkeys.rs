@@ -13,9 +13,11 @@ pub const PUSH_TO_TALK_2: &str = "push-to-talk-2";
 /// A hotkey to register: a stable id (the Linux portal stores shortcuts by it; Windows tells
 /// push-to-talk by it), what it does, and the combination as text.
 pub struct Binding {
+    // Read by the platforms that tell push-to-talk by it or store shortcuts by it.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub id: &'static str,
     // Only desktops that keep the shortcuts themselves (the Linux portal) use it.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub description: String,
     pub text: String,
 }
@@ -32,11 +34,12 @@ pub fn format(mods: Modifiers, key: Key) -> Option<String> {
         return None;
     }
     let function_key = key.name().len() > 1 && key.name().starts_with('F') && key.name()[1..].parse::<u8>().is_ok();
-    if !(mods.ctrl || mods.alt || function_key) {
+    // Command only exists on Macs (egui reports it nowhere else).
+    if !(mods.ctrl || mods.alt || mods.mac_cmd || function_key) {
         return None;
     }
     let mut text = String::new();
-    for (on, name) in [(mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+")] {
+    for (on, name) in [(mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+"), (mods.mac_cmd, "Cmd+")] {
         if on {
             text.push_str(name);
         }
@@ -61,6 +64,12 @@ mod tests {
     fn a_pressed_combination_becomes_text() {
         assert_eq!(format(CTRL_ALT, Key::R).as_deref(), Some("Ctrl+Alt+R"));
         assert_eq!(format(Modifiers::CTRL | Modifiers::SHIFT, Key::Num5).as_deref(), Some("Ctrl+Shift+5"));
+    }
+
+    #[test]
+    fn command_combinations_are_kept_on_a_mac() {
+        let cmd_shift = Modifiers { shift: true, mac_cmd: true, command: true, ..Modifiers::NONE };
+        assert_eq!(format(cmd_shift, Key::R).as_deref(), Some("Shift+Cmd+R"));
     }
 
     #[test]

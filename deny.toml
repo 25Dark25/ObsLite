@@ -1,8 +1,8 @@
 # cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
 
 [graph]
-# obs-lite builds for Windows and Linux; ignore dependencies of other platforms.
-targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+# obs-lite builds for Windows, Linux and macOS; ignore dependencies of other platforms.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin"]
 
 [advisories]
 # Fail on any RustSec advisory (vulnerable, unmaintained, unsound or yanked) in any crate, not

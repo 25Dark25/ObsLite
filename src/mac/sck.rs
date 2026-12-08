@@ -1,0 +1,160 @@
+//! ScreenCaptureKit, shared by screen capture (`capture`) and desktop audio (`audio`): the
+//! displays, windows and applications that can be captured, and a running stream that hands
+//! its samples to a closure.
+
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
+use objc2_core_media::CMSampleBuffer;
+use objc2_foundation::{NSError, NSObject, NSObjectProtocol};
+use objc2_screen_capture_kit::{
+    SCContentFilter, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamDelegate, SCStreamOutput, SCStreamOutputType,
+};
+
+use crate::i18n::tr;
+
+/// How long ScreenCaptureKit is waited for when asked something.
+const ANSWER_WAIT: Duration = Duration::from_secs(10);
+
+/// An Objective-C object handed between threads. ScreenCaptureKit's objects are immutable once
+/// made, or (the stream) safe to use from any thread.
+pub struct Shared<T>(pub Retained<T>);
+unsafe impl<T> Send for Shared<T> {}
+unsafe impl<T> Sync for Shared<T> {}
+
+/// Why ScreenCaptureKit failed, for the user: it usually means the permission is missing.
+fn error_text(error: &NSError) -> String {
+    let text = error.localizedDescription().to_string();
+    // -3801: the user declined (or has not yet granted) Screen Recording.
+    if error.code() == -3801 {
+        return tr!(
+            "Obs Lite necesita permiso de Grabación de pantalla: actívalo en Ajustes del Sistema > Privacidad y seguridad, y vuelve a abrir Obs Lite",
+            "Obs Lite needs the Screen Recording permission: turn it on in System Settings > Privacy & Security, then open Obs Lite again"
+        )
+        .to_owned();
+    }
+    text
+}
+
+/// What can be captured now: displays, the windows on screen, and their applications. The
+/// first time, macOS asks the user for the Screen Recording permission.
+pub fn content() -> Result<Shared<SCShareableContent>, String> {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(Some(tx));
+    let block = RcBlock::new(move |content: *mut SCShareableContent, error: *mut NSError| {
+        let answer = match (unsafe { Retained::retain(content) }, unsafe { error.as_ref() }) {
+            (Some(content), _) => Ok(Shared(content)),
+            (None, Some(error)) => Err(error_text(error)),
+            (None, None) => Err("ScreenCaptureKit".to_owned()),
+        };
+        if let Some(tx) = tx.lock().unwrap().take() {
+            let _ = tx.send(answer);
+        }
+    });
+    unsafe { SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(true, true, &block) };
+    rx.recv_timeout(ANSWER_WAIT).unwrap_or_else(|_| Err(tr!("ScreenCaptureKit no respondió", "ScreenCaptureKit did not answer").to_owned()))
+}
+
+/// Runs a ScreenCaptureKit call that answers with an optional error.
+fn call(start: impl FnOnce(&block2::DynBlock<dyn Fn(*mut NSError)>)) -> Result<(), String> {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(Some(tx));
+    let block = RcBlock::new(move |error: *mut NSError| {
+        let answer = unsafe { error.as_ref() }.map_or(Ok(()), |e| Err(error_text(e)));
+        if let Some(tx) = tx.lock().unwrap().take() {
+            let _ = tx.send(answer);
+        }
+    });
+    start(&block);
+    rx.recv_timeout(ANSWER_WAIT).unwrap_or_else(|_| Err(tr!("ScreenCaptureKit no respondió", "ScreenCaptureKit did not answer").to_owned()))
+}
+
+type OnSample = Box<dyn Fn(&CMSampleBuffer, SCStreamOutputType) + Send + Sync>;
+type OnStop = Box<dyn Fn(String) + Send + Sync>;
+
+pub struct Handlers {
+    on_sample: OnSample,
+    on_stop: OnStop,
+}
+
+define_class!(
+    /// Receives a stream's samples and hears when it stops.
+    #[unsafe(super(NSObject))]
+    #[name = "ObsLiteStreamOutput"]
+    #[ivars = Handlers]
+    struct Output;
+
+    unsafe impl NSObjectProtocol for Output {}
+
+    unsafe impl SCStreamOutput for Output {
+        #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
+        fn did_output(&self, _stream: &SCStream, sample: &CMSampleBuffer, kind: SCStreamOutputType) {
+            (self.ivars().on_sample)(sample, kind);
+        }
+    }
+
+    unsafe impl SCStreamDelegate for Output {
+        #[unsafe(method(stream:didStopWithError:))]
+        fn did_stop(&self, _stream: &SCStream, error: &NSError) {
+            (self.ivars().on_stop)(error_text(error));
+        }
+    }
+);
+
+impl Output {
+    fn new(handlers: Handlers) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(handlers);
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// A running capture stream; dropping it stops it.
+pub struct Stream {
+    stream: Shared<SCStream>,
+    _output: Shared<Output>,
+    stopped: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Stream {
+    /// Starts capturing what `filter` shows, as `config` says, with samples of the `kinds` going
+    /// to `on_sample` (on a queue of ScreenCaptureKit's) and why it stopped by itself (a window
+    /// closed, the permission taken back) to `on_stop`.
+    pub fn start(
+        filter: &SCContentFilter,
+        config: &SCStreamConfiguration,
+        kinds: &[SCStreamOutputType],
+        on_sample: impl Fn(&CMSampleBuffer, SCStreamOutputType) + Send + Sync + 'static,
+        on_stop: impl Fn(String) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let on_stop = {
+            let stopped = stopped.clone();
+            move |why: String| {
+                stopped.store(true, std::sync::atomic::Ordering::Release);
+                on_stop(why);
+            }
+        };
+        let output = Output::new(Handlers { on_sample: Box::new(on_sample), on_stop: Box::new(on_stop) });
+        let delegate = ProtocolObject::<dyn SCStreamDelegate>::from_ref(&*output);
+        let stream = unsafe { SCStream::initWithFilter_configuration_delegate(SCStream::alloc(), filter, config, Some(delegate)) };
+        let receiver = ProtocolObject::<dyn SCStreamOutput>::from_ref(&*output);
+        for kind in kinds {
+            unsafe { stream.addStreamOutput_type_sampleHandlerQueue_error(receiver, *kind, None) }.map_err(|e| error_text(&e))?;
+        }
+        call(|done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) })?;
+        Ok(Self { stream: Shared(stream), _output: Shared(output), stopped })
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        if !self.stopped.load(std::sync::atomic::Ordering::Acquire) {
+            let _ = call(|done| unsafe { self.stream.0.stopCaptureWithCompletionHandler(Some(done)) });
+        }
+    }
+}

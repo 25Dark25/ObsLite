@@ -236,4 +236,23 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Show notifications", "Afficher les notifications"),
     ("Enable Preview", "Activer l'aperçu"),
     ("Preview disabled · right-click to enable it", "Aperçu désactivé · clic droit pour l'activer"),
+
+    // macOS
+    ("Obs Lite has no access to the camera: turn it on in System Settings > Privacy & Security > Camera", "Obs Lite n'a pas accès à la caméra : activez-le dans Réglages Système > Confidentialité et sécurité > Caméra"),
+    ("Obs Lite needs the Screen Recording permission: turn it on in System Settings > Privacy & Security, then open Obs Lite again", "Obs Lite a besoin de l'autorisation « Enregistrement de l'écran » : activez-la dans Réglages Système > Confidentialité et sécurité, puis rouvrez Obs Lite"),
+    ("ScreenCaptureKit did not answer", "ScreenCaptureKit n'a pas répondu"),
+    ("could not create the AAC encoder", "impossible de créer l'encodeur AAC"),
+    ("could not create the H.264 encoder", "impossible de créer l'encodeur H.264"),
+    ("could not open the camera", "impossible d'ouvrir la caméra"),
+    ("could not open the microphone", "impossible d'ouvrir le microphone"),
+    ("could not prepare the picture", "impossible de préparer l'image"),
+    ("not available on macOS yet", "pas encore disponible sur macOS"),
+    ("the AAC encoder failed", "l'encodeur AAC a échoué"),
+    ("the H.264 encoder did not start", "l'encodeur H.264 n'a pas démarré"),
+    ("the H.264 encoder failed", "l'encodeur H.264 a échoué"),
+    ("the application is no longer open", "l'application n'est plus ouverte"),
+    ("the microphone is not connected", "le microphone n'est pas connecté"),
+    ("the source is no longer available", "la source n'est plus disponible"),
+    ("there is no display", "aucun écran"),
+    ("there is no microphone", "aucun microphone"),
 ];

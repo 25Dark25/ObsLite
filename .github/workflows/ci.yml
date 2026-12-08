@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
         # Keep the first entry in sync with `rust-version` in Cargo.toml.
         toolchain: ["1.95", stable]
     steps:

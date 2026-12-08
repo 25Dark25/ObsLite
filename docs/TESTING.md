@@ -3,7 +3,7 @@
 ## Automated
 
 Run by CI on every push to `main` and every pull request that changes more than text (`*.md`),
-`docs/` or `site/` (Windows and Ubuntu, Rust 1.95 and stable), together with clippy,
+`docs/` or `site/` (Windows, Ubuntu and macOS, Rust 1.95 and stable), together with clippy,
 a release build, `cargo deny` and `zizmor` (a security lint of the workflows). `mf::software_encoder_encodes_the_canvas` is Windows-only. CI also builds the MSI, validates it (ICE) and runs `installer/test.ps1`,
 which installs it for the runner's user and checks the files, the *Obs Lite* Start menu shortcut,
 that there is no desktop shortcut by default, the *Installed apps* entry and its icon, a clean
@@ -36,6 +36,21 @@ cargo test --locked
 | `win::capture::a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive` | Windows only, skipped without a D3D11 device: a blue preview is hidden, the capture gets a single green frame, and the shown preview turns green even though no more frames arrive. |
 | `win::capture::the_executable_of_a_process_is_named` | Windows: the executable name of a process is read with the least access a process can be asked for (so also for a game behind an anti-cheat), and a process that does not exist has none. |
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
+| `mac::fmp4::half_a_second_of_video_goes_in_each_fragment` | macOS: the MP4 writer starts with `ftyp` and `moov`, then writes a fragment for each half second of video, with the audio that came with it. |
+| `mac::fmp4::audio_from_before_the_start_is_left_out` | macOS: audio from before the recording's first keyframe is not written. |
+| `mac::fmp4::a_written_file_becomes_a_regular_mp4_with_every_sample` | macOS: a written file is made a regular MP4 by `mp4::defragment`, with one index listing every video frame and every AAC packet. |
+| `mac::fmp4::a_cut_short_recording_is_repaired` | macOS: a file whose writing stopped inside a fragment is repaired as one cut short by a crash. |
+| `mac::encoder::a_region_past_the_frame_is_padded_with_black` | macOS: the part of a region past the captured frame is black. |
+| `mac::encoder::aac_packets_come_timed_from_the_first_sample` | macOS: AudioToolbox encodes PCM given in uneven blocks into AAC packets 1024 samples apart, the encoder's lead placed before time 0. |
+| `mac::encoder::a_frame_is_encoded_as_h264` | macOS: VideoToolbox makes the encoder, which repeats a still picture at the frame rate and hands its H.264 packets to the replay buffer. |
+| `mac::capture::a_window_that_does_not_exist_is_not_open` | macOS: a window id that does not exist is not taken for an open window. |
+| `mac::audio::microphones_have_names_and_ids` | macOS: input devices are listed with their name and id; desktop audio has no devices. |
+| `mac::hotkeys::stored_combinations_become_hotkeys` | macOS: combinations as Settings stores them, Command included, become system hot keys; unknown modifiers and keys alone do not. |
+| `mac::sys::the_first_language_obs_lite_has_is_used` | macOS: the first of the user's preferred languages that Obs Lite has is used (Chinese by script), English if none. |
+| `mac::sys::notification_text_cannot_end_the_script_string` | macOS: quotes and backslashes in a notification's text stay inside its AppleScript string. |
+| `mac::sys::the_local_time_is_a_date` | macOS: the local time is a plausible date and time. |
+| `mac::sys::each_cjk_language_has_a_system_font` | macOS: Japanese and both Chineses find a system font; other languages need none. |
+| `hotkeys::command_combinations_are_kept_on_a_mac` | A combination with Command becomes text with `Cmd+`. |
 | `mp4::a_fragmented_file_becomes_a_regular_one_with_every_sample_in_place` | A fragmented MP4, with fragments laid out as Media Foundation and as GStreamer write them, becomes a regular one in place: one full index at the end, no fragment boxes left, and every sample's bytes, duration, keyframe flag and composition offset read back through the new index. |
 | `mp4::a_file_cut_short_is_repaired_up_to_its_last_whole_fragment` | A file whose writing stopped inside its last fragment's data, or inside that fragment's own index, is refused as a finished file, and repaired into a regular MP4 with the whole fragments before it. |
 | `app::a_recording_cut_short_is_repaired_at_start_up` | At start-up the last recording, if it was cut short, becomes a regular MP4 and the status bar says so with a link; a finished or missing one is left alone without a message. The settings stop naming it before the repair runs, so a file that crashed the repair would not crash every start. |
@@ -190,6 +205,18 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-09, macOS 27.0.1 on Apple silicon (Retina display, 1710×1112 points), Rust 1.99, release
+build; the files were checked with AVFoundation (tracks, durations, every sample decoded):
+
+| Step | Result |
+|---|---|
+| Self-test, 4 s, whole display | 3420×2224 at 60 fps, VideoToolbox hardware encoder, 0 dropped; plays, every frame decodes, AAC stereo 48 kHz |
+| Self-test 6 s with pause, replay, 720, preview, shot and webcam, a sound playing | 4.37 s file (pause left out), 1106×720; desktop audio heard in the file and the replay (3.2 s from a keyframe); 37 preview pictures; 3420×2224 screenshot; the stand-in webcam bottom right |
+| Self-test with a region, and with Window Capture | 960×540 region; a VSCodium window at its pixel size |
+| Interface, idle with the preview | Display Capture and Desktop Audio by default, menu-bar icon, CPU 1.8 %, 146 MB footprint |
+| `packaging/macos/bundle.sh`, and `--universal` | Ad-hoc signed `.app` with its icon; universal (arm64 + x86_64) executable |
+| **Not checked** | Microphone and webcam capture on a real device (only device listing), recording from the interface's buttons, hotkeys and the menu-bar menu, Application Audio Capture, and macOS 14 or 15 |
 
 2026-10-16, Windows 11, RTX 4060 Laptop GPU, Rust 1.99, on commits `96413f0` and `b6cdad1` (with the
 settings BOM fix):

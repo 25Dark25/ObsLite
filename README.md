@@ -2,7 +2,7 @@
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17716/badge)](https://www.bestpractices.dev/projects/17716)
 
-Lightweight screen recorder for Windows and Linux, a small alternative to OBS Studio for recording:
+Lightweight screen recorder for Windows, Linux and macOS, a small alternative to OBS Studio for recording:
 on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled browser. The interface
 follows OBS Studio, so OBS users find everything where they expect it.
 
@@ -82,6 +82,9 @@ every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less
 - Linux: Flatpak, PipeWire and a desktop with the screen-sharing portal (GNOME, KDE Plasma and
   most Wayland desktops). Tested: GNOME 50 on Wayland with the x264 software encoder, and COSMIC
   (Pop!_OS 24.04) with Intel VA-API.
+- macOS 14 (Sonoma) or later, on Apple silicon or Intel. Built from source for now (see
+  [Development](#development)); there is no signed release yet. Tested on macOS 27 on Apple
+  silicon (see [macOS](#macos)).
 
 ## Quick start
 
@@ -221,6 +224,23 @@ The same interface and recordings, with what Linux desktops allow:
   folder; the screen, the webcam, hotkeys and any other folder go through the desktop, which
   asks. The full list, with the reason for each, is in
   [the manifest](packaging/flatpak/io.github._25Dark25.ObsLite.yml).
+
+## macOS
+
+Native, without GStreamer: ScreenCaptureKit captures displays, windows and desktop audio,
+VideoToolbox encodes H.264 (on the media engine of Apple silicon and Intel Macs with one) and
+AudioToolbox AAC, written to the same fragmented MP4 that is repaired after a crash.
+
+- **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
+  Security*); macOS then wants Obs Lite opened again. The webcam and the microphone ask the first
+  time they are used.
+- **Sources**: *Display Capture* and *Window Capture* list the displays and the windows on the
+  current Space, as on Windows; *Application Audio Capture* records one application's sound, and
+  desktop audio then leaves that application out.
+- **Global hotkeys** use the system's hot keys, which need no Accessibility permission; they can
+  include Command (`Shift+Cmd+R`). Push-to-talk on a key alone is Windows-only.
+- **Not on macOS yet**: hiding Obs Lite from capture, the update notice, and a signed, notarized
+  release. A capture of the whole display shows Obs Lite; capture a window instead, or minimize it.
 
 ## Configuration
 
@@ -391,6 +411,20 @@ cargo build --release
 
 It uses the first H.264 encoder that is installed and encodes a test picture: VA-API (Intel/AMD),
 NVENC, x264, then OpenH264.
+
+On macOS only Rust and the Xcode Command Line Tools (`xcode-select --install`) are needed.
+`packaging/macos/bundle.sh` builds `target/release/Obs Lite.app`, signed ad hoc so that macOS
+remembers its permissions (`--universal` builds one for Apple silicon and Intel; it needs
+`rustup target add x86_64-apple-darwin`):
+
+```sh
+cargo build --release
+packaging/macos/bundle.sh
+open "target/release/Obs Lite.app"
+```
+
+A bare `target/release/obs-lite` also runs: its Info.plist (the permission texts) is embedded in
+the executable, and macOS then asks for the permissions on behalf of the terminal it runs from.
 
 `--selftest` records the primary display plus desktop audio through the same pipeline as the app:
 

@@ -215,4 +215,23 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Show notifications", "显示通知"),
     ("Enable Preview", "启用预览"),
     ("Preview disabled · right-click to enable it", "预览已禁用 · 右键单击以启用"),
+
+    // macOS
+    ("Obs Lite has no access to the camera: turn it on in System Settings > Privacy & Security > Camera", "Obs Lite 无法访问摄像头：请在“系统设置”>“隐私与安全性”>“摄像头”中开启"),
+    ("Obs Lite needs the Screen Recording permission: turn it on in System Settings > Privacy & Security, then open Obs Lite again", "Obs Lite 需要“屏幕录制”权限：请在“系统设置”>“隐私与安全性”中开启，然后重新打开 Obs Lite"),
+    ("ScreenCaptureKit did not answer", "ScreenCaptureKit 没有响应"),
+    ("could not create the AAC encoder", "无法创建 AAC 编码器"),
+    ("could not create the H.264 encoder", "无法创建 H.264 编码器"),
+    ("could not open the camera", "无法打开摄像头"),
+    ("could not open the microphone", "无法打开麦克风"),
+    ("could not prepare the picture", "无法准备画面"),
+    ("not available on macOS yet", "macOS 上暂不可用"),
+    ("the AAC encoder failed", "AAC 编码器出错"),
+    ("the H.264 encoder did not start", "H.264 编码器未能启动"),
+    ("the H.264 encoder failed", "H.264 编码器出错"),
+    ("the application is no longer open", "该应用程序已不再打开"),
+    ("the microphone is not connected", "麦克风未连接"),
+    ("the source is no longer available", "该来源已不可用"),
+    ("there is no display", "没有显示器"),
+    ("there is no microphone", "没有麦克风"),
 ];

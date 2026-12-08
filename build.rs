@@ -2,7 +2,7 @@
 //!
 //! The same drawing is written as a multi-size .ico (for Explorer and the taskbar), as raw
 //! RGBA (for the window icon) and as a 256 px PNG (for the Linux desktop entry, installed by
-//! the Flatpak build), so there is a single source of truth.
+//! the Flatpak build, and the macOS app's icon), so there is a single source of truth.
 
 use std::env;
 use std::fs;
@@ -113,6 +113,17 @@ fn main() {
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header().unwrap().write_image_data(&render(256)).unwrap();
+
+    // macOS reads the camera and microphone permission texts (and the app's name) from the
+    // executable's Info.plist, which a binary outside an app bundle carries in a section of its
+    // own. Without it, macOS ends the process when it asks for the camera.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=packaging/macos/Info.plist");
+        let plist = fs::read_to_string("packaging/macos/Info.plist").unwrap().replace("@VERSION@", &env::var("CARGO_PKG_VERSION").unwrap());
+        let plist_path = out.join("Info.plist");
+        fs::write(&plist_path, plist).unwrap();
+        println!("cargo:rustc-link-arg=-Wl,-sectcreate,__TEXT,__info_plist,{}", plist_path.display());
+    }
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
