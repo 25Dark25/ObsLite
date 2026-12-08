@@ -469,9 +469,14 @@ impl App {
     /// At start-up: selects the saved source, or else the first one.
     fn pick_saved_source(&mut self) {
         self.refresh_source_list();
-        let wanted = self.config.source_label.as_deref();
-        match self.sources.iter().find(|s| Some(s.label.as_str()) == wanted) {
-            Some(saved) => self.selected = Some(saved.id),
+        let saved = self.config.source_label.as_deref().and_then(|label| saved_source(&self.sources, label));
+        match saved.map(|s| (s.id, s.label.clone())) {
+            Some((id, label)) => {
+                self.selected = Some(id);
+                // A window found by its application has another title now: follow_window looks
+                // for that one if the window closes and opens again.
+                self.config.source_label = Some(label);
+            }
             None => {
                 self.selected = self.sources.first().map(|s| s.id);
                 // A region belongs to the source it was drawn on.
@@ -2589,6 +2594,26 @@ fn channel_gain(volume: f32, muted: bool) -> f32 {
     if muted { 0.0 } else { volume * volume }
 }
 
+/// The saved source: the one with the saved name, or else the only window of the same
+/// application, as a window's title changes (Discord's shows the channel). With several, which
+/// one was meant is not known. Store apps (ApplicationFrameHost.exe) and folders (explorer.exe)
+/// share their executable with unrelated windows, so they need the same name.
+fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
+    sources.iter().find(|s| s.label == label).or_else(|| {
+        let app = window_app(label).filter(|app| !["ApplicationFrameHost.exe", "explorer.exe"].iter().any(|h| app.eq_ignore_ascii_case(h)))?;
+        let mut same = sources
+            .iter()
+            .filter(|s| matches!(s.id, SourceId::Window(_)) && window_app(&s.label).is_some_and(|a| a.eq_ignore_ascii_case(app)));
+        let only = same.next()?;
+        same.next().is_none().then_some(only)
+    })
+}
+
+/// The executable at the end of a window's name ("title — app.exe"); the title may contain " — ".
+fn window_app(label: &str) -> Option<&str> {
+    label.rsplit_once(" — ").map(|(_, app)| app).filter(|app| !app.is_empty())
+}
+
 /// `id` if it is one of `devices`.
 fn connected<'a>(id: &'a Option<String>, devices: &[Device]) -> Option<&'a str> {
     id.as_deref().filter(|id| devices.iter().any(|d| d.id == *id))
@@ -3688,6 +3713,34 @@ mod tests {
         let message = stop_message(&StopReason::EncoderFailed(encoder.into()), None, false).unwrap();
         assert!(message.contains(encoder), "{message}");
         assert!(stop_message(&StopReason::User, None, false).is_none());
+    }
+
+    #[test]
+    fn a_saved_window_is_found_again_when_its_title_changed() {
+        let window = |id, label: &str| Source { id: SourceId::Window(id), label: label.into() };
+        let sources = vec![
+            Source { id: SourceId::Monitor(1), label: "Display 1 (1920×1080)".into() },
+            window(2, "#general | Server - Discord — Discord.exe"),
+            window(3, "Page — Mozilla Firefox — firefox.exe"),
+            window(4, "Mail — Mozilla Firefox — firefox.exe"),
+            window(5, "Settings — ApplicationFrameHost.exe"),
+            window(6, "Downloads — explorer.exe"),
+            window(7, "Untitled — "),
+        ];
+        let found = |label| saved_source(&sources, label).map(|s| s.id);
+        // The same name first, also with other windows of the application.
+        assert_eq!(found("Mail — Mozilla Firefox — firefox.exe"), Some(SourceId::Window(4)));
+        assert_eq!(found("Display 1 (1920×1080)"), Some(SourceId::Monitor(1)));
+        // Its title changed: the only window of the application.
+        assert_eq!(found("#old | Server - Discord — discord.exe"), Some(SourceId::Window(2)));
+        // Not which of several, nor a Store app or a folder (other applications): none.
+        assert_eq!(found("Other — Mozilla Firefox — firefox.exe"), None);
+        assert_eq!(found("Calculator — ApplicationFrameHost.exe"), None);
+        assert_eq!(found("Pictures — explorer.exe"), None);
+        // Not open, an application whose name could not be read, a display that is gone: none.
+        assert_eq!(found("Chat — Slack.exe"), None);
+        assert_eq!(found("Other — "), None);
+        assert_eq!(found("Display 2 (1920×1080)"), None);
     }
 
     #[test]
