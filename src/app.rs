@@ -1514,10 +1514,14 @@ impl App {
         } else {
             source
         };
-        let (canvas, pixels) = preview_canvas(rect, ui.ctx().pixels_per_point(), preview_source, picture);
-        // Ask for a preview as sharp as it is drawn on screen (but never larger than the source).
+        let (canvas, _) = preview_canvas(rect, ui.ctx().pixels_per_point(), preview_source, picture);
+        // The capture thread makes the preview from the raw frame, so ask for the width the
+        // source is drawn at, not the stretched width: for a narrow source the stretched
+        // width asks it to read back and downscale up to three times more pixels than are
+        // drawn. (Without Stretch the two widths are the same.)
+        let (_, source_pixels) = preview_canvas(rect, ui.ctx().pixels_per_point(), source, picture);
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
-            session.shared.preview_width.store(pixels, Ordering::Relaxed);
+            session.shared.preview_width.store(source_pixels, Ordering::Relaxed);
         }
         painter.rect_filled(canvas, 0.0, Color32::BLACK);
         if !self.config.preview && !self.picking_region && self.selected.is_some() {

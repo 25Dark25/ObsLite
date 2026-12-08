@@ -44,18 +44,45 @@ impl Quality {
 /// The widest a stretched frame goes, in pixels: a wider frame fails to start recording.
 const MAX_FRAME_WIDTH: u32 = 4096;
 
+/// The most macroblocks H.264 level 5.1/5.2 allows in a frame.
+const MAX_MACROBLOCKS: u32 = 36864;
+
+/// The tallest a 16:9 frame goes while staying within that: 4096x2304 is exactly 36864
+/// macroblocks, and the Microsoft software encoder and some AMD encoders stop there.
+/// Any taller, and the 16:9 frame at that height exceeds the budget (4096x2560 is 40960).
+const MAX_16_BY_9_HEIGHT: u32 = 2304;
+
+// 4096x2304 is exactly the macroblock budget; one macroblock row taller exceeds it.
+const _: () = assert!((MAX_FRAME_WIDTH / 16) * (MAX_16_BY_9_HEIGHT / 16) == MAX_MACROBLOCKS);
+
+/// The width of the 16:9 frame at `height`, even, and no wider than H.264 takes.
+fn sixteen_nine_width(height: u32) -> u32 {
+    (((height as u64 * 16 / 9 + 1) as u32) & !1).min(MAX_FRAME_WIDTH)
+}
+
 /// The frame a source is recorded on: its own size, or, with Stretch to 16:9 on, the 16:9
 /// frame at the source height, so any source narrower than 16:9 fills the frame, whatever
 /// its resolution. Never narrower than the source itself: a source already wider than
-/// 16:9 fills the frame as it is. Even sides, as H.264 needs.
+/// 16:9 fills the frame as it is. Even sides, as H.264 needs. A tall source would make
+/// the 16:9 frame exceed the macroblock budget, so it is scaled down proportionally to
+/// the tallest 16:9 frame that fits, 4096x2304.
 pub fn canvas_size(stretch: bool, source: (u32, u32)) -> (u32, u32) {
     let height = (source.1 & !1).max(2);
     if !stretch {
         return ((source.0 & !1).max(2), height);
     }
-    let wide = ((height as u64 * 16 / 9 + 1) as u32) & !1;
-    let wide = wide.min(MAX_FRAME_WIDTH);
-    (wide.max(source.0 & !1).max(2), height)
+    let source_w = (source.0 & !1).max(2);
+    let wide = sixteen_nine_width(height);
+    if wide < source_w {
+        // Already wider than 16:9: the frame is the source itself.
+        return (source_w, height);
+    }
+    // The frame is the 16:9 widening. A tall source would make it exceed the macroblock
+    // budget, so scale it down proportionally: the height to the tallest that fits, the
+    // width following at 16:9.
+    let height = height.min(MAX_16_BY_9_HEIGHT);
+    let wide = sixteen_nine_width(height);
+    (wide.max(source_w), height)
 }
 
 /// A stretch setting as read: a boolean, or the old "Stretch"/"Fit" name from when the
@@ -685,8 +712,15 @@ mod tests {
         assert_eq!(stretch((1920, 1080)), (1920, 1080));
         assert_eq!(stretch((3440, 1440)), (3440, 1440), "an ultrawide source already fills the frame");
         // A portrait monitor: the 16:9 frame at its height would be wider than H.264 takes,
-        // so the width stops at 4096 and the height stays the source's.
-        assert_eq!(stretch((1440, 2560)), (4096, 2560));
+        // so the width stops at 4096, and taller than the macroblock budget allows, so the
+        // frame is scaled down to 4096x2304, the tallest 16:9 frame that fits.
+        assert_eq!(stretch((1440, 2560)), (4096, 2304));
+        // One macroblock row taller than 2304 (a 2306-high source) exceeds the budget,
+        // so it scales down to the same frame.
+        assert_eq!(stretch((1440, 2306)), (4096, 2304), "one row over the budget scales down");
+        assert_eq!(stretch((1440, 2304)), (4096, 2304), "exactly at the budget stays");
+        // A source already wider than 16:9 keeps its own size, even if tall.
+        assert_eq!(stretch((5000, 2560)), (5000, 2560));
         // Off, the frame is the source, never widened or stretched.
         assert_eq!(canvas_size(false, (1350, 1080)), (1350, 1080));
         assert_eq!(canvas_size(false, (1001, 777)), (1000, 776));

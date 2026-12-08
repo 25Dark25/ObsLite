@@ -157,7 +157,10 @@ impl Encoder {
                 let (name, _, h264) = h264_encoder(va, |_, fragment| encodes_on_gpu(frame, fragment, s.output))?;
                 let video = launch(&gpu_pipeline(&s, fps, &h264))?;
                 super::gpu::share_display(&video);
-                crop_on_the_way(&video, s.origin, s.input)?;
+                // The CPU path draws the recorded part (`area`); the GPU path must crop
+                // to the same, not to the widened frame, or the two record different
+                // pictures when a window changes size.
+                crop_on_the_way(&video, s.origin, s.area)?;
                 (format!("{name}, frames on the GPU"), video)
             }
             None => {
@@ -888,9 +891,9 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     )
 }
 
-/// Crops each frame reaching `crop` in `pipeline` to the recorded part (`input` from `origin`),
+/// Crops each frame reaching `crop` in `pipeline` to the recorded part (`area` from `origin`),
 /// for that branch only: the whole frames are kept too.
-fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), input: (u32, u32)) -> Result<(), String> {
+fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), area: (u32, u32)) -> Result<(), String> {
     let pad = by_name::<gst::Element>(pipeline, "crop")?.static_pad("sink").ok_or("no crop pad")?;
     pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
         let frame = pad.current_caps().and_then(|caps| {
@@ -898,7 +901,7 @@ fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), input: (u32, u3
             Some((s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32))
         });
         let (Some(frame), Some(buffer)) = (frame, info.buffer_mut()) else { return gst::PadProbeReturn::Ok };
-        match crop(frame, origin, input) {
+        match crop(frame, origin, area) {
             Crop::Whole => {}
             // PipeWire may have put a crop on the frame already (GNOME does on every one), and
             // VA-API uses the first: that one is set, not a second one added.

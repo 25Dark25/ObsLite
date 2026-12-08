@@ -567,6 +567,7 @@ impl Sink {
                 let created = Encoder::new(
                     device,
                     EncoderSettings {
+                        area,
                         input,
                         output,
                         fps,

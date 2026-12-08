@@ -44,6 +44,8 @@ const IN_FLIGHT: usize = 4;
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
 pub struct EncoderSettings {
+    /// The recorded part of the source, the frame the recording was set up for.
+    pub area: (u32, u32),
     pub input: (u32, u32),
     pub output: (u32, u32),
     pub fps: u32,
@@ -228,6 +230,8 @@ pub struct Encoder {
     inner: Arc<Inner>,
     audio_tx: Option<Sender<Vec<u8>>>,
     threads: Vec<JoinHandle<()>>,
+    /// The recorded part of the source, the frame the recording was set up for.
+    area: (u32, u32),
     input: (u32, u32),
     device: Com<ID3D11Device>,
     /// Where the webcam goes; it can move while recording (see `set_overlay_place`).
@@ -331,6 +335,7 @@ impl Encoder {
             inner,
             audio_tx: s.audio.then_some(audio_tx),
             threads,
+            area: s.area,
             input: s.input,
             device: Com(device.clone()),
             overlay: Mutex::new(s.overlay),
@@ -384,7 +389,7 @@ impl Encoder {
         let mut scaler = self.scaler.lock().unwrap();
         if scaler.as_ref().is_none_or(|(made_for, _)| *made_for != size) {
             let canvas = &self.inner.canvas.texture.0;
-            let made = Scaler::new(&self.device.0, canvas, size, self.input, place(size, self.input, self.stretch_16_9)).ok().map(Com);
+            let made = Scaler::new(&self.device.0, canvas, size, self.input, place(size, self.input, self.stretch_16_9, self.area)).ok().map(Com);
             *scaler = Some((size, made));
         }
         let Some((_, Some(scaler))) = scaler.as_ref() else { return false };
@@ -474,12 +479,20 @@ impl Drop for Encoder {
     }
 }
 
-/// Where a `picture`-sized frame goes on a `canvas`-sized one: scaled down to fit, never
+/// Where a `size`-sized frame goes on a `canvas`-sized one: scaled down to fit, never
 /// up, centred (the current behaviour); with Stretch to 16:9 on, the whole canvas, stretching
-/// non-uniformly when the shapes differ, as in OBS's Transform > Stretch to 16:9.
-fn place(size: (u32, u32), canvas: (u32, u32), stretch: bool) -> RECT {
-    if stretch {
-        RECT { left: 0, top: 0, right: canvas.0 as i32, bottom: canvas.1 as i32 }
+/// non-uniformly when the shapes differ, as in OBS's Transform > Stretch to 16:9, but only
+/// for the frame the recording was set up for (`area`). A window resized while recording
+/// no longer matches it, and filling the canvas would squash a widened window or blow up
+/// a shrunk one, so it is fitted like Fit instead and keeps its shape.
+fn place(size: (u32, u32), canvas: (u32, u32), stretch: bool, area: (u32, u32)) -> RECT {
+    if stretch && size == area {
+        RECT {
+            left: 0,
+            top: 0,
+            right: canvas.0 as i32,
+            bottom: canvas.1 as i32,
+        }
     } else {
         fit(size, canvas)
     }
@@ -823,11 +836,34 @@ mod tests {
     #[test]
     fn stretch_to_screen_fills_the_whole_canvas() {
         let canvas = (1920, 1080);
-        assert_eq!(rect(place((1350, 1080), canvas, true)), (0, 0, 1920, 1080));
-        assert_eq!(rect(place((2560, 1440), canvas, true)), (0, 0, 1920, 1080));
-        assert_eq!(rect(place((1350, 1080), canvas, false)), (285, 0, 1635, 1080), "fit centres the narrower source");
-        assert_eq!(rect(place((640, 360), canvas, false)), (640, 360, 1280, 720), "fit never enlarges");
-        // A portrait source on its 16:9 frame, capped at the widest H.264 takes.
-        assert_eq!(rect(place((1440, 2560), (4096, 2560), true)), (0, 0, 4096, 2560));
+        let area = (1350, 1080);
+        assert_eq!(
+            rect(place((1350, 1080), canvas, true, area)),
+            (0, 0, 1920, 1080)
+        );
+        assert_eq!(
+            rect(place((2560, 1440), canvas, true, (2560, 1440))),
+            (0, 0, 1920, 1080)
+        );
+        assert_eq!(
+            rect(place((1350, 1080), canvas, false, area)),
+            (285, 0, 1635, 1080),
+            "fit centres the narrower source"
+        );
+        assert_eq!(
+            rect(place((640, 360), canvas, false, (640, 360))),
+            (640, 360, 1280, 720),
+            "fit never enlarges"
+        );
+        // A portrait source on its 16:9 frame, capped at 4096x2304 by the macroblock budget.
+        assert_eq!(
+            rect(place((1440, 2560), (4096, 2304), true, (1440, 2560))),
+            (0, 0, 4096, 2304)
+        );
+        // A window resized while recording no longer matches the setup size: it is fitted,
+        // not stretched to fill, so a widened window is not squashed and a shrunk one is
+        // not blown up.
+        assert_eq!(rect(place((1600, 1080), canvas, true, area)), (160, 0, 1760, 1080), "widened window fitted, centred");
+        assert_eq!(rect(place((1000, 1080), canvas, true, area)), (460, 0, 1460, 1080), "shrunk window fitted, centred");
     }
 }
