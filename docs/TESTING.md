@@ -15,6 +15,10 @@ cargo test --locked
 
 | Test | Checks |
 |---|---|
+| `config::stretch_to_16_by_9_widens_only_narrower_sources` | Stretch to 16:9 widens any source narrower than 16:9 to the 16:9 frame at its height (including 4:3 and odd sizes), leaves a 16:9 or wider source alone, and caps a portrait frame at 4096 pixels wide; Fit never widens. |
+| `config::old_settings_get_a_fit_transform` | Old settings load with Fit, a saved Stretch loads back, and a Base (Canvas) Resolution setting from the earlier shape is ignored instead of an error. |
+| `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame, Fit centres a narrower source without enlarging, and a portrait source fills its 4096-wide frame. |
+| `linux::encoder::stretch_fills_the_frame_as_the_resize_does` | Linux only: a frame stretched into the wider canvas matches the bilinear resize of the same picture, a region stretches from where it starts, and what a shrunk window no longer covers stays black. |
 | `media::a_pause_is_left_out_of_the_file_but_not_out_of_the_replay_buffer` | A pause in the middle of a recording, resumed between keyframes: the file goes on at the keyframe asked for, its video and audio times following on with no gap or overlap, its length (the timer) stopped during the pause; the replay buffer keeps all of it. |
 | `media::audio_made_before_a_pause_and_coming_after_it_is_recorded` | Audio comes a little after the video of its time: what was made before the pause is recorded even when it comes after it, what was made during the pause is not, even when it comes after the resume. |
 | `media::replay_keeps_the_last_seconds_from_a_keyframe` | The replay buffer keeps at least its length, from a keyframe, at most one keyframe interval more, and audio from the first frame on. |
