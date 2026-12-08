@@ -116,8 +116,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   one application, with its own mixer channel) or *Video Capture Device* (a webcam shown on the
   recording; drag it on the preview to move it, or its corner to resize it, also while recording,
   and it stays there).
-  **Right-click a source** for its options: capture the cursor and *Select Region…* to record only
-  part of a display or window; remove the application audio or the webcam.
+  **Right-click a source** for its options: capture the cursor, *Stretch to 16:9* to fill the 16:9
+  frame with a narrower source, and *Select Region…* to record only part of a display or window;
+  remove the application audio or the webcam.
 - **Audio Mixer**: desktop audio and *Mic/Aux*, each with a stereo meter that holds its peaks, a
   volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; it
   moves only when dragged by its handle, and a double click goes back to 100 %), and a mute

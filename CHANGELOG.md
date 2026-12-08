@@ -13,12 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`obs-lite-<version>.sigstore.json`), to verify the files without asking GitHub for it, and an
   SBOM in CycloneDX format for Windows and for Linux (`*.cdx.json`) listing the crates compiled
   in, with their versions, licenses and hashes.
-- A per-source Transform menu (right-click the source): Fit to screen (the aspect-preserving
-  behaviour, as before) and Stretch to 16:9, which widens a source narrower than 16:9 to fill
+- A Stretch to 16:9 checkbox (right-click the source, next to Capture Cursor): one global
+  setting that stays on when switching sources, it widens a source narrower than 16:9 to fill
   the 16:9 frame at its height, so a narrower display records with no black bars at its sides.
   The preview shows exactly what the recording will, webcam included, and it works the same on
   Windows and Linux. A source already wider than 16:9 is not stretched, and the widened frame
-  is never wider than 4096 pixels, which H.264 encoders refuse.
+  stays within the 36864 macroblocks H.264 level 5.1/5.2 allows (at most 4096x2304), which
+  the Microsoft software encoder and some AMD encoders require.
 
 ### Fixed
 

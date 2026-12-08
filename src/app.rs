@@ -1028,8 +1028,16 @@ impl App {
             (width, height) = (region.width, region.height);
         }
         // Stretch to 16:9 records the source stretched to the frame, so the screenshot
-        // shows that too, with the webcam placed as in the recording.
+        // shows that too, with the webcam placed as in the recording. The recording is
+        // even-sized, so an odd-sized source loses its last row or column by cropping:
+        // crop the snapshot to the recorded size first, or the resize would resample
+        // the whole picture and blur it.
         if self.config.stretch_16_9 && area.is_none() {
+            let even = (width & !1, height & !1);
+            if (width, height) != even {
+                rgba = capture::crop_rgba(&rgba, width, Region { x: 0, y: 0, width: even.0, height: even.1 });
+                (width, height) = even;
+            }
             let frame = crate::config::canvas_size(true, (width, height));
             if frame != (width, height) {
                 rgba = camera::resize(&rgba, (width, height), frame);
