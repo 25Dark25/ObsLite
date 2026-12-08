@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Windows, starting Obs Lite again while it runs (for example minimized to the tray, with no
+  taskbar button) brings back the open window instead of starting a second Obs Lite, which used
+  twice the resources, could not use the hotkeys and saved its settings over the first one's. A
+  portable copy with its own settings still runs beside it.
 - On Windows, Window Capture finds the saved window again at start-up when its title changed in the
   meantime (Discord shows the channel in it), instead of capturing the main display. If the exact
   title is not there and the application has only one window open, that one is used.

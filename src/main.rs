@@ -42,6 +42,11 @@ fn main() -> eframe::Result {
         });
     }
 
+    // Started again while it runs (hidden in the tray, say): the open window comes back instead.
+    #[cfg(windows)]
+    if !platform::sys::single_instance(config::path()) {
+        return Ok(());
+    }
     let config = config::Config::load();
     let place = config.window.filter(|w| w.size.iter().all(|s| s.is_finite() && *s > 0.0));
     let icon = eframe::egui::IconData { rgba: ICON_RGBA.to_vec(), width: 64, height: 64 };
