@@ -386,6 +386,15 @@ impl App {
             Ok(tray) => app.tray = Some(tray),
             Err(e) => app.set_status(tr!("Icono de la bandeja no disponible: {}", "Tray icon unavailable: {}", e), None, true),
         }
+        // Obs Lite started again: as if its tray icon were clicked.
+        #[cfg(windows)]
+        {
+            let (commands, ctx) = (app.tray_commands.clone(), cc.egui_ctx.clone());
+            crate::platform::sys::on_show_request(move || {
+                commands.lock().unwrap().push(TrayCommand::Show);
+                ctx.request_repaint();
+            });
+        }
         app.apply_capture_visibility();
         app.refresh_devices();
         // The application first: desktop audio leaves it out.
@@ -2412,6 +2421,8 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        #[cfg(windows)]
+        crate::platform::sys::stop_show_requests();
         if self.window_place.is_some() {
             self.config.window = self.window_place;
         }

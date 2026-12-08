@@ -127,6 +127,67 @@ pub fn attach_console() {
     }
 }
 
+/// The event another start of Obs Lite sets to bring back this one's window; 0 when none.
+static SHOW_EVENT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this is the only Obs Lite running with the settings at `settings`. Started again while
+/// one runs (hidden in the tray, say), it asks that one to show its window and returns `false`.
+/// A portable copy, with its own settings, runs on its own. When the event cannot be made, both
+/// run, as before.
+pub fn single_instance(settings: Option<&Path>) -> bool {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::System::Threading::{CreateEventW, SetEvent};
+    let key = settings.map_or(String::new(), |p| p.to_string_lossy().to_lowercase());
+    // FNV-1a: the same name in every version, unlike the standard library's hasher.
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let name = windows::core::HSTRING::from(format!("Local\\obs-lite-{hash:016x}"));
+    let Ok(event) = (unsafe { CreateEventW(None, false, false, &name) }) else { return true };
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        unsafe {
+            let _ = SetEvent(event);
+            let _ = CloseHandle(event);
+        }
+        return false;
+    }
+    SHOW_EVENT.store(event.0 as isize, Ordering::Release);
+    true
+}
+
+/// Calls `show` each time another start of Obs Lite asks for the window. The thread waits on the
+/// event and costs nothing until then.
+pub fn on_show_request(show: impl Fn() + Send + 'static) {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+    let event = SHOW_EVENT.load(Ordering::Acquire);
+    if event == 0 {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("show-request".into()).stack_size(64 * 1024).spawn(move || {
+        let event = HANDLE(event as *mut _);
+        while unsafe { WaitForSingleObject(event, INFINITE) } == WAIT_OBJECT_0 && !EXITING.load(Ordering::Acquire) {
+            show();
+        }
+        // Closed here, not by the thread that is exiting: a handle being waited on must not be.
+        let _ = unsafe { CloseHandle(event) };
+    });
+}
+
+/// Obs Lite is closing (finishing a recording can take a while): a start from now on opens a new
+/// window instead of asking this one, which would never show it.
+pub fn stop_show_requests() {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::SetEvent;
+    EXITING.store(true, Ordering::Release);
+    let event = SHOW_EVENT.load(Ordering::Acquire);
+    if event != 0 {
+        let _ = unsafe { SetEvent(HANDLE(event as *mut _)) };
+    }
+}
+
 /// Opens `dir` in Explorer.
 pub fn open_folder(dir: &Path) {
     let _ = explorer().raw_arg(quoted(dir)).spawn();
@@ -584,6 +645,28 @@ fn system_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_start_shows_the_first_window_until_it_closes() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-instance-{}", std::process::id()));
+        let (settings, portable) = (dir.join("settings.json"), dir.join("portable").join("settings.json"));
+        assert!(single_instance(Some(&settings)));
+        let (tx, rx) = std::sync::mpsc::channel();
+        on_show_request(move || tx.send(()).unwrap());
+        // Started again with the same settings (any case of the path): the first is asked to show.
+        assert!(!single_instance(Some(&PathBuf::from(settings.to_string_lossy().to_uppercase()))));
+        rx.recv_timeout(std::time::Duration::from_secs(2)).expect("the first one was not asked to show");
+        // Closing: a start from then on runs, rather than asking a window about to go.
+        stop_show_requests();
+        let started = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            single_instance(Some(&settings))
+        });
+        assert!(started, "a start while the first one closes did not run");
+        assert!(rx.try_recv().is_err(), "the closing one was asked to show");
+        // A portable copy has its own settings: it runs beside it.
+        assert!(single_instance(Some(&portable)));
+    }
 
     #[test]
     fn the_notice_dot_is_round_with_a_smoothed_edge() {

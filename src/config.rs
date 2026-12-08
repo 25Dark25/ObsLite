@@ -327,7 +327,7 @@ impl Default for Config {
 
 /// Where the settings are, decided once at start: a `settings.json` next to obs-lite makes it
 /// portable, its settings kept with it; otherwise the user's config folder.
-fn path() -> Option<&'static Path> {
+pub fn path() -> Option<&'static Path> {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
     PATH.get_or_init(|| {
         // Tests never touch the user's settings.
