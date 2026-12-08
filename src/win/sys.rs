@@ -130,6 +130,8 @@ pub fn attach_console() {
 /// The event another start of Obs Lite sets to bring back this one's window; 0 when none.
 static SHOW_EVENT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The thread waiting on that event, joined before the event is closed.
+static SHOW_WAITER: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 
 /// Whether this is the only Obs Lite running with the settings at `settings`. Started again while
 /// one runs (hidden in the tray, say), it asks that one to show its window and returns `false`.
@@ -159,33 +161,39 @@ pub fn single_instance(settings: Option<&Path>) -> bool {
 /// event and costs nothing until then.
 pub fn on_show_request(show: impl Fn() + Send + 'static) {
     use std::sync::atomic::Ordering;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
     let event = SHOW_EVENT.load(Ordering::Acquire);
     if event == 0 {
         return;
     }
-    let _ = std::thread::Builder::new().name("show-request".into()).stack_size(64 * 1024).spawn(move || {
+    let waiter = std::thread::Builder::new().name("show-request".into()).stack_size(64 * 1024).spawn(move || {
         let event = HANDLE(event as *mut _);
         while unsafe { WaitForSingleObject(event, INFINITE) } == WAIT_OBJECT_0 && !EXITING.load(Ordering::Acquire) {
             show();
         }
-        // Closed here, not by the thread that is exiting: a handle being waited on must not be.
-        let _ = unsafe { CloseHandle(event) };
     });
+    *SHOW_WAITER.lock().unwrap_or_else(|e| e.into_inner()) = waiter.ok();
 }
 
 /// Obs Lite is closing (finishing a recording can take a while): a start from now on opens a new
 /// window instead of asking this one, which would never show it.
 pub fn stop_show_requests() {
     use std::sync::atomic::Ordering;
-    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Threading::SetEvent;
-    EXITING.store(true, Ordering::Release);
-    let event = SHOW_EVENT.load(Ordering::Acquire);
-    if event != 0 {
-        let _ = unsafe { SetEvent(HANDLE(event as *mut _)) };
+    let event = SHOW_EVENT.swap(0, Ordering::AcqRel);
+    if event == 0 {
+        return;
     }
+    let event = HANDLE(event as *mut _);
+    EXITING.store(true, Ordering::Release);
+    let _ = unsafe { SetEvent(event) };
+    // The handle is closed once nothing waits on it any more.
+    if let Some(waiter) = SHOW_WAITER.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = waiter.join();
+    }
+    let _ = unsafe { CloseHandle(event) };
 }
 
 /// Opens `dir` in Explorer.
@@ -654,15 +662,11 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         on_show_request(move || tx.send(()).unwrap());
         // Started again with the same settings (any case of the path): the first is asked to show.
-        assert!(!single_instance(Some(&PathBuf::from(settings.to_string_lossy().to_uppercase()))));
+        assert!(!single_instance(Some(&PathBuf::from(settings.to_string_lossy().to_ascii_uppercase()))));
         rx.recv_timeout(std::time::Duration::from_secs(2)).expect("the first one was not asked to show");
         // Closing: a start from then on runs, rather than asking a window about to go.
         stop_show_requests();
-        let started = (0..100).any(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            single_instance(Some(&settings))
-        });
-        assert!(started, "a start while the first one closes did not run");
+        assert!(single_instance(Some(&settings)), "a start while the first one closes did not run");
         assert!(rx.try_recv().is_err(), "the closing one was asked to show");
         // A portable copy has its own settings: it runs beside it.
         assert!(single_instance(Some(&portable)));
