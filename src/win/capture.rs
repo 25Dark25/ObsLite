@@ -559,9 +559,9 @@ impl Sink {
                     }
                     None => ((full.0 & !1, full.1 & !1), false),
                 };
-                // A region is pixel-exact, so the canvas is the region itself; a canvas
-                // resolution only applies to the whole source.
-                let input = if is_region { area } else { rec.transform.canvas_size(rec.canvas, area) };
+                // A region is pixel-exact, so the recording is the region itself; the
+                // transform only applies to the whole source.
+                let input = if is_region { area } else { rec.transform.canvas_size(area) };
                 let output = rec.resolution.apply(input);
                 let fps = self.flags.fps;
                 let created = Encoder::new(

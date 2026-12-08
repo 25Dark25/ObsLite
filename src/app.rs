@@ -845,7 +845,6 @@ impl App {
             record: Some(RecordConfig {
                 quality: self.config.quality,
                 resolution: self.config.resolution,
-                canvas: self.config.canvas_resolution,
                 transform: self.config.transform,
                 audio: !inputs.is_empty(),
                 region: self.config.region,
@@ -1027,6 +1026,15 @@ impl App {
         if let Some(region) = area {
             rgba = capture::crop_rgba(&rgba, width, region);
             (width, height) = (region.width, region.height);
+        }
+        // Stretch to 16:9 records the source stretched to the frame, so the screenshot
+        // shows that too, with the webcam placed as in the recording.
+        if self.config.transform == Transform::Stretch && area.is_none() {
+            let frame = self.config.transform.canvas_size((width, height));
+            if frame != (width, height) {
+                rgba = camera::resize(&rgba, (width, height), frame);
+                (width, height) = frame;
+            }
         }
         if let (Some(place), Some(camera)) = (self.overlay(), self.camera.as_ref())
             && let Some(frame) = camera.shared.latest.lock().unwrap().clone()
@@ -1328,7 +1336,6 @@ impl App {
         c.mic_device = new.mic_device;
         c.mic_denoise = new.mic_denoise;
         c.resolution = new.resolution;
-        c.canvas_resolution = new.canvas_resolution;
         c.transform = new.transform;
         c.fps = new.fps;
         c.preview_fps = new.preview_fps;
@@ -1500,10 +1507,11 @@ impl App {
         }
         let painter = ui.painter_at(rect);
         let picture = self.texture.as_ref().map(|t| t.resolution());
-        // Stretch to screen shows the source filling the canvas, as the recording will; a
-        // region is pixel-exact and keeps the source shape.
-        let preview_source = if self.config.transform == Transform::Stretch && self.config.region.is_none() {
-            source.map(|s| self.config.transform.canvas_size(self.config.canvas_resolution, s))
+        // Stretch to 16:9 shows the source filling the frame, as the recording will; a
+        // region is pixel-exact and keeps the source shape, and one being picked is drawn
+        // on the source as it is, so the picked region is in source pixels.
+        let preview_source = if self.config.transform == Transform::Stretch && self.config.region.is_none() && !self.picking_region {
+            source.map(|s| self.config.transform.canvas_size(s))
         } else {
             source
         };
@@ -1530,16 +1538,20 @@ impl App {
         }
         let Some(source) = source.filter(|_| self.texture.is_some()) else { return };
         let area = self.config.region.and_then(|r| r.fit(source));
+        // The frame the recording is on: the region, or the whole source stretched to 16:9.
+        let frame = preview_source.unwrap_or(source);
         let camera = self.overlay().zip(self.camera_texture.as_ref().map(|t| (t.id(), t.resolution())));
         if let Some((place, (texture, size))) = camera
             && !self.picking_region
         {
-            // The overlay sits in the recorded area: the region, or the whole source.
-            let area = area.unwrap_or(Region { x: 0, y: 0, width: source.0, height: source.1 });
+            // The overlay sits in the recorded area, at the recording's size: the region, or
+            // the whole frame. Placed on the source, the stretch would squash it and move it,
+            // while the recording places it on the frame.
+            let area = area.unwrap_or(Region { x: 0, y: 0, width: frame.0, height: frame.1 });
             let at = camera::overlay_rect((area.width, area.height), (size[0] as u32, size[1] as u32), place);
-            let rect = region_rect(Region { x: area.x + at.0, y: area.y + at.1, width: at.2, height: at.3 }, canvas, source);
+            let rect = region_rect(Region { x: area.x + at.0, y: area.y + at.1, width: at.2, height: at.3 }, canvas, frame);
             painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            self.move_camera(ui, &painter, rect, at, (area.width, area.height), source.0 as f32 / canvas.width());
+            self.move_camera(ui, &painter, rect, at, (area.width, area.height), frame.0 as f32 / canvas.width());
         }
         if self.picking_region {
             self.pick_region(ui, &response, &painter, canvas, source);
@@ -2325,9 +2337,6 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
         SettingsPage::Video => {
             group_title(ui, tr!("Vídeo", "Video"));
             grid("video").show(ui, |ui| {
-                ui.label(tr!("Resolución base (lienzo)", "Base (Canvas) Resolution"));
-                combo(ui, "canvas", &mut c.canvas_resolution, &Resolution::ALL, |r| r.label().into(), 200.0);
-                ui.end_row();
                 ui.label(tr!("Resolución de salida (Escalada)", "Output (Scaled) Resolution"));
                 combo(ui, "res", &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 200.0);
                 ui.end_row();

@@ -181,19 +181,24 @@ impl Handler {
     /// The encoder for frames like `sample` (`size`), which starts the recording's clock.
     fn new_encoder(&mut self, sample: &gst::Sample, size: Size) -> Result<Encoder, String> {
         let rec = self.record.as_ref().ok_or("not recording")?;
-        let (origin, input) = match crate::capture::recorded_area(rec.region, size)? {
-            Some(r) => ((r.x, r.y), (r.width, r.height)),
-            None => ((0, 0), (size.0 & !1, size.1 & !1)),
+        // A region is pixel-exact, so the recording is the region itself; the transform
+        // only applies to the whole source, as on Windows.
+        let (origin, area, is_region) = match crate::capture::recorded_area(rec.region, size)? {
+            Some(r) => ((r.x, r.y), (r.width, r.height), true),
+            None => ((0, 0), (size.0 & !1, size.1 & !1), false),
         };
+        let input = if is_region { area } else { rec.transform.canvas_size(area) };
         let output = rec.resolution.apply(input);
         let settings = EncoderSettings {
             origin,
+            area,
             input,
             output,
             fps: self.fps,
             bitrate: rec.quality.bitrate(output.0, output.1, self.fps),
             audio: rec.audio,
             overlay: rec.overlay,
+            transform: rec.transform,
             red_first: red_first(sample),
             gpu: gpu::on_gpu(sample).then(|| sample.clone()),
         };
@@ -541,7 +546,7 @@ mod tests {
     #[test]
     fn a_recording_takes_frames_on_the_gpu() {
         gst::init().unwrap();
-        let recording = |region, overlay| RecordConfig { quality: Quality::Medium, resolution: Resolution::Native, audio: false, region, overlay };
+        let recording = |region, overlay| RecordConfig { quality: Quality::Medium, resolution: Resolution::Native, transform: crate::config::Transform::Fit, audio: false, region, overlay };
         let handler = |record| Handler::new(Arc::new(Shared::new(None)), record, 30, 5);
         // Where VA-API can record them (not in CI), in as many formats as it reads, with a region
         // and the webcam too.

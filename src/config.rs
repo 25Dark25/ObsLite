@@ -41,12 +41,13 @@ impl Quality {
     }
 }
 
-/// How the source is placed on the canvas, as in OBS's per-source Transform menu.
+/// How the source is placed on the recording, as in OBS's per-source Transform menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Transform {
     /// Aspect-preserving, centred, never enlarged: the current behaviour.
     Fit,
-    /// Fills the whole canvas, stretching non-uniformly when the shapes differ.
+    /// Widens the source to the 16:9 frame at its height, so a narrower source fills the
+    /// frame instead of leaving black bars at its sides.
     Stretch,
 }
 
@@ -56,23 +57,27 @@ impl Transform {
     pub fn label(self) -> &'static str {
         match self {
             Self::Fit => tr!("Ajustar a la pantalla", "Fit to screen"),
-            Self::Stretch => tr!("Estirar a la pantalla", "Stretch to screen"),
+            Self::Stretch => tr!("Estirar a 16:9", "Stretch to 16:9"),
         }
     }
 
-    /// The frame the source is placed on: the configured canvas, except that
-    /// Stretch with a Native canvas fills a 16:9 frame at the source height,
-    /// so Stretch alone stretches a 1350x1080 screen to 1920x1080 instead of
-    /// doing nothing (a Native canvas is the source size, so there was nothing
-    /// wider to fill). Never narrower than the source itself: an ultrawide
-    /// source already fills the frame.
-    pub fn canvas_size(self, canvas: Resolution, source: (u32, u32)) -> (u32, u32) {
-        if self == Self::Stretch && canvas == Resolution::Native {
-            let height = (source.1 & !1).max(2);
-            let wide = ((height as u64 * 16 / 9 + 1) as u32) & !1;
-            return (wide.max(source.0 & !1).max(2), height);
+    /// The widest H.264 encoders take, in pixels: a wider frame fails to start recording.
+    const MAX_WIDTH: u32 = 4096;
+
+    /// The frame the source is recorded on: its own size for Fit, and for Stretch the 16:9
+    /// frame at the source height, so any source narrower than 16:9 fills the frame, whatever
+    /// its resolution. Never narrower than the source itself: a source already wider than
+    /// 16:9 fills the frame as it is. Even sides, as H.264 needs.
+    pub fn canvas_size(self, source: (u32, u32)) -> (u32, u32) {
+        let height = (source.1 & !1).max(2);
+        match self {
+            Self::Fit => ((source.0 & !1).max(2), height),
+            Self::Stretch => {
+                let wide = ((height as u64 * 16 / 9 + 1) as u32) & !1;
+                let wide = wide.min(Self::MAX_WIDTH);
+                (wide.max(source.0 & !1).max(2), height)
+            }
         }
-        canvas.canvas_size(source)
     }
 }
 
@@ -94,19 +99,6 @@ impl Resolution {
             Self::P1440 => "1440p",
             Self::P1080 => "1080p",
             Self::P720 => "720p",
-        }
-    }
-
-    /// Canvas size for a capture of `(w, h)`: the frame the source is placed on, as in
-    /// OBS's Base (Canvas) Resolution. A height preset is its usual 16:9 size, so a
-    /// 1350x1080 screen on a 1080p canvas gets a 1920x1080 frame to fill; Native keeps
-    /// the source size.
-    pub fn canvas_size(self, (w, h): (u32, u32)) -> (u32, u32) {
-        match self {
-            Self::Native => (w & !1, h & !1),
-            Self::P1440 => (2560, 1440),
-            Self::P1080 => (1920, 1080),
-            Self::P720 => (1280, 720),
         }
     }
 
@@ -299,9 +291,7 @@ pub struct Config {
     pub output_dir: PathBuf,
     pub fps: u32,
     pub resolution: Resolution,
-    /// The frame the source is placed on (OBS's Base Resolution); Native is the source size.
-    pub canvas_resolution: Resolution,
-    /// How the source fills the canvas (OBS's per-source Transform).
+    /// How the source fills the recording (OBS's per-source Transform).
     pub transform: Transform,
     pub quality: Quality,
     pub cursor: bool,
@@ -351,7 +341,6 @@ impl Default for Config {
             output_dir: dirs::video_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from(".")),
             fps: 60,
             resolution: Resolution::Native,
-            canvas_resolution: Resolution::Native,
             transform: Transform::Fit,
             quality: Quality::Medium,
             cursor: true,
@@ -693,31 +682,34 @@ mod tests {
     }
 
     #[test]
-    fn canvas_size_is_the_usual_16_by_9_frame_for_a_preset() {
-        assert_eq!(Resolution::P1080.canvas_size((1350, 1080)), (1920, 1080));
-        assert_eq!(Resolution::P720.canvas_size((3840, 2160)), (1280, 720));
-        assert_eq!(Resolution::P1440.canvas_size((1920, 1080)), (2560, 1440));
-        assert_eq!(Resolution::Native.canvas_size((1350, 1080)), (1350, 1080));
-        assert_eq!(Resolution::Native.canvas_size((1001, 777)), (1000, 776));
+    fn stretch_to_16_by_9_widens_only_narrower_sources() {
+        let stretch = |s| Transform::Stretch.canvas_size(s);
+        // Any source narrower than 16:9 fills the 16:9 frame at its height.
+        assert_eq!(stretch((1350, 1080)), (1920, 1080));
+        assert_eq!(stretch((1024, 768)), (1366, 768));
+        assert_eq!(stretch((1600, 1200)), (2134, 1200), "a 4:3 source");
+        assert_eq!(stretch((800, 600)), (1066, 600));
+        assert_eq!(stretch((1001, 777)), (1380, 776), "odd sides are made even");
+        // Already 16:9, or wider: the frame is the source itself.
+        assert_eq!(stretch((1920, 1080)), (1920, 1080));
+        assert_eq!(stretch((3440, 1440)), (3440, 1440), "an ultrawide source already fills the frame");
+        // A portrait monitor: the 16:9 frame at its height would be wider than H.264 takes,
+        // so the width stops at 4096 and the height stays the source's.
+        assert_eq!(stretch((1440, 2560)), (4096, 2560));
+        // Fit never widens or stretches: the frame is the source.
+        assert_eq!(Transform::Fit.canvas_size((1350, 1080)), (1350, 1080));
+        assert_eq!(Transform::Fit.canvas_size((1001, 777)), (1000, 776));
     }
 
     #[test]
-    fn stretch_with_a_native_canvas_fills_a_16_by_9_frame() {
-        assert_eq!(Transform::Stretch.canvas_size(Resolution::Native, (1350, 1080)), (1920, 1080));
-        assert_eq!(Transform::Stretch.canvas_size(Resolution::Native, (1920, 1080)), (1920, 1080));
-        assert_eq!(Transform::Stretch.canvas_size(Resolution::Native, (1024, 768)), (1366, 768));
-        assert_eq!(Transform::Stretch.canvas_size(Resolution::Native, (3440, 1440)), (3440, 1440), "an ultrawide source already fills the frame");
-        assert_eq!(Transform::Stretch.canvas_size(Resolution::P1080, (1350, 1080)), (1920, 1080));
-        assert_eq!(Transform::Fit.canvas_size(Resolution::Native, (1350, 1080)), (1350, 1080));
-        assert_eq!(Transform::Fit.canvas_size(Resolution::P1080, (1350, 1080)), (1920, 1080));
-    }
-
-    #[test]
-    fn old_settings_get_a_native_canvas_and_fit_transform() {
+    fn old_settings_get_a_fit_transform() {
         let c: Config = serde_json::from_str(r#"{"fps": 30}"#).unwrap();
-        assert_eq!((c.canvas_resolution, c.transform), (Resolution::Native, Transform::Fit));
+        assert_eq!(c.transform, Transform::Fit);
+        let c: Config = serde_json::from_str(r#"{"transform": "Stretch"}"#).unwrap();
+        assert_eq!(c.transform, Transform::Stretch);
+        // A canvas setting from the earlier shape is ignored, not an error.
         let c: Config = serde_json::from_str(r#"{"canvas_resolution": "P1080", "transform": "Stretch"}"#).unwrap();
-        assert_eq!((c.canvas_resolution, c.transform), (Resolution::P1080, Transform::Stretch));
+        assert_eq!(c.transform, Transform::Stretch);
     }
 
     #[test]

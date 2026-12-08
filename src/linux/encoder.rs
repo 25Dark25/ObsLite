@@ -21,6 +21,7 @@ use gstreamer_video as gst_video;
 
 use crate::audio::{CHANNELS, SAMPLE_RATE};
 use crate::camera::{self, PixelRect, Place};
+use crate::config::Transform;
 use crate::i18n::tr;
 use crate::media::{self, Clock, Muxer, Packet};
 
@@ -51,6 +52,8 @@ const SOURCE_COPIES: u32 = 10;
 pub struct EncoderSettings {
     /// Top-left corner of the recorded part of each frame (a region), and its size.
     pub origin: (u32, u32),
+    /// The recorded part of each frame, before the transform stretches it.
+    pub area: (u32, u32),
     pub input: (u32, u32),
     pub output: (u32, u32),
     pub fps: u32,
@@ -58,6 +61,8 @@ pub struct EncoderSettings {
     pub audio: bool,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
+    /// How the source fills the recording.
+    pub transform: Transform,
     /// The pictures hold red first (RGBx, as some desktops send them) instead of blue (BGRx).
     pub red_first: bool,
     /// The first frame, if frames come on the GPU (DMA-BUFs, see `push_gpu_frame`).
@@ -96,8 +101,12 @@ struct Inner {
     stop: AtomicBool,
     fps: u64,
     origin: (u32, u32),
+    /// The recorded part of each frame, before the transform stretches it.
+    area: (u32, u32),
     input: (u32, u32),
     output_size: (u32, u32),
+    /// How the source fills the recording.
+    transform: Transform,
     video_src: gst_app::AppSrc,
     /// The video pipeline, to notice when it fails.
     video: gst::Pipeline,
@@ -214,8 +223,10 @@ impl Encoder {
             stop: AtomicBool::new(false),
             fps: fps as u64,
             origin: s.origin,
+            area: s.area,
             input: s.input,
             output_size: s.output,
+            transform: s.transform,
             video_src,
             video: video.clone(),
             h264: h264_element,
@@ -341,7 +352,12 @@ impl Encoder {
         let mut pictures = self.inner.pictures.lock().unwrap();
         let Some(free) = free_picture(&mut pictures, size.0) else { return };
         let picture = Arc::get_mut(&mut pictures[free]).expect("nothing else holds a free picture");
-        copy_region(frame, self.inner.origin, picture, size.1);
+        // Stretch widens the recorded part to the frame; anything else is a plain copy.
+        if self.inner.transform == Transform::Stretch && self.inner.input != self.inner.area {
+            stretch_region(frame, self.inner.origin, self.inner.area, picture, size.1);
+        } else {
+            copy_region(frame, self.inner.origin, picture, size.1);
+        }
         *self.inner.latest.lock().unwrap() = Some(Picture::Memory(pictures[free].clone()));
         self.inner.ready.store(true, Ordering::Release);
     }
@@ -552,6 +568,43 @@ fn copy_region(frame: &FrameRef, origin: (u32, u32), canvas: &mut [u8], size: (u
     }
 }
 
+/// Draws the `area`-sized part of `frame` starting at `origin` stretched to fill `canvas`
+/// (`size`, BGRx), bilinearly, as the GPU scaler does on Windows: a source narrower than
+/// 16:9 fills the 16:9 frame instead of leaving black bars at its sides. What the frame
+/// does not cover (a window that shrank) stays black, as in `copy_region`.
+fn stretch_region(frame: &FrameRef, origin: (u32, u32), area: (u32, u32), canvas: &mut [u8], size: (u32, u32)) {
+    let (fw, fh) = (frame.size.0 as i64, frame.size.1 as i64);
+    let (ox, oy) = (origin.0 as i64, origin.1 as i64);
+    let (aw, ah) = (area.0 as usize, area.1 as usize);
+    let (dw, dh) = (size.0 as usize, size.1 as usize);
+    let fx = aw as f32 / dw as f32;
+    let fy = ah as f32 / dh as f32;
+    for y in 0..dh {
+        let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (ah - 1) as f32);
+        let (y0, ty) = (sy as usize, sy.fract());
+        let y1 = (y0 + 1).min(ah - 1);
+        for x in 0..dw {
+            let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (aw - 1) as f32);
+            let (x0, tx) = (sx as usize, sx.fract());
+            let x1 = (x0 + 1).min(aw - 1);
+            let dst = &mut canvas[(y * dw + x) * 4..(y * dw + x) * 4 + 4];
+            for c in 0..4 {
+                let at = |x: usize, y: usize| -> f32 {
+                    let (sx, sy) = (ox + x as i64, oy + y as i64);
+                    if sx < 0 || sy < 0 || sx >= fw || sy >= fh {
+                        0.0
+                    } else {
+                        frame.data[sy as usize * frame.stride + sx as usize * 4 + c] as f32
+                    }
+                };
+                let top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
+                let bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
+                dst[c] = (top + (bottom - top) * ty).round() as u8;
+            }
+        }
+    }
+}
+
 /// A picture of `bytes` nothing else holds (not the newest, not one the encoder still has),
 /// made if there are fewer than `MAX_PICTURES`.
 fn free_picture(pictures: &mut Vec<Arc<Vec<u8>>>, bytes: usize) -> Option<usize> {
@@ -654,6 +707,9 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     let surfaces = surface_caps(s.output);
     let src = "is-live=true do-timestamp=true format=time block=false max-bytes=0 max-buffers=2 leaky-type=downstream";
     let sink = "max-buffers=1 drop=true sync=false async=false";
+    // Stretch fills the frame, so the scaler must not add black borders to keep the aspect;
+    // Fit keeps them, as before.
+    let borders = matches!(s.transform, Transform::Fit);
     // The compositor makes pictures at the frame rate (its inputs are live), the webcam's newest on
     // the screen's newest.
     let recorded = match s.overlay {
@@ -665,7 +721,7 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     };
     format!(
         "appsrc name=frames {src} ! tee name=t \
-         t. ! vapostproc name=crop add-borders=true {recorded} ! appsink name=surfaces {sink} \
+         t. ! vapostproc name=crop add-borders={borders} {recorded} ! appsink name=surfaces {sink} \
          t. ! videorate drop-only=true max-rate={SOURCE_COPIES} ! vapostproc \
             ! video/x-raw(memory:VAMemory),format=BGRA ! appsink name=sources {sink} \
          appsrc name=src is-live=true format=time block=false caps=\"{surfaces},framerate={fps}/1\" \
@@ -1021,6 +1077,33 @@ mod tests {
     }
 
     #[test]
+    fn stretch_fills_the_frame_as_the_resize_does() {
+        // A 4×2 frame, each pixel numbered in its first byte, rows padded.
+        let stride = 4 * 4 + 4;
+        let mut data = vec![0xEE; stride * 2];
+        for y in 0..2 {
+            for x in 0..4 {
+                data[y * stride + x * 4..y * stride + x * 4 + 4].fill((y * 4 + x) as u8 + 1);
+            }
+        }
+        let frame = FrameRef { data: &data, size: (4, 2), stride };
+        // Stretched 4×2 to 8×2: the same picture `camera::resize` makes of the packed frame.
+        let mut canvas = vec![0x55; 8 * 2 * 4];
+        stretch_region(&frame, (0, 0), (4, 2), &mut canvas, (8, 2));
+        let packed: Vec<u8> = (0..2).flat_map(|y| data[y * stride..y * stride + 4 * 4].to_vec()).collect();
+        assert_eq!(canvas, camera::resize(&packed, (4, 2), (8, 2)));
+        // A region starting at (2, 0): the stretch starts there, not at the frame's edge.
+        let mut canvas = vec![0x55; 4 * 2 * 4];
+        stretch_region(&frame, (2, 0), (2, 2), &mut canvas, (4, 2));
+        let region: Vec<u8> = (0..2).flat_map(|y| data[y * stride + 2 * 4..y * stride + 4 * 4].to_vec()).collect();
+        assert_eq!(canvas, camera::resize(&region, (2, 2), (4, 2)));
+        // A frame that shrank past the recorded area: what is missing stays black.
+        let mut canvas = vec![0x55; 6 * 2 * 4];
+        stretch_region(&frame, (0, 0), (6, 2), &mut canvas, (6, 2));
+        assert_eq!(canvas[5 * 4], 0, "past the frame's right edge");
+    }
+
+    #[test]
     fn a_picture_is_drawn_on_again_only_once_nothing_reads_it() {
         let mut pictures = Vec::new();
         // Each one drawn on is held (as the newest, then by the encoder) before the next.
@@ -1135,12 +1218,15 @@ mod tests {
         outputs.lock().unwrap().start_file(path.clone());
         let settings = EncoderSettings {
             origin,
+            // These recordings take the whole frame or a region as it is: no stretch.
+            area: input,
             input,
             output: input,
             fps: 30,
             bitrate: 2_000_000,
             audio: false,
             overlay: webcam.map(|_| Place { x: 0.0, y: 0.0, width: 0.2 }),
+            transform: Transform::Fit,
             red_first: false,
             gpu: Some(frames[0].clone()),
         };

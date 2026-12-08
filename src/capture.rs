@@ -86,9 +86,7 @@ pub struct AudioApp {
 pub struct RecordConfig {
     pub quality: Quality,
     pub resolution: Resolution,
-    /// The frame the source is placed on; Native is the source size.
-    pub canvas: Resolution,
-    /// How the source fills the canvas.
+    /// How the source fills the recording.
     pub transform: Transform,
     pub audio: bool,
     pub region: Option<Region>,

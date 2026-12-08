@@ -477,7 +477,7 @@ impl Drop for Encoder {
 
 /// Where a `picture`-sized frame goes on a `canvas`-sized one: Fit scales it down to fit,
 /// never up, centred (the current behaviour); Stretch fills the whole canvas, stretching
-/// non-uniformly when the shapes differ, as in OBS's Transform > Stretch to screen.
+/// non-uniformly when the shapes differ, as in OBS's Transform > Stretch to 16:9.
 fn place(size: (u32, u32), canvas: (u32, u32), mode: Transform) -> RECT {
     match mode {
         Transform::Fit => fit(size, canvas),
@@ -827,5 +827,7 @@ mod tests {
         assert_eq!(rect(place((2560, 1440), canvas, Transform::Stretch)), (0, 0, 1920, 1080));
         assert_eq!(rect(place((1350, 1080), canvas, Transform::Fit)), (285, 0, 1635, 1080), "fit centres the narrower source");
         assert_eq!(rect(place((640, 360), canvas, Transform::Fit)), (640, 360, 1280, 720), "fit never enlarges");
+        // A portrait source on its 16:9 frame, capped at the widest H.264 takes.
+        assert_eq!(rect(place((1440, 2560), (4096, 2560), Transform::Stretch)), (0, 0, 4096, 2560));
     }
 }
