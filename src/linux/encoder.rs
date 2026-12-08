@@ -21,7 +21,6 @@ use gstreamer_video as gst_video;
 
 use crate::audio::{CHANNELS, SAMPLE_RATE};
 use crate::camera::{self, PixelRect, Place};
-use crate::config::Transform;
 use crate::i18n::tr;
 use crate::media::{self, Clock, Muxer, Packet};
 
@@ -52,7 +51,7 @@ const SOURCE_COPIES: u32 = 10;
 pub struct EncoderSettings {
     /// Top-left corner of the recorded part of each frame (a region), and its size.
     pub origin: (u32, u32),
-    /// The recorded part of each frame, before the transform stretches it.
+    /// The recorded part of each frame, before Stretch to 16:9 widens it.
     pub area: (u32, u32),
     pub input: (u32, u32),
     pub output: (u32, u32),
@@ -61,8 +60,8 @@ pub struct EncoderSettings {
     pub audio: bool,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
-    /// How the source fills the recording.
-    pub transform: Transform,
+    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    pub stretch_16_9: bool,
     /// The pictures hold red first (RGBx, as some desktops send them) instead of blue (BGRx).
     pub red_first: bool,
     /// The first frame, if frames come on the GPU (DMA-BUFs, see `push_gpu_frame`).
@@ -101,12 +100,12 @@ struct Inner {
     stop: AtomicBool,
     fps: u64,
     origin: (u32, u32),
-    /// The recorded part of each frame, before the transform stretches it.
+    /// The recorded part of each frame, before Stretch to 16:9 widens it.
     area: (u32, u32),
     input: (u32, u32),
     output_size: (u32, u32),
-    /// How the source fills the recording.
-    transform: Transform,
+    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    stretch_16_9: bool,
     video_src: gst_app::AppSrc,
     /// The video pipeline, to notice when it fails.
     video: gst::Pipeline,
@@ -226,7 +225,7 @@ impl Encoder {
             area: s.area,
             input: s.input,
             output_size: s.output,
-            transform: s.transform,
+            stretch_16_9: s.stretch_16_9,
             video_src,
             video: video.clone(),
             h264: h264_element,
@@ -353,7 +352,7 @@ impl Encoder {
         let Some(free) = free_picture(&mut pictures, size.0) else { return };
         let picture = Arc::get_mut(&mut pictures[free]).expect("nothing else holds a free picture");
         // Stretch widens the recorded part to the frame; anything else is a plain copy.
-        if self.inner.transform == Transform::Stretch && self.inner.input != self.inner.area {
+        if self.inner.stretch_16_9 && self.inner.input != self.inner.area {
             stretch_region(frame, self.inner.origin, self.inner.area, picture, size.1);
         } else {
             copy_region(frame, self.inner.origin, picture, size.1);
@@ -708,8 +707,8 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     let src = "is-live=true do-timestamp=true format=time block=false max-bytes=0 max-buffers=2 leaky-type=downstream";
     let sink = "max-buffers=1 drop=true sync=false async=false";
     // Stretch fills the frame, so the scaler must not add black borders to keep the aspect;
-    // Fit keeps them, as before.
-    let borders = matches!(s.transform, Transform::Fit);
+    // off, they stay, as before.
+    let borders = !s.stretch_16_9;
     // The compositor makes pictures at the frame rate (its inputs are live), the webcam's newest on
     // the screen's newest.
     let recorded = match s.overlay {
@@ -1226,7 +1225,7 @@ mod tests {
             bitrate: 2_000_000,
             audio: false,
             overlay: webcam.map(|_| Place { x: 0.0, y: 0.0, width: 0.2 }),
-            transform: Transform::Fit,
+            stretch_16_9: false,
             red_first: false,
             gpu: Some(frames[0].clone()),
         };

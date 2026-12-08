@@ -41,44 +41,32 @@ impl Quality {
     }
 }
 
-/// How the source is placed on the recording, as in OBS's per-source Transform menu.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum Transform {
-    /// Aspect-preserving, centred, never enlarged: the current behaviour.
-    Fit,
-    /// Widens the source to the 16:9 frame at its height, so a narrower source fills the
-    /// frame instead of leaving black bars at its sides.
-    Stretch,
+/// The widest a stretched frame goes, in pixels: a wider frame fails to start recording.
+const MAX_FRAME_WIDTH: u32 = 4096;
+
+/// The frame a source is recorded on: its own size, or, with Stretch to 16:9 on, the 16:9
+/// frame at the source height, so any source narrower than 16:9 fills the frame, whatever
+/// its resolution. Never narrower than the source itself: a source already wider than
+/// 16:9 fills the frame as it is. Even sides, as H.264 needs.
+pub fn canvas_size(stretch: bool, source: (u32, u32)) -> (u32, u32) {
+    let height = (source.1 & !1).max(2);
+    if !stretch {
+        return ((source.0 & !1).max(2), height);
+    }
+    let wide = ((height as u64 * 16 / 9 + 1) as u32) & !1;
+    let wide = wide.min(MAX_FRAME_WIDTH);
+    (wide.max(source.0 & !1).max(2), height)
 }
 
-impl Transform {
-    pub const ALL: [Self; 2] = [Self::Fit, Self::Stretch];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Fit => tr!("Ajustar a la pantalla", "Fit to screen"),
-            Self::Stretch => tr!("Estirar a 16:9", "Stretch to 16:9"),
-        }
-    }
-
-    /// The widest H.264 encoders take, in pixels: a wider frame fails to start recording.
-    const MAX_WIDTH: u32 = 4096;
-
-    /// The frame the source is recorded on: its own size for Fit, and for Stretch the 16:9
-    /// frame at the source height, so any source narrower than 16:9 fills the frame, whatever
-    /// its resolution. Never narrower than the source itself: a source already wider than
-    /// 16:9 fills the frame as it is. Even sides, as H.264 needs.
-    pub fn canvas_size(self, source: (u32, u32)) -> (u32, u32) {
-        let height = (source.1 & !1).max(2);
-        match self {
-            Self::Fit => ((source.0 & !1).max(2), height),
-            Self::Stretch => {
-                let wide = ((height as u64 * 16 / 9 + 1) as u32) & !1;
-                let wide = wide.min(Self::MAX_WIDTH);
-                (wide.max(source.0 & !1).max(2), height)
-            }
-        }
-    }
+/// A stretch setting as read: a boolean, or the old "Stretch"/"Fit" name from when the
+/// setting was a menu with two choices.
+fn stretch_from_bool_or_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value {
+        serde_json::Value::Bool(stretch) => stretch,
+        serde_json::Value::String(name) => name == "Stretch",
+        _ => false,
+    })
 }
 
 /// Output height; the capture is only ever scaled down.
@@ -291,8 +279,11 @@ pub struct Config {
     pub output_dir: PathBuf,
     pub fps: u32,
     pub resolution: Resolution,
-    /// How the source fills the recording (OBS's per-source Transform).
-    pub transform: Transform,
+    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height, so it fills the
+    /// frame instead of leaving black bars at its sides. One global value: it stays on when
+    /// the source changes. An old saved "transform" name still reads ("Stretch" means on).
+    #[serde(alias = "transform", deserialize_with = "stretch_from_bool_or_name")]
+    pub stretch_16_9: bool,
     pub quality: Quality,
     pub cursor: bool,
     pub system_audio: bool,
@@ -341,7 +332,7 @@ impl Default for Config {
             output_dir: dirs::video_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from(".")),
             fps: 60,
             resolution: Resolution::Native,
-            transform: Transform::Fit,
+            stretch_16_9: false,
             quality: Quality::Medium,
             cursor: true,
             system_audio: true,
@@ -683,7 +674,7 @@ mod tests {
 
     #[test]
     fn stretch_to_16_by_9_widens_only_narrower_sources() {
-        let stretch = |s| Transform::Stretch.canvas_size(s);
+        let stretch = |s| canvas_size(true, s);
         // Any source narrower than 16:9 fills the 16:9 frame at its height.
         assert_eq!(stretch((1350, 1080)), (1920, 1080));
         assert_eq!(stretch((1024, 768)), (1366, 768));
@@ -696,20 +687,23 @@ mod tests {
         // A portrait monitor: the 16:9 frame at its height would be wider than H.264 takes,
         // so the width stops at 4096 and the height stays the source's.
         assert_eq!(stretch((1440, 2560)), (4096, 2560));
-        // Fit never widens or stretches: the frame is the source.
-        assert_eq!(Transform::Fit.canvas_size((1350, 1080)), (1350, 1080));
-        assert_eq!(Transform::Fit.canvas_size((1001, 777)), (1000, 776));
+        // Off, the frame is the source, never widened or stretched.
+        assert_eq!(canvas_size(false, (1350, 1080)), (1350, 1080));
+        assert_eq!(canvas_size(false, (1001, 777)), (1000, 776));
     }
 
     #[test]
-    fn old_settings_get_a_fit_transform() {
+    fn an_old_transform_name_loads_as_the_checkbox() {
         let c: Config = serde_json::from_str(r#"{"fps": 30}"#).unwrap();
-        assert_eq!(c.transform, Transform::Fit);
+        assert!(!c.stretch_16_9);
+        // The setting used to be a menu with two choices, saved under "transform".
         let c: Config = serde_json::from_str(r#"{"transform": "Stretch"}"#).unwrap();
-        assert_eq!(c.transform, Transform::Stretch);
-        // A canvas setting from the earlier shape is ignored, not an error.
-        let c: Config = serde_json::from_str(r#"{"canvas_resolution": "P1080", "transform": "Stretch"}"#).unwrap();
-        assert_eq!(c.transform, Transform::Stretch);
+        assert!(c.stretch_16_9);
+        let c: Config = serde_json::from_str(r#"{"transform": "Fit"}"#).unwrap();
+        assert!(!c.stretch_16_9);
+        // The new shape is a boolean under its own name.
+        let c: Config = serde_json::from_str(r#"{"stretch_16_9": true}"#).unwrap();
+        assert!(c.stretch_16_9);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use crate::camera::Place;
-use crate::config::{Quality, Region, Resolution, Transform};
+use crate::config::{Quality, Region, Resolution};
 use crate::i18n::tr;
 
 pub use crate::platform::capture::{Session, list_audio_apps, list_sources};
@@ -86,8 +86,8 @@ pub struct AudioApp {
 pub struct RecordConfig {
     pub quality: Quality,
     pub resolution: Resolution,
-    /// How the source fills the recording.
-    pub transform: Transform,
+    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    pub stretch_16_9: bool,
     pub audio: bool,
     pub region: Option<Region>,
     pub overlay: Option<Place>,

@@ -560,8 +560,8 @@ impl Sink {
                     None => ((full.0 & !1, full.1 & !1), false),
                 };
                 // A region is pixel-exact, so the recording is the region itself; the
-                // transform only applies to the whole source.
-                let input = if is_region { area } else { rec.transform.canvas_size(area) };
+                // Stretch to 16:9 only applies to the whole source.
+                let input = if is_region { area } else { crate::config::canvas_size(rec.stretch_16_9, area) };
                 let output = rec.resolution.apply(input);
                 let fps = self.flags.fps;
                 let created = Encoder::new(
@@ -573,7 +573,7 @@ impl Sink {
                         bitrate: rec.quality.bitrate(output.0, output.1, fps),
                         audio: rec.audio,
                         overlay: rec.overlay,
-                        transform: rec.transform,
+                        stretch_16_9: rec.stretch_16_9,
                     },
                     shared.clock.clone(),
                     shared.encoder_ready.clone(),

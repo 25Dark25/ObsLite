@@ -21,7 +21,7 @@ use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
 use crate::camera::{self, Camera, CameraConfig, CameraDevice, CameraFrame, PixelRect, Place};
 use crate::capture::{self, RecordConfig, Session, SessionOptions, Source, SourceId};
 use crate::platform::encoder::{Encoder, PendingFile};
-use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, Transform, WindowPlace};
+use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
 use crate::tray::{Tray, TrayCommand, TrayState};
@@ -845,7 +845,7 @@ impl App {
             record: Some(RecordConfig {
                 quality: self.config.quality,
                 resolution: self.config.resolution,
-                transform: self.config.transform,
+                stretch_16_9: self.config.stretch_16_9,
                 audio: !inputs.is_empty(),
                 region: self.config.region,
                 overlay: self.overlay(),
@@ -1029,8 +1029,8 @@ impl App {
         }
         // Stretch to 16:9 records the source stretched to the frame, so the screenshot
         // shows that too, with the webcam placed as in the recording.
-        if self.config.transform == Transform::Stretch && area.is_none() {
-            let frame = self.config.transform.canvas_size((width, height));
+        if self.config.stretch_16_9 && area.is_none() {
+            let frame = crate::config::canvas_size(true, (width, height));
             if frame != (width, height) {
                 rgba = camera::resize(&rgba, (width, height), frame);
                 (width, height) = frame;
@@ -1336,7 +1336,6 @@ impl App {
         c.mic_device = new.mic_device;
         c.mic_denoise = new.mic_denoise;
         c.resolution = new.resolution;
-        c.transform = new.transform;
         c.fps = new.fps;
         c.preview_fps = new.preview_fps;
         c.hotkeys = new.hotkeys;
@@ -1510,8 +1509,8 @@ impl App {
         // Stretch to 16:9 shows the source filling the frame, as the recording will; a
         // region is pixel-exact and keeps the source shape, and one being picked is drawn
         // on the source as it is, so the picked region is in source pixels.
-        let preview_source = if self.config.transform == Transform::Stretch && self.config.region.is_none() && !self.picking_region {
-            source.map(|s| self.config.transform.canvas_size(s))
+        let preview_source = if self.config.stretch_16_9 && self.config.region.is_none() && !self.picking_region {
+            source.map(|s| crate::config::canvas_size(true, s))
         } else {
             source
         };
@@ -1753,23 +1752,12 @@ impl App {
                         if ui.checkbox(&mut self.config.cursor, tr!("Capturar el cursor", "Capture Cursor")).changed() {
                             self.restart_preview(&ctx);
                         }
-                        // How the source fills the canvas, as in OBS's per-source Transform menu.
-                        ui.menu_button(tr!("Transformar", "Transform"), |ui| {
-                            let mut changed = false;
-                            for mode in Transform::ALL {
-                                if ui.selectable_value(&mut self.config.transform, mode, mode.label()).clicked() {
-                                    changed = true;
-                                }
-                            }
-                            if ui.add_enabled(self.config.transform != Transform::Fit, Button::new(tr!("Restablecer transformación", "Reset Transform"))).clicked() {
-                                self.config.transform = Transform::Fit;
-                                changed = true;
-                            }
-                            if changed {
-                                self.restart_preview(&ctx);
-                                ui.close();
-                            }
-                        });
+                        // One checkbox: stretch a narrower source to the 16:9 frame, as in
+                        // OBS's Transform > Stretch to screen. A single global value, it stays
+                        // on when the source changes.
+                        if ui.checkbox(&mut self.config.stretch_16_9, tr!("Estirar a 16:9", "Stretch to 16:9")).changed() {
+                            self.restart_preview(&ctx);
+                        }
                         ui.separator();
                         if ui.button(tr!("Seleccionar región…", "Select Region…")).clicked() {
                             self.picking_region = true;
