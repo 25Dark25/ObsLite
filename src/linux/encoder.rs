@@ -107,7 +107,7 @@ struct Inner {
     /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
     stretch_16_9: bool,
     /// The stretch blend map for the current frame size, worked out once and reused.
-    stretch_map: Mutex<Option<((u32, u32), (u32, u32), Arc<StretchMap>)>>,
+    stretch_map: Mutex<CachedStretchMap>,
     video_src: gst_app::AppSrc,
     /// The video pipeline, to notice when it fails.
     video: gst::Pipeline,
@@ -585,6 +585,10 @@ fn copy_region(frame: &FrameRef, origin: (u32, u32), canvas: &mut [u8], size: (u
     }
 }
 
+/// The cached stretch blend map for one frame size: the recorded area, the stretched
+/// size, and the map itself. None until the first stretched frame of that size.
+type CachedStretchMap = Option<((u32, u32), (u32, u32), Arc<StretchMap>)>;
+
 /// The blend map of a stretch: for each destination pixel, the two source pixels it
 /// blends on each axis and their weights (out of 256). Worked out once per frame size and
 /// reused for every frame of that size, so the per-frame work is integer math only: the
@@ -646,6 +650,9 @@ fn blend_px(a: u32, b: u32, w: u32) -> u32 {
 /// (`size`, BGRx), bilinearly, as the GPU scaler does on Windows: a source narrower than
 /// 16:9 fills the 16:9 frame instead of leaving black bars at its sides. What the frame
 /// does not cover (a window that shrank) stays black, as in `copy_region`.
+/// Only the tests use this helper; production code calls `stretch_region_mapped` with
+/// the cached map.
+#[cfg(test)]
 fn stretch_region(
     frame: &FrameRef,
     origin: (u32, u32),
@@ -737,7 +744,7 @@ fn stretch_in_bounds(
 fn stretch_with_bounds(
     frame: &FrameRef,
     origin: (u32, u32),
-    area: (u32, u32),
+    _area: (u32, u32),
     canvas: &mut [u8],
     size: (u32, u32),
     map: &StretchMap,
