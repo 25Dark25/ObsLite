@@ -71,6 +71,7 @@ pub fn list_sources() -> Vec<Source> {
         if title.trim().is_empty() || w.process_id().ok() == Some(own_pid) || cloaked(&w) {
             continue;
         }
+        // app.rs finds a saved window again by the executable after the last " — ".
         let process = w.process_id().ok().and_then(process_exe).unwrap_or_default();
         out.push(Source { id: SourceId::Window(w.as_raw_hwnd() as isize), label: format!("{title} — {process}") });
     }
