@@ -349,13 +349,13 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
   are reviewed before merging, including changes to the workflows and build files.
 - Approvers: [25Dark25](https://github.com/25Dark25).
 
-Only `obs-lite.exe` and the MSI installer are signed, and only when built by
+Once signing starts, only `obs-lite.exe` and the MSI installer are signed, and only when built by
 [`release-build.yml`](.github/workflows/release-build.yml) on GitHub's hosted runners from `main`.
 Every signing request is approved by hand. Windows shows *SignPath Foundation* as the publisher.
 
-Privacy: this program will not transfer any information to other networked systems unless
-specifically requested by the user or the person installing or operating it; the update check,
-which asks GitHub for the latest version, can be turned off (see [Privacy](#privacy)).
+Privacy policy: see [Privacy](#privacy). Obs Lite collects no data and has no telemetry. Its only
+automatic network request is the update check at start-up, on by default, which asks GitHub for the
+latest version and can be turned off in *Settings › General*.
 
 ## Development
 
