@@ -89,17 +89,6 @@ pub fn canvas_size(stretch: bool, source: (u32, u32)) -> (u32, u32) {
     (wide.max(source_w), height)
 }
 
-/// A stretch setting as read: a boolean, or the old "Stretch"/"Fit" name from when the
-/// setting was a menu with two choices.
-fn stretch_from_bool_or_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(match value {
-        serde_json::Value::Bool(stretch) => stretch,
-        serde_json::Value::String(name) => name == "Stretch",
-        _ => false,
-    })
-}
-
 /// Output height; the capture is only ever scaled down.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Resolution {
@@ -312,8 +301,7 @@ pub struct Config {
     pub resolution: Resolution,
     /// Stretch a source narrower than 16:9 to the 16:9 frame at its height, so it fills the
     /// frame instead of leaving black bars at its sides. One global value: it stays on when
-    /// the source changes. An old saved "transform" name still reads ("Stretch" means on).
-    #[serde(alias = "transform", deserialize_with = "stretch_from_bool_or_name")]
+    /// the source changes.
     pub stretch_16_9: bool,
     pub quality: Quality,
     pub cursor: bool,
@@ -727,20 +715,6 @@ mod tests {
         // Off, the frame is the source, never widened or stretched.
         assert_eq!(canvas_size(false, (1350, 1080)), (1350, 1080));
         assert_eq!(canvas_size(false, (1001, 777)), (1000, 776));
-    }
-
-    #[test]
-    fn an_old_transform_name_loads_as_the_checkbox() {
-        let c: Config = serde_json::from_str(r#"{"fps": 30}"#).unwrap();
-        assert!(!c.stretch_16_9);
-        // The setting used to be a menu with two choices, saved under "transform".
-        let c: Config = serde_json::from_str(r#"{"transform": "Stretch"}"#).unwrap();
-        assert!(c.stretch_16_9);
-        let c: Config = serde_json::from_str(r#"{"transform": "Fit"}"#).unwrap();
-        assert!(!c.stretch_16_9);
-        // The new shape is a boolean under its own name.
-        let c: Config = serde_json::from_str(r#"{"stretch_16_9": true}"#).unwrap();
-        assert!(c.stretch_16_9);
     }
 
     #[test]
