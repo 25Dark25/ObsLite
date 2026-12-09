@@ -855,10 +855,10 @@ mod tests {
             (640, 360, 1280, 720),
             "fit never enlarges"
         );
-        // A portrait source on its 16:9 frame, capped at 4096x2304 by the macroblock budget.
+        // A portrait source on its 16:9 frame, capped at 3840x2160 by the macroblock budget.
         assert_eq!(
-            rect(place((1440, 2560), (4096, 2304), true, (1440, 2560))),
-            (0, 0, 4096, 2304)
+            rect(place((1440, 2560), (3840, 2160), true, (1440, 2560))),
+            (0, 0, 3840, 2160)
         );
         // A window resized while recording no longer matches the setup size: it is fitted,
         // not stretched to fill, so a widened window is not squashed and a shrunk one is

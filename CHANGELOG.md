@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the 16:9 frame at its height, so a narrower display records with no black bars at its sides.
   The preview shows exactly what the recording will, webcam included, and it works the same on
   Windows and Linux. A source already wider than 16:9 is not stretched, and the widened frame
-  stays within the 36864 macroblocks H.264 level 5.1/5.2 allows (at most 4096x2304), which
+  is at most 3840x2160, within the 36864 macroblocks H.264 level 5.1/5.2 allows in a frame
+  and its 2,073,600 a second at 60 fps, which
   the Microsoft software encoder and some AMD encoders require.
 
 ### Fixed
