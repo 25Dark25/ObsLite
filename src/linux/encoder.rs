@@ -197,7 +197,7 @@ impl Encoder {
                 // The CPU path draws the recorded part (`area`); the GPU path must crop
                 // to the same, not to the widened frame, or the two record different
                 // pictures when a window changes size.
-                crop_on_the_way(&video, s.origin, s.area)?;
+                crop_on_the_way(&video, s.origin, s.area, s.stretch_16_9, s.input)?;
                 (format!("{name}, frames on the GPU"), video)
             }
             None => {
@@ -986,15 +986,33 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
 }
 
 /// Crops each frame reaching `crop` in `pipeline` to the recorded part (`area` from `origin`),
-/// for that branch only: the whole frames are kept too.
-fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), area: (u32, u32)) -> Result<(), String> {
+/// for that branch only: the whole frames are kept too. add-borders is set when the pipeline
+/// starts, so a window resized during a stretched recording would still be cropped and
+/// stretched to fill there, while the CPU path and Windows fit it. Follow the same rule
+/// instead: borders stay off only while the frame is the size the recording was set up for.
+fn crop_on_the_way(
+    pipeline: &gst::Pipeline,
+    origin: (u32, u32),
+    area: (u32, u32),
+    stretch_16_9: bool,
+    input: (u32, u32),
+) -> Result<(), String> {
     let pad = by_name::<gst::Element>(pipeline, "crop")?.static_pad("sink").ok_or("no crop pad")?;
+    let borders_now = Arc::new(AtomicBool::new(!(stretch_16_9 && input != area)));
     pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
         let frame = pad.current_caps().and_then(|caps| {
             let s = caps.structure(0)?;
             Some((s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32))
         });
         let (Some(frame), Some(buffer)) = (frame, info.buffer_mut()) else { return gst::PadProbeReturn::Ok };
+        let frame_is_setup_size = (frame.0 & !1, frame.1 & !1) == area;
+        let borders = !(stretch_16_9 && input != area && frame_is_setup_size);
+        if borders != borders_now.load(Ordering::Relaxed) {
+            if let Some(element) = pad.parent_element() {
+                element.set_property("add-borders", borders);
+            }
+            borders_now.store(borders, Ordering::Relaxed);
+        }
         match crop(frame, origin, area) {
             Crop::Whole => {}
             // PipeWire may have put a crop on the frame already (GNOME does on every one), and
