@@ -484,9 +484,11 @@ impl Drop for Encoder {
 /// non-uniformly when the shapes differ, as in OBS's Transform > Stretch to 16:9, but only
 /// for the frame the recording was set up for (`area`). A window resized while recording
 /// no longer matches it, and filling the canvas would squash a widened window or blow up
-/// a shrunk one, so it is fitted like Fit instead and keeps its shape.
+/// a shrunk one, so it is fitted like Fit instead and keeps its shape. The frame size is
+/// made even before the comparison: `area` is always even, so an odd-sized window matches
+/// the setup size it is.
 fn place(size: (u32, u32), canvas: (u32, u32), stretch: bool, area: (u32, u32)) -> RECT {
-    if stretch && size == area {
+    if stretch && (size.0 & !1, size.1 & !1) == area {
         RECT {
             left: 0,
             top: 0,
@@ -839,6 +841,12 @@ mod tests {
         let area = (1350, 1080);
         assert_eq!(
             rect(place((1350, 1080), canvas, true, area)),
+            (0, 0, 1920, 1080)
+        );
+        // An odd-sized window: the frame is made even before it is compared with the
+        // setup size, so it is stretched like the even frame it is.
+        assert_eq!(
+            rect(place((1351, 1081), canvas, true, area)),
             (0, 0, 1920, 1080)
         );
         assert_eq!(
