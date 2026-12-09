@@ -1711,7 +1711,7 @@ impl App {
             ui.add_space(2.0);
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 let Some(source) = self.selected_source() else {
-                    ui.label(RichText::new(tr!("No hay ninguna fuente. Pulsa + para añadir una.", "No sources. Press + to add one.")).color(TEXT_MUTED));
+                    ui.with_layout(Layout::top_down(text_side()), |ui| ui.label(RichText::new(tr!("No hay ninguna fuente. Pulsa + para añadir una.", "No sources. Press + to add one.")).color(TEXT_MUTED)));
                     return;
                 };
                 let kind = match source.id {
@@ -2031,9 +2031,9 @@ impl App {
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(vec2(130.0, body), Layout::top_down(Align::Min), |ui| {
                         for (page, name) in [
-                            (SettingsPage::General, "General"),
+                            (SettingsPage::General, tr!("General", "General")),
                             (SettingsPage::Output, tr!("Salida", "Output")),
-                            (SettingsPage::Audio, "Audio"),
+                            (SettingsPage::Audio, tr!("Audio", "Audio")),
                             (SettingsPage::Video, tr!("Vídeo", "Video")),
                             (SettingsPage::Hotkeys, tr!("Atajos", "Hotkeys")),
                         ] {
@@ -2695,6 +2695,10 @@ fn paste_camera(rgba: &mut [u8], width: u32, height: u32, frame: &CameraFrame, p
     }
 }
 
+fn text_side() -> Align {
+    if i18n::current().is_rtl() { Align::Max } else { Align::Min }
+}
+
 /// An OBS-style dock: a titled panel, set apart from the window by its lighter fill and from its
 /// darker title strip.
 fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, content: impl FnOnce(&mut egui::Ui)) {
@@ -2704,7 +2708,7 @@ fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, content: impl FnOnce(&mut eg
             ui.set_max_width(size.x);
             egui::Frame::new().fill(GREY7).corner_radius(CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(title).strong());
+                ui.with_layout(Layout::top_down(text_side()), |ui| ui.label(RichText::new(title).strong()));
             });
             egui::Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -2996,6 +3000,7 @@ fn apply_theme(ctx: &egui::Context) {
         style.spacing.item_spacing = vec2(6.0, 4.0);
         style.spacing.button_padding = vec2(10.0, 4.0);
         style.spacing.interact_size.y = 24.0;
+        style.interaction.selectable_labels = false;
     });
     ctx.set_theme(egui::ThemePreference::Dark);
 }
@@ -4056,7 +4061,7 @@ mod tests {
     #[test]
     fn the_system_font_draws_chinese_and_japanese() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        for language in [Language::Japanese, Language::ChineseSimplified, Language::ChineseTraditional] {
+        for language in [Language::Arabic, Language::Japanese, Language::ChineseSimplified, Language::ChineseTraditional] {
             // Not every machine has one; then the test above covers what happens.
             let Some(font) = crate::platform::sys::cjk_font(language) else { continue };
             let ctx = egui::Context::default();
@@ -4067,6 +4072,16 @@ mod tests {
             assert!(ctx.fonts_mut(|f| f.has_glyphs(&font_id, language.name())), "{language:?}");
             assert!(ctx.fonts_mut(|f| f.has_glyphs(&font_id, tr!("Ajustes", "Settings"))), "{language:?}");
         }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn text_side_follows_language_direction() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::Arabic);
+        assert_eq!(text_side(), Align::Max);
+        i18n::set(Language::English);
+        assert_eq!(text_side(), Align::Min);
         i18n::set(Language::Spanish);
     }
 

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Arabic language plumbing (locale and Windows language ID detection, system font lookup, and RTL word-order rendering) in preparation for the Arabic translation.
 - Each release also has its build provenance attestation as a file
   (`obs-lite-<version>.sigstore.json`), to verify the files without asking GitHub for it, and an
   SBOM in CycloneDX format for Windows and for Linux (`*.cdx.json`) listing the crates compiled

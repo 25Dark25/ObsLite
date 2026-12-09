@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+mod ar;
 mod de;
 mod fr;
 mod it;
@@ -33,6 +34,7 @@ pub enum Language {
     ChineseSimplified,
     ChineseTraditional,
     PortugueseBrazil,
+    Arabic,
 }
 
 /// The current language, as its discriminant.
@@ -44,7 +46,7 @@ pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 impl Language {
     /// In the order Settings lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::German,
         Self::English,
         Self::Spanish,
@@ -56,6 +58,7 @@ impl Language {
         Self::Japanese,
         Self::ChineseSimplified,
         Self::ChineseTraditional,
+        Self::Arabic,
     ];
 
     /// The system display language; English when Obs Lite does not have it.
@@ -84,6 +87,7 @@ impl Language {
             "pt" => Self::PortugueseBrazil,
             "ru" => Self::Russian,
             "ja" => Self::Japanese,
+            "ar" => Self::Arabic,
             "zh" if ["TW", "HK", "MO", "Hant"].iter().any(|r| region.starts_with(r)) => Self::ChineseTraditional,
             "zh" => Self::ChineseSimplified,
             _ => return None,
@@ -104,6 +108,7 @@ impl Language {
             0x16 => Self::PortugueseBrazil,
             0x19 => Self::Russian,
             0x11 => Self::Japanese,
+            0x01 => Self::Arabic,
             0x04 if TRADITIONAL.contains(&id) => Self::ChineseTraditional,
             0x04 => Self::ChineseSimplified,
             _ => Self::English,
@@ -124,6 +129,7 @@ impl Language {
             Self::Japanese => "日本語",
             Self::ChineseSimplified => "简体中文",
             Self::ChineseTraditional => "繁體中文",
+            Self::Arabic => "العربية",
         }
     }
 
@@ -133,19 +139,25 @@ impl Language {
             Self::Japanese => "Japanese",
             Self::ChineseSimplified => "Chinese (Simplified)",
             Self::ChineseTraditional => "Chinese (Traditional)",
+            Self::Arabic => "Arabic",
             _ => self.name(),
         }
     }
 
     /// Whether its text needs a font with Chinese characters, which Obs Lite does not bundle.
     pub fn needs_cjk_font(self) -> bool {
-        matches!(self, Self::Japanese | Self::ChineseSimplified | Self::ChineseTraditional)
+        matches!(self, Self::Arabic | Self::Japanese | Self::ChineseSimplified | Self::ChineseTraditional)
+    }
+
+    pub fn is_rtl(self) -> bool {
+        matches!(self, Self::Arabic)
     }
 
     /// English text and its translation; `None` for the languages written inline.
     fn table(self) -> Option<&'static [(&'static str, &'static str)]> {
         match self {
             Self::Spanish | Self::English => None,
+            Self::Arabic => Some(ar::TEXT),
             Self::German => Some(de::TEXT),
             Self::French => Some(fr::TEXT),
             Self::Italian => Some(it::TEXT),
@@ -160,7 +172,14 @@ impl Language {
 }
 
 static TABLES: LazyLock<HashMap<Language, HashMap<&'static str, &'static str>>> = LazyLock::new(|| {
-    Language::ALL.iter().filter_map(|&language| Some((language, language.table()?.iter().copied().collect()))).collect()
+    Language::ALL
+        .iter()
+        .filter_map(|&language| {
+            let table = language.table()?;
+            let texts = table.iter().map(|&(en, text)| (en, if language.is_rtl() && !text.contains('{') { leaked(visual(text)) } else { text }));
+            Some((language, texts.collect()))
+        })
+        .collect()
 });
 
 pub fn set(language: Language) {
@@ -199,7 +218,83 @@ pub fn fill(template: &str, args: &[&dyn Display]) -> String {
         rest = &rest[start + len + 1..];
     }
     out.push_str(rest);
+    if current().is_rtl() { visual(&out) } else { out }
+}
+
+fn leaked(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+fn is_arabic(c: char) -> bool {
+    matches!(c, '\u{600}'..='\u{6FF}' | '\u{750}'..='\u{77F}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+}
+
+pub fn visual(text: &str) -> String {
+    if !text.chars().any(is_arabic) {
+        return text.to_owned();
+    }
+    text.split('\n').map(visual_line).collect::<Vec<_>>().join("\n")
+}
+
+fn visual_line(line: &str) -> String {
+    let mut runs: Vec<(bool, Vec<&str>)> = Vec::new();
+    for word in line.split(' ') {
+        let rtl = if word.chars().any(is_arabic) {
+            true
+        } else if word.chars().any(char::is_alphanumeric) {
+            false
+        } else {
+            runs.last().is_none_or(|run| run.0)
+        };
+        match runs.last_mut() {
+            Some(run) if run.0 == rtl => run.1.push(word),
+            _ => runs.push((rtl, vec![word])),
+        }
+    }
+    let mut out = Vec::new();
+    for (rtl, mut words) in runs.into_iter().rev() {
+        if rtl {
+            words.reverse();
+            out.extend(words.into_iter().map(flip_rtl_word));
+        } else {
+            out.extend(words.into_iter().map(flip_ltr_word));
+        }
+    }
+    out.join(" ")
+}
+
+fn mirror(c: char) -> char {
+    match c {
+        '(' => ')',
+        ')' => '(',
+        '[' => ']',
+        ']' => '[',
+        '«' => '»',
+        '»' => '«',
+        _ => c,
+    }
+}
+
+fn flip_rtl_word(word: &str) -> String {
+    let start = word.find(is_arabic).unwrap_or(0);
+    let end = word.rfind(is_arabic).map_or(word.len(), |i| i + word[i..].chars().next().map_or(0, char::len_utf8));
+    let (prefix, core, suffix) = (&word[..start], &word[start..end], &word[end..]);
+    let mut out = String::with_capacity(word.len());
+    out.extend(suffix.chars().rev().map(mirror));
+    out.push_str(core);
+    out.extend(prefix.chars().rev().map(mirror));
     out
+}
+
+fn flip_ltr_word(word: &str) -> String {
+    if word.ends_with(')') && !word.contains('(') {
+        let mut out = String::with_capacity(word.len());
+        out.push('(');
+        out.push_str(&word[..word.len() - 1]);
+        out
+    } else {
+        word.to_owned()
+    }
 }
 
 /// `tr!("es", "en")` picks a string; with arguments it formats the chosen one.
@@ -242,6 +337,8 @@ mod tests {
         assert_eq!(Language::from_lang_id(0x0C04), Language::ChineseTraditional); // zh-HK
         assert_eq!(Language::from_lang_id(0x0416), Language::PortugueseBrazil); // pt-BR
         assert_eq!(Language::from_lang_id(0x0816), Language::PortugueseBrazil); // pt-PT: closer than English
+        assert_eq!(Language::from_lang_id(0x0401), Language::Arabic);
+        assert_eq!(Language::from_lang_id(0x0C01), Language::Arabic);
         assert_eq!(Language::from_lang_id(0x042D), Language::English); // Basque: not translated
     }
 
@@ -265,6 +362,8 @@ mod tests {
         assert_eq!(Language::from_locale("zh"), Language::ChineseSimplified);
         assert_eq!(Language::from_locale("zh_TW.UTF-8"), Language::ChineseTraditional);
         assert_eq!(Language::from_locale("zh_HK"), Language::ChineseTraditional);
+        assert_eq!(Language::from_locale("ar_SA.UTF-8"), Language::Arabic);
+        assert_eq!(Language::from_locale("ar"), Language::Arabic);
     }
 
     #[test]
@@ -273,6 +372,24 @@ mod tests {
         assert_eq!(fill("{} ({:.1}%)", &[&3, &2.345]), "3 (2.3%)");
         assert_eq!(fill("no holes", &[&1]), "no holes");
         assert_eq!(fill("{} {}", &[&1]), "1 ");
+    }
+
+    #[test]
+    fn visual_reorders_arabic_words_and_keeps_latin_runs() {
+        assert_eq!(visual("بدء التسجيل"), "التسجيل بدء");
+        assert_eq!(visual("الإصدار 0.9 من Obs Lite متاح"), "متاح Obs Lite من 0.9 الإصدار");
+        assert_eq!(visual("السطر الأول\nالسطر الثاني"), "الأول السطر\nالثاني السطر");
+        assert_eq!(visual("تصدير الإعدادات…"), "…الإعدادات تصدير");
+        assert_eq!(visual("H.264 بالعتاد (برمجي إذا خلا GPU)"), "(GPU خلا إذا برمجي) بالعتاد H.264");
+    }
+
+    #[test]
+    fn fill_reorders_arabic_after_filling() {
+        let _language = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set(Language::Arabic);
+        let text = fill("الإطارات المفقودة: {}", &[&5]);
+        set(Language::Spanish);
+        assert_eq!(text, "5 :المفقودة الإطارات");
     }
 
     /// The English text of every `tr!` in the source, unescaped.

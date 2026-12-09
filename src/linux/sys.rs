@@ -49,6 +49,7 @@ pub fn system_language() -> Language {
 /// A system font with the characters of Chinese or Japanese, as the file and the face in it.
 pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
     let lang = match language {
+        Language::Arabic => "ar",
         Language::Japanese => "ja",
         Language::ChineseSimplified => "zh-cn",
         Language::ChineseTraditional => "zh-tw",

@@ -122,6 +122,8 @@ pub const TEXT: &[(&str, &str)] = &[
         "This computer can't keep up: try a lower resolution or FPS in Settings › Video",
         "Cet ordinateur ne suit pas : essayez une résolution ou des FPS plus bas dans Paramètres › Vidéo",
     ),
+    ("General", "Général"),
+    ("Audio", "Audio"),
     ("Output", "Sortie"),
     ("Video", "Vidéo"),
     ("Hotkeys", "Raccourcis"),

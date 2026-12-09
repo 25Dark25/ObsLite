@@ -107,6 +107,7 @@ pub fn system_language() -> Language {
 pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
     // Each language's own UI font first: the same characters are drawn differently in each.
     let files: &[&str] = match language {
+        Language::Arabic => &["segoeui.ttf", "tahoma.ttf", "arial.ttf"],
         Language::Japanese => &["YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"],
         Language::ChineseSimplified => &["msyh.ttc", "simsun.ttc"],
         Language::ChineseTraditional => &["msjh.ttc", "mingliu.ttc"],
