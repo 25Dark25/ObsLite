@@ -1499,7 +1499,7 @@ impl App {
     /// Whether Stretch to 16:9 applies to a frame of `size` from `session`: the checkbox is
     /// on, no region is set or being picked, and, while recording, the frame is the size the
     /// recording was set up for. The preview and the screenshot use the same check, as the
-    /// recording does.
+    /// recording does, except on Linux with a GPU, where a resized window stays stretched.
     fn stretch_applies(&self, session: Option<&Session>, size: Option<(u32, u32)>) -> bool {
         self.config.stretch_16_9
             && self.config.region.is_none()
@@ -1519,7 +1519,7 @@ impl App {
             // on the source as it is, so the picked region is in source pixels. While
             // recording, the stretch applies only while the frame is the size the recording
             // was set up for, as the recording does: a window resized during the recording
-            // is fitted, not stretched.
+            // is shown as without Stretch (on Linux with a GPU the recording keeps stretching).
             let stretch = self.stretch_applies(session, source);
             (source, stretch)
         };
