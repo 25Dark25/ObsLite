@@ -104,10 +104,10 @@ struct Inner {
     area: (u32, u32),
     input: (u32, u32),
     output_size: (u32, u32),
-    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
-    stretch_16_9: bool,
-    /// The stretch blend map for the current frame size, worked out once and reused.
-    stretch_map: Mutex<CachedStretchMap>,
+    /// The stretch blend map for this recording, worked out once when the encoder is
+    /// created: the area and the stretched size never change during a recording, so
+    /// there is nothing to look up on every frame.
+    stretch_map: Option<Arc<StretchMap>>,
     video_src: gst_app::AppSrc,
     /// The video pipeline, to notice when it fails.
     video: gst::Pipeline,
@@ -168,22 +168,12 @@ impl Inner {
         // without Stretch, so a wider one is not cut off and a smaller one gets no
         // black from the stretch.
         let frame_is_setup_size = (frame.size.0 & !1, frame.size.1 & !1) == self.area;
-        if self.stretch_16_9 && self.input != self.area && frame_is_setup_size {
-            let map = {
-                let mut cached = self.stretch_map.lock().unwrap();
-                let key = (self.area, size.1);
-                match &*cached {
-                    Some((area, size, map)) if *area == key.0 && *size == key.1 => map.clone(),
-                    _ => {
-                        let map = Arc::new(StretchMap::for_size(self.area, size.1));
-                        *cached = Some((key.0, key.1, map.clone()));
-                        map
-                    }
-                }
-            };
-            stretch_region_mapped(frame, self.origin, self.area, picture, size.1, &map);
-        } else {
-            copy_region(frame, self.origin, picture, size.1);
+        // The map exists exactly when Stretch widens: with it, stretch; without it, copy.
+        match (frame_is_setup_size, &self.stretch_map) {
+            (true, Some(map)) => {
+                stretch_region_mapped(frame, self.origin, self.area, picture, size.1, map)
+            }
+            _ => copy_region(frame, self.origin, picture, size.1),
         }
         *self.latest.lock().unwrap() = Some(Picture::Memory(pictures[free].clone()));
         self.ready.store(true, Ordering::Release);
@@ -277,8 +267,11 @@ impl Encoder {
             area: s.area,
             input: s.input,
             output_size: s.output,
-            stretch_16_9: s.stretch_16_9,
-            stretch_map: Mutex::new(None),
+            stretch_map: if s.stretch_16_9 && s.input != s.area {
+                Some(Arc::new(StretchMap::for_size(s.area, s.input)))
+            } else {
+                None
+            },
             video_src,
             video: video.clone(),
             h264: h264_element,
@@ -400,12 +393,6 @@ impl Encoder {
     /// A handle that pushes frames without holding the lock guarding this encoder.
     pub(crate) fn push_handle(&self) -> PushHandle {
         PushHandle(self.inner.clone())
-    }
-
-    /// Draws the recorded part of a captured frame onto a picture nothing reads, which becomes
-    /// the newest. With none free (the encoder far behind) the frame is skipped.
-    pub fn push_frame(&self, frame: &FrameRef) {
-        self.inner.push_frame(frame);
     }
 
     /// Converts a frame on the GPU (a DMA-BUF) into the newest picture, there. The PipeWire
@@ -613,10 +600,6 @@ fn copy_region(frame: &FrameRef, origin: (u32, u32), canvas: &mut [u8], size: (u
         }
     }
 }
-
-/// The cached stretch blend map for one frame size: the recorded area, the stretched
-/// size, and the map itself. None until the first stretched frame of that size.
-type CachedStretchMap = Option<((u32, u32), (u32, u32), Arc<StretchMap>)>;
 
 /// The blend map of a stretch: for each destination pixel, the two source pixels it
 /// blends on each axis and their weights (out of 256). Worked out once per frame size and
