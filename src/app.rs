@@ -1779,9 +1779,10 @@ impl App {
                         }
                         // One checkbox: stretch a narrower source to the 16:9 frame, as in
                         // OBS's Transform > Stretch to screen. A single global value, it stays
-                        // on when the source changes.
+                        // on when the source changes. The stretch is only applied when drawing,
+                        // so a repaint is enough, no restart of the preview.
                         if ui.checkbox(&mut self.config.stretch_16_9, tr!("Estirar a 16:9", "Stretch to 16:9")).changed() {
-                            self.restart_preview(&ctx);
+                            ctx.request_repaint();
                         }
                         ui.separator();
                         if ui.button(tr!("Seleccionar región…", "Select Region…")).clicked() {
