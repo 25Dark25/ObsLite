@@ -118,8 +118,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   and it stays there).
   **Right-click a source** for its options: capture the cursor, *Stretch to 16:9* to fill the 16:9
   frame with a narrower source, and *Select Region…* to record only part of a display or window
-  (with a region selected, Stretch does nothing);
-  remove the application audio or the webcam.
+  (with a region selected, Stretch does nothing); remove the application audio or the webcam.
 - **Audio Mixer**: desktop audio and *Mic/Aux*, each with a stereo meter that holds its peaks, a
   volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; it
   moves only when dragged by its handle, and a double click goes back to 100 %), and a mute
