@@ -59,9 +59,14 @@ const MAX_16_BY_9_HEIGHT: u32 = 2160;
 const _: () = assert!((MAX_FRAME_WIDTH / 16) * (MAX_16_BY_9_HEIGHT / 16) <= MAX_MACROBLOCKS);
 const _: () = assert!(MAX_16_BY_9_HEIGHT * 16 / 9 == MAX_FRAME_WIDTH);
 
+/// The width of the 16:9 frame at `height`, even.
+fn sixteen_nine_width_uncapped(height: u32) -> u32 {
+    ((height as u64 * 16 / 9 + 1) as u32) & !1
+}
+
 /// The width of the 16:9 frame at `height`, even, and no wider than H.264 takes.
 fn sixteen_nine_width(height: u32) -> u32 {
-    (((height as u64 * 16 / 9 + 1) as u32) & !1).min(MAX_FRAME_WIDTH)
+    sixteen_nine_width_uncapped(height).min(MAX_FRAME_WIDTH)
 }
 
 /// The frame a source is recorded on: its own size, or, with Stretch to 16:9 on, the 16:9
@@ -76,7 +81,9 @@ pub fn canvas_size(stretch: bool, source: (u32, u32)) -> (u32, u32) {
         return ((source.0 & !1).max(2), height);
     }
     let source_w = (source.0 & !1).max(2);
-    let wide = sixteen_nine_width(height);
+    // The 16:9 width at the source height, before the 3840 cap: a source wider than
+    // 3840 but narrower than 16:9 (a 4096x2560 display) is still stretched.
+    let wide = sixteen_nine_width_uncapped(height);
     if wide < source_w {
         // Already wider than 16:9: the frame is the source itself.
         return (source_w, height);
@@ -712,6 +719,8 @@ mod tests {
         assert_eq!(stretch((1440, 2160)), (3840, 2160), "exactly at the cap stays");
         // A source already wider than 16:9 keeps its own size, even if tall.
         assert_eq!(stretch((5000, 2560)), (5000, 2560));
+        // Wider than the cap but narrower than 16:9: still stretched, to the cap.
+        assert_eq!(stretch((4096, 2560)), (4096, 2160));
         // Off, the frame is the source, never widened or stretched.
         assert_eq!(canvas_size(false, (1350, 1080)), (1350, 1080));
         assert_eq!(canvas_size(false, (1001, 777)), (1000, 776));
