@@ -701,37 +701,24 @@ fn stretch_row_h(
 
 /// Blends two horizontally stretched rows into `dst` bytes: per channel,
 /// (top * wy0 + bot * wy1 + 0x8000) >> 16, the same rounding as the per-pixel blend.
-/// Kept byte by byte: on this toolchain the plain loop vectorizes, and the u64-lane
-/// version measured slower in release (portrait 1440x2560 -> 3840x2160: 70 ms vs 61 ms),
-/// while the identity-width skip below is what makes the tall case fast.
+/// Byte by byte, as the plain loop vectorizes.
 fn blend_rows(top: &[u16], bot: &[u16], wy0: u32, wy1: u32, dst: &mut [u8]) {
     for ((&t, &b), d) in top.iter().zip(bot.iter()).zip(dst.iter_mut()) {
         *d = ((u32::from(t) * wy0 + u32::from(b) * wy1 + 0x8000) >> 16) as u8;
     }
 }
 
-/// Copies source row `src_y` into `out`, one u16 per channel (each byte times 256), for
-/// when the widths match and the column map is the identity: the horizontal pass would
-/// only multiply each byte by 256 and back, so the row is copied straight in.
-fn expand_row(frame: &FrameRef, origin: (u32, u32), src_y: usize, out: &mut [u16]) {
-    let (ox, oy) = (origin.0 as usize, origin.1 as usize);
-    let start = (oy + src_y) * frame.stride + ox * 4;
-    let end = (start + out.len()).min(frame.data.len());
-    let row = frame.data.get(start..end).unwrap_or(&[]);
-    for (o, &b) in out.iter_mut().zip(row.iter()) {
-        *o = u16::from(b) * 256;
-    }
-    // A row shorter than the buffer (never in a recording, the area is inside the
-    // frame) reads as black.
-    for o in &mut out[row.len()..] {
-        *o = 0;
+/// Blends two source rows straight into `dst` bytes, for when the widths match and the
+/// column map is the identity: (top * wy0 + bot * wy1 + 128) >> 8 per channel, which is
+/// exactly what the horizontal pass (each byte times 256) and `blend_rows` give.
+fn blend_source_rows(top: &[u8], bot: &[u8], wy0: u32, wy1: u32, dst: &mut [u8]) {
+    for ((&t, &b), d) in top.iter().zip(bot.iter()).zip(dst.iter_mut()) {
+        *d = ((u32::from(t) * wy0 + u32::from(b) * wy1 + 128) >> 8) as u8;
     }
 }
 
 /// The slot holding source row `row`, stretched horizontally into it if it is not there
 /// yet. Rows only move forward, so a slot holding an older row is dead and is reused.
-/// With `horizontal_identity` the column map is the identity, so the row is copied
-/// straight in instead of blended.
 fn stretch_row_slot(
     frame: &FrameRef,
     origin: (u32, u32),
@@ -739,7 +726,6 @@ fn stretch_row_slot(
     cols: &[(usize, usize, u32, u32)],
     rows: &mut [Vec<u16>; 2],
     rows_at: &mut [usize; 2],
-    horizontal_identity: bool,
 ) -> usize {
     if rows_at[0] == row {
         return 0;
@@ -758,21 +744,16 @@ fn stretch_row_slot(
             }
         }
     };
-    if horizontal_identity {
-        expand_row(frame, origin, row, &mut rows[slot]);
-    } else {
-        stretch_row_h(frame, origin, row, cols, &mut rows[slot]);
-    }
+    stretch_row_h(frame, origin, row, cols, &mut rows[slot]);
     rows_at[slot] = row;
     slot
 }
 
 /// Draws the `area`-sized part of `frame` starting at `origin` stretched to fill `canvas`
 /// (`size`, BGRx), bilinearly, as the GPU scaler does on Windows: a source narrower than
-/// 16:9 fills the 16:9 frame instead of leaving black bars at its sides. What the frame
-/// does not cover (a window that shrank) stays black, as in `copy_region`.
-/// Only the tests use this helper; production code calls `stretch_region_mapped` with
-/// the cached map.
+/// 16:9 fills the 16:9 frame instead of leaving black bars at its sides. The frame must
+/// cover the area. Only the tests use this helper; production code calls
+/// `stretch_region_mapped` with the map built when the encoder starts.
 #[cfg(test)]
 fn stretch_region(
     frame: &FrameRef,
@@ -791,22 +772,9 @@ fn stretch_region(
     );
 }
 
-/// The same, with the blend map worked out once for this frame size. The recorded part
-/// is always inside the frame, so the loop has no bounds checks.
+/// The same, with the blend map worked out once for this frame size. The frame must cover
+/// the area: the recording calls it only for frames of the size it was set up for.
 fn stretch_region_mapped(
-    frame: &FrameRef,
-    origin: (u32, u32),
-    area: (u32, u32),
-    canvas: &mut [u8],
-    size: (u32, u32),
-    map: &StretchMap,
-) {
-    stretch_in_bounds(frame, origin, area, canvas, size, map);
-}
-
-/// Draws the `area`-sized part of `frame` stretched to fill `canvas`, with every tap
-/// inside the frame.
-fn stretch_in_bounds(
     frame: &FrameRef,
     origin: (u32, u32),
     area: (u32, u32),
@@ -834,18 +802,23 @@ fn stretch_in_bounds(
         }
         return;
     }
-    // The heights differ (a source taller than the cap is scaled down): stretch
-    // separably, a horizontal pass into two reused row buffers, then a vertical blend.
-    // Each source row is stretched once: the rows only move forward, so a buffer that
-    // held the previous row is reused when the next one needs it. When the widths match,
-    // the column map is the identity, so the rows are copied straight into the buffers
-    // instead of blended.
-    let horizontal_identity = area.0 as usize == dw;
+    // The heights differ (a source taller than the cap is scaled down). When the widths
+    // match, only the rows are blended, straight from the frame.
+    if area.0 as usize == dw {
+        let row = |y: usize| &frame.data[(oy + y) * stride + ox * 4..][..dw * 4];
+        for (y, &(y0, y1, wy0, wy1)) in map.rows.iter().enumerate() {
+            blend_source_rows(row(y0), row(y1), wy0, wy1, &mut canvas[y * dw * 4..(y + 1) * dw * 4]);
+        }
+        return;
+    }
+    // Otherwise stretch separably, a horizontal pass into two reused row buffers, then a
+    // vertical blend. Each source row is stretched once: the rows only move forward, so a
+    // buffer that held the previous row is reused when the next one needs it.
     let mut rows = [vec![0u16; dw * 4], vec![0u16; dw * 4]];
     let mut rows_at = [usize::MAX; 2];
     for (y, &(y0, y1, wy0, wy1)) in map.rows.iter().enumerate() {
-        let top = stretch_row_slot(frame, origin, y0, &map.cols, &mut rows, &mut rows_at, horizontal_identity);
-        let bot = stretch_row_slot(frame, origin, y1, &map.cols, &mut rows, &mut rows_at, horizontal_identity);
+        let top = stretch_row_slot(frame, origin, y0, &map.cols, &mut rows, &mut rows_at);
+        let bot = stretch_row_slot(frame, origin, y1, &map.cols, &mut rows, &mut rows_at);
         let dst = &mut canvas[y * dw * 4..(y + 1) * dw * 4];
         blend_rows(&rows[top], &rows[bot], wy0, wy1, dst);
     }
