@@ -71,10 +71,9 @@ fn sixteen_nine_width(height: u32) -> u32 {
 
 /// The frame a source is recorded on: its own size, or, with Stretch to 16:9 on, the 16:9
 /// frame at the source height, so any source narrower than 16:9 fills the frame, whatever
-/// its resolution. Never narrower than the source itself: a source already wider than
-/// 16:9 fills the frame as it is. Even sides, as H.264 needs. A tall source would make
-/// the 16:9 frame exceed the macroblock budget, so it is scaled down proportionally to
-/// the tallest 16:9 frame that fits, 3840x2160.
+/// its resolution. A source already 16:9 or wider is recorded as it is. Even sides, as
+/// H.264 needs. A tall source would make the 16:9 frame exceed the macroblock budget, so
+/// it is scaled down proportionally to the tallest 16:9 frame that fits, 3840x2160.
 pub fn canvas_size(stretch: bool, source: (u32, u32)) -> (u32, u32) {
     let height = (source.1 & !1).max(2);
     if !stretch {
@@ -83,17 +82,15 @@ pub fn canvas_size(stretch: bool, source: (u32, u32)) -> (u32, u32) {
     let source_w = (source.0 & !1).max(2);
     // The 16:9 width at the source height, before the 3840 cap: a source wider than
     // 3840 but narrower than 16:9 (a 4096x2560 display) is still stretched.
-    let wide = sixteen_nine_width_uncapped(height);
-    if wide < source_w {
-        // Already wider than 16:9: the frame is the source itself.
+    if sixteen_nine_width_uncapped(height) <= source_w {
+        // Already 16:9 or wider: the frame is the source itself.
         return (source_w, height);
     }
     // The frame is the 16:9 widening. A tall source would make it exceed the macroblock
     // budget, so scale it down proportionally: the height to the tallest that fits, the
     // width following at 16:9.
     let height = height.min(MAX_16_BY_9_HEIGHT);
-    let wide = sixteen_nine_width(height);
-    (wide.max(source_w), height)
+    (sixteen_nine_width(height), height)
 }
 
 /// Output height; the capture is only ever scaled down.
@@ -717,10 +714,12 @@ mod tests {
         // Taller than the cap (a 2306-high source) scales down to the same frame.
         assert_eq!(stretch((1440, 2306)), (3840, 2160), "taller than the cap scales down");
         assert_eq!(stretch((1440, 2160)), (3840, 2160), "exactly at the cap stays");
-        // A source already wider than 16:9 keeps its own size, even if tall.
+        // A source already 16:9 or wider keeps its own size, even if tall.
         assert_eq!(stretch((5000, 2560)), (5000, 2560));
+        assert_eq!(stretch((5120, 2880)), (5120, 2880), "a 16:9 5K display is not squashed");
+        assert_eq!(stretch((3840, 2160)), (3840, 2160));
         // Wider than the cap but narrower than 16:9: still stretched, to the cap.
-        assert_eq!(stretch((4096, 2560)), (4096, 2160));
+        assert_eq!(stretch((4096, 2560)), (3840, 2160));
         // Off, the frame is the source, never widened or stretched.
         assert_eq!(canvas_size(false, (1350, 1080)), (1350, 1080));
         assert_eq!(canvas_size(false, (1001, 777)), (1000, 776));
