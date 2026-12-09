@@ -1026,8 +1026,10 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     let src = "is-live=true do-timestamp=true format=time block=false max-bytes=0 max-buffers=2 leaky-type=downstream";
     let sink = "max-buffers=1 drop=true sync=false async=false";
     // Stretch fills the frame, so the scaler must not add black borders to keep the aspect;
-    // off, they stay, as before.
-    let borders = !s.stretch_16_9;
+    // off, they stay, as before. Only when something is actually stretched: for a 16:9
+    // source or a region the frame is the recorded part, and a window that shrinks is
+    // squashed without them but padded with black on the CPU path.
+    let borders = !(s.stretch_16_9 && s.input != s.area);
     // The compositor makes pictures at the frame rate (its inputs are live), the webcam's newest on
     // the screen's newest.
     let recorded = match s.overlay {
