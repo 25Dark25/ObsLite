@@ -1032,7 +1032,7 @@ impl App {
         // even-sized, so an odd-sized source loses its last row or column by cropping:
         // crop the snapshot to the recorded size first, or the resize would resample
         // the whole picture and blur it.
-        if self.config.stretch_16_9 && area.is_none() {
+        if self.stretch_applies(Some(session), Some((width, height))) {
             let even = (width & !1, height & !1);
             if (width, height) != even {
                 rgba = capture::crop_rgba(&rgba, width, Region { x: 0, y: 0, width: even.0, height: even.1 });
@@ -1496,6 +1496,19 @@ impl App {
         });
     }
 
+    /// Whether Stretch to 16:9 applies to a frame of `size` from `session`: the checkbox is
+    /// on, no region is set or being picked, and, while recording, the frame is the size the
+    /// recording was set up for. The preview and the screenshot use the same check, as the
+    /// recording does.
+    fn stretch_applies(&self, session: Option<&Session>, size: Option<(u32, u32)>) -> bool {
+        self.config.stretch_16_9
+            && self.config.region.is_none()
+            && !self.picking_region
+            && session.and_then(Session::recorded_area).is_none_or(|area| {
+                size.is_some_and(|s| (s.0 & !1, s.1 & !1) == area)
+            })
+    }
+
     fn preview_area(&mut self, ui: &mut egui::Ui) {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let (source, stretch) = {
@@ -1507,12 +1520,7 @@ impl App {
             // recording, the stretch applies only while the frame is the size the recording
             // was set up for, as the recording does: a window resized during the recording
             // is fitted, not stretched.
-            let stretch = self.config.stretch_16_9
-                && self.config.region.is_none()
-                && !self.picking_region
-                && session.and_then(Session::recorded_area).is_none_or(|area| {
-                    source.is_some_and(|s| (s.0 & !1, s.1 & !1) == area)
-                });
+            let stretch = self.stretch_applies(session, source);
             (source, stretch)
         };
         let preview_source = if stretch {
