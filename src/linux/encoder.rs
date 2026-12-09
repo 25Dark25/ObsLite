@@ -702,26 +702,12 @@ fn stretch_row_h(
 
 /// Blends two horizontally stretched rows into `dst` bytes: per channel,
 /// (top * wy0 + bot * wy1 + 0x8000) >> 16, the same rounding as the per-pixel blend.
-/// Four u16 lanes per pixel at once, in u64, the same trick as `blend_px`: the even lanes
-/// (channels 0 and 2) and the odd lanes (1 and 3) are blended separately, so the lanes
-/// never carry into each other and the blend vectorizes. The weights sum to 256, so no
-/// lane exceeds 255 after the shift.
+/// Kept byte by byte: on this toolchain the plain loop vectorizes, and the u64-lane
+/// version measured slower in release (portrait 1440x2560 -> 3840x2160: 70 ms vs 61 ms),
+/// while the identity-width skip below is what makes the tall case fast.
 fn blend_rows(top: &[u16], bot: &[u16], wy0: u32, wy1: u32, dst: &mut [u8]) {
-    let wy0 = wy0 as u64;
-    let wy1 = wy1 as u64;
-    const ROUND: u64 = 0x0000_8000_0000_8000;
-    let (top_pixels, _) = top.as_chunks::<4>();
-    let (bot_pixels, _) = bot.as_chunks::<4>();
-    let (dst_pixels, _) = dst.as_chunks_mut::<4>();
-    for ((t, b), d) in top_pixels.iter().zip(bot_pixels.iter()).zip(dst_pixels.iter_mut()) {
-        let t = u64::from(t[0]) | (u64::from(t[1]) << 16) | (u64::from(t[2]) << 32) | (u64::from(t[3]) << 48);
-        let b = u64::from(b[0]) | (u64::from(b[1]) << 16) | (u64::from(b[2]) << 32) | (u64::from(b[3]) << 48);
-        let even = (t & 0x0000_FFFF_0000_FFFF) * wy0 + (b & 0x0000_FFFF_0000_FFFF) * wy1 + ROUND;
-        let odd = ((t >> 16) & 0x0000_FFFF_0000_FFFF) * wy0
-            + ((b >> 16) & 0x0000_FFFF_0000_FFFF) * wy1
-            + ROUND;
-        let packed = ((even >> 16) & 0x00FF_00FF) | (((odd >> 16) & 0x00FF_00FF) << 8);
-        *d = (packed as u32).to_ne_bytes();
+    for ((&t, &b), d) in top.iter().zip(bot.iter()).zip(dst.iter_mut()) {
+        *d = ((u32::from(t) * wy0 + u32::from(b) * wy1 + 0x8000) >> 16) as u8;
     }
 }
 
@@ -731,8 +717,15 @@ fn blend_rows(top: &[u16], bot: &[u16], wy0: u32, wy1: u32, dst: &mut [u8]) {
 fn expand_row(frame: &FrameRef, origin: (u32, u32), src_y: usize, out: &mut [u16]) {
     let (ox, oy) = (origin.0 as usize, origin.1 as usize);
     let start = (oy + src_y) * frame.stride + ox * 4;
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = u16::from(*frame.data.get(start + i).unwrap_or(&0)) * 256;
+    let end = (start + out.len()).min(frame.data.len());
+    let row = frame.data.get(start..end).unwrap_or(&[]);
+    for (o, &b) in out.iter_mut().zip(row.iter()) {
+        *o = u16::from(b) * 256;
+    }
+    // A row shorter than the buffer (never in a recording, the area is inside the
+    // frame) reads as black.
+    for o in &mut out[row.len()..] {
+        *o = 0;
     }
 }
 
