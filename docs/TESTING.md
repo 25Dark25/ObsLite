@@ -25,6 +25,7 @@ cargo test --locked
 | `media::a_recording_without_frames_is_an_error` | Stopping a recording before any frame reports an error instead of an empty file. |
 | `media::audio_waiting_for_the_first_keyframe_reports_a_write_failure` | A write failure in audio buffered before the first keyframe fails the recording immediately and is reported at stop even if later writes recover; the partial file is still finalized. |
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
+| `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
@@ -55,6 +56,7 @@ cargo test --locked
 | `audio::inputs_adding_up_past_full_scale_are_limited_not_clipped` | Two inputs that add up to 1.4 are brought within full scale with one steady gain, so the wave keeps its shape (a 50 Hz tone: the gain must not wobble from cycle to cycle). |
 | `audio::a_mix_within_full_scale_is_untouched` | The limiter leaves a mix that fits exactly as it is. |
 | `audio::drops_oldest_samples_beyond_latency_bound` | A backed-up input drops its oldest samples instead of drifting. |
+| `config::stretch_to_16_by_9_widens_only_narrower_sources` | Stretch to 16:9 widens any source narrower than 16:9 to the 16:9 frame at its height (including 4:3 and odd sizes), leaves a 16:9 or wider source alone (also a 5120x2880 one), and scales a portrait frame or one wider than 3840 but narrower than 16:9 (4096x2560) down to 3840x2160, the tallest 16:9 frame within the 36864 macroblocks H.264 level 5.1/5.2 allows; off, the frame is the source, never widened. |
 | `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits. |
 | `config::resolution_scales_down_only_and_keeps_aspect` | Output scaling never upscales and keeps even dimensions and aspect ratio. |
 | `config::missing_fields_fall_back_to_defaults` | An old or partial `settings.json` still loads. |
@@ -85,6 +87,8 @@ cargo test --locked
 | `i18n::fill_puts_the_arguments_in_order` / `i18n::a_translated_format_fills_its_holes` | A translated text with `{}` and `{:.1}` holes gets its values in order. |
 | `app::chinese_or_japanese_without_a_font_shows_in_english` | With no system font for Japanese or Chinese, obs-lite shows in English and says why; other languages need no extra font. |
 | `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). |
+| `linux::encoder::stretch_fills_the_frame_as_the_resize_does` | Linux only: a frame stretched into the wider canvas matches the bilinear resize of the same picture, and a region stretches from where it starts. |
+| `linux::encoder::stretch_matches_the_resize_on_a_wide_frame` | Linux only: the stretch matches the resize within 2 bytes on a 1350x1080 frame to 1920x1080, on an odd 1351x1081 frame to 1921x1081, on a tall 3840x2400 frame scaled down to 3840x2160, and on a portrait 1440x2560 frame scaled to 3840x2160. |
 | `linux::encoder::a_region_is_copied_and_what_is_missing_is_black` | Linux only: a region (or a shrunk window) is copied into the canvas, padded with black. |
 | `linux::encoder::the_webcam_is_pasted_in_place` | Linux only: the webcam picture lands in its rectangle. |
 | `linux::encoder::packet_times_discount_the_encoders_offset` | Linux only: packet times ignore the 1000-hour offset GStreamer video encoders add, so audio is not dropped from files. |

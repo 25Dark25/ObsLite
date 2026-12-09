@@ -51,6 +51,8 @@ const SOURCE_COPIES: u32 = 10;
 pub struct EncoderSettings {
     /// Top-left corner of the recorded part of each frame (a region), and its size.
     pub origin: (u32, u32),
+    /// The recorded part of each frame, before Stretch to 16:9 widens it.
+    pub area: (u32, u32),
     pub input: (u32, u32),
     pub output: (u32, u32),
     pub fps: u32,
@@ -58,6 +60,8 @@ pub struct EncoderSettings {
     pub audio: bool,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
+    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    pub stretch_16_9: bool,
     /// The pictures hold red first (RGBx, as some desktops send them) instead of blue (BGRx).
     pub red_first: bool,
     /// The first frame, if frames come on the GPU (DMA-BUFs, see `push_gpu_frame`).
@@ -96,8 +100,14 @@ struct Inner {
     stop: AtomicBool,
     fps: u64,
     origin: (u32, u32),
+    /// The recorded part of each frame, before Stretch to 16:9 widens it.
+    area: (u32, u32),
     input: (u32, u32),
     output_size: (u32, u32),
+    /// The stretch blend map for this recording, worked out once when the encoder is
+    /// created: the area and the stretched size never change during a recording, so
+    /// there is nothing to look up on every frame.
+    stretch_map: Option<Arc<StretchMap>>,
     video_src: gst_app::AppSrc,
     /// The video pipeline, to notice when it fails.
     video: gst::Pipeline,
@@ -133,6 +143,43 @@ pub struct Encoder {
     name: String,
 }
 
+/// A handle to the encoder's frame-pushing state: pushing a frame through it needs only
+/// the pictures lock, not the lock that guards the encoder itself, so the stretch inside
+/// `push_frame` no longer makes the audio mixer, the webcam and the UI wait on it.
+pub(crate) struct PushHandle(Arc<Inner>);
+
+impl PushHandle {
+    pub(crate) fn push_frame(&self, frame: &FrameRef) {
+        self.0.push_frame(frame);
+    }
+}
+
+impl Inner {
+    /// Draws the recorded part of a captured frame onto a picture nothing reads, which becomes
+    /// the newest. With none free (the encoder far behind) the frame is skipped.
+    fn push_frame(&self, frame: &FrameRef) {
+        let size = (self.input.0 as usize * self.input.1 as usize * 4, self.input);
+        let mut pictures = self.pictures.lock().unwrap();
+        let Some(free) = free_picture(&mut pictures, size.0) else { return };
+        let picture = Arc::get_mut(&mut pictures[free]).expect("nothing else holds a free picture");
+        // Stretch widens the recorded part to the frame; anything else is a plain copy.
+        // The stretch applies only while the frame is the size the recording was set up
+        // for, as on Windows: a window resized during the recording is drawn like
+        // without Stretch, so a wider one is not cut off and a smaller one gets no
+        // black from the stretch.
+        let frame_is_setup_size = (frame.size.0 & !1, frame.size.1 & !1) == self.area;
+        // The map exists exactly when Stretch widens: with it, stretch; without it, copy.
+        match (frame_is_setup_size, &self.stretch_map) {
+            (true, Some(map)) => {
+                stretch_region_mapped(frame, self.origin, self.area, picture, size.1, map)
+            }
+            _ => copy_region(frame, self.origin, picture, size.1),
+        }
+        *self.latest.lock().unwrap() = Some(Picture::Memory(pictures[free].clone()));
+        self.ready.store(true, Ordering::Release);
+    }
+}
+
 impl Encoder {
     /// Creates the encoder and starts `clock` (setting `started`); from then on the clock
     /// drives both video and audio.
@@ -147,7 +194,9 @@ impl Encoder {
                 let (name, _, h264) = h264_encoder(va, |_, fragment| encodes_on_gpu(frame, fragment, s.output))?;
                 let video = launch(&gpu_pipeline(&s, fps, &h264))?;
                 super::gpu::share_display(&video);
-                crop_on_the_way(&video, s.origin, s.input)?;
+                // The CPU path draws the recorded part (`area`); the GPU path crops to the
+                // same, not to the widened frame.
+                crop_on_the_way(&video, s.origin, s.area)?;
                 (format!("{name}, frames on the GPU"), video)
             }
             None => {
@@ -214,8 +263,14 @@ impl Encoder {
             stop: AtomicBool::new(false),
             fps: fps as u64,
             origin: s.origin,
+            area: s.area,
             input: s.input,
             output_size: s.output,
+            stretch_map: if s.stretch_16_9 && s.input != s.area {
+                Some(Arc::new(StretchMap::for_size(s.area, s.input)))
+            } else {
+                None
+            },
             video_src,
             video: video.clone(),
             h264: h264_element,
@@ -334,16 +389,9 @@ impl Encoder {
         self.inner.source.lock().unwrap().clone()
     }
 
-    /// Draws the recorded part of a captured frame onto a picture nothing reads, which becomes
-    /// the newest. With none free (the encoder far behind) the frame is skipped.
-    pub fn push_frame(&self, frame: &FrameRef) {
-        let size = (self.inner.input.0 as usize * self.inner.input.1 as usize * 4, self.inner.input);
-        let mut pictures = self.inner.pictures.lock().unwrap();
-        let Some(free) = free_picture(&mut pictures, size.0) else { return };
-        let picture = Arc::get_mut(&mut pictures[free]).expect("nothing else holds a free picture");
-        copy_region(frame, self.inner.origin, picture, size.1);
-        *self.inner.latest.lock().unwrap() = Some(Picture::Memory(pictures[free].clone()));
-        self.inner.ready.store(true, Ordering::Release);
+    /// A handle that pushes frames without holding the lock guarding this encoder.
+    pub(crate) fn push_handle(&self) -> PushHandle {
+        PushHandle(self.inner.clone())
     }
 
     /// Converts a frame on the GPU (a DMA-BUF) into the newest picture, there. The PipeWire
@@ -552,6 +600,233 @@ fn copy_region(frame: &FrameRef, origin: (u32, u32), canvas: &mut [u8], size: (u
     }
 }
 
+/// The blend map of a stretch: for each destination pixel, the two source pixels it
+/// blends on each axis and their weights (out of 256). Worked out once per frame size and
+/// reused for every frame of that size, so the per-frame work is integer math only: the
+/// old version recomputed a float bilinear blend per pixel, with a bounds check per tap,
+/// and took about 46 ms for a 1350x1080 frame to 1920x1080, against 0.3 ms for the plain
+/// copy. Stretch keeps the height, except when the source is taller than the cap: then
+/// the frame is scaled down, so the rows are a real map too, and the stretch below is
+/// separable.
+struct StretchMap {
+    /// (source x0, source x1, weight of x0, weight of x1) per destination column.
+    cols: Vec<(usize, usize, u32, u32)>,
+    /// (source y0, source y1, weight of y0, weight of y1) per destination row.
+    rows: Vec<(usize, usize, u32, u32)>,
+}
+
+impl StretchMap {
+    fn for_size(area: (u32, u32), size: (u32, u32)) -> Self {
+        Self {
+            cols: axis_map(area.0 as usize, size.0 as usize),
+            rows: axis_map(area.1 as usize, size.1 as usize),
+        }
+    }
+}
+
+/// One axis of the map: for each destination pixel, the two source pixels it blends and
+/// their weights (out of 256), at the centre of the pixel, as the bilinear resize does.
+fn axis_map(sw: usize, dw: usize) -> Vec<(usize, usize, u32, u32)> {
+    if sw == 0 || dw == 0 {
+        return Vec::new();
+    }
+    (0..dw)
+        .map(|x| {
+            // The source position of the destination pixel's centre, in 1/256 pixels.
+            let sx = (((2 * x + 1) as u64 * sw as u64 * 128 / dw as u64) as i64 - 128)
+                .clamp(0, (sw as i64 - 1) * 256);
+            let x0 = (sx / 256) as usize;
+            let frac = (sx % 256) as u32;
+            (x0, (x0 + 1).min(sw - 1), 256 - frac, frac)
+        })
+        .collect()
+}
+
+/// Blends two BGRx pixels: `a` with weight 256 - w and `b` with weight w, per byte,
+/// rounded, the same formula as the per-byte blend below, four bytes at once in 64-bit
+/// lanes. The two halves are computed separately because the byte products do not fit in
+/// 32 bits once added; the high half is shifted back up after rounding. Checked against
+/// the per-byte blend for every (a, b, w) combination: identical.
+fn blend_px(a: u32, b: u32, w: u32) -> u32 {
+    let a = a as u64;
+    let b = b as u64;
+    let w = w as u64;
+    let v = 256 - w;
+    let lo = ((b & 0x00FF00FF) * w + (a & 0x00FF00FF) * v + 0x00800080) >> 8 & 0x00FF00FF;
+    let hi = ((((b & 0xFF00FF00) >> 8) * w + ((a & 0xFF00FF00) >> 8) * v + 0x00800080) >> 8) << 8
+        & 0xFF00FF00;
+    (lo | hi) as u32
+}
+
+/// The horizontal blend of two pixels as u16 intermediates, four bytes at once in 64-bit
+/// lanes: byte c holds tap0 * weight0 + tap1 * weight1, at most 255 * 256, so the lanes
+/// never carry into each other. The low half holds bytes 0 and 2, the high half bytes 1
+/// and 3, each as a u16.
+fn blend_row(a: u32, b: u32, wx0: u32, wx1: u32) -> (u64, u64) {
+    let a = a as u64;
+    let b = b as u64;
+    let wx0 = wx0 as u64;
+    let wx1 = wx1 as u64;
+    let lo = (a & 0x00FF00FF) * wx0 + (b & 0x00FF00FF) * wx1;
+    let hi = ((a & 0xFF00FF00) >> 8) * wx0 + ((b & 0xFF00FF00) >> 8) * wx1;
+    (lo, hi)
+}
+
+/// Horizontally stretches source row `src_y` into `out`, one u16 per channel, for the
+/// destination columns in `cols`. The row must lie inside the frame.
+fn stretch_row_h(
+    frame: &FrameRef,
+    origin: (u32, u32),
+    src_y: usize,
+    cols: &[(usize, usize, u32, u32)],
+    out: &mut [u16],
+) {
+    let ox = origin.0 as usize;
+    let oy = origin.1 as usize;
+    let row = &frame.data[(oy + src_y) * frame.stride..];
+    let (pixels, _) = row.as_chunks::<4>();
+    for (i, &(x0, x1, wx0, wx1)) in cols.iter().enumerate() {
+        let (lo, hi) = blend_row(
+            u32::from_ne_bytes(pixels[ox + x0]),
+            u32::from_ne_bytes(pixels[ox + x1]),
+            wx0,
+            wx1,
+        );
+        out[i * 4] = lo as u16;
+        out[i * 4 + 1] = hi as u16;
+        out[i * 4 + 2] = (lo >> 16) as u16;
+        out[i * 4 + 3] = (hi >> 16) as u16;
+    }
+}
+
+/// Blends two horizontally stretched rows into `dst` bytes: per channel,
+/// (top * wy0 + bot * wy1 + 0x8000) >> 16, the same rounding as the per-pixel blend.
+/// Byte by byte, as the plain loop vectorizes.
+fn blend_rows(top: &[u16], bot: &[u16], wy0: u32, wy1: u32, dst: &mut [u8]) {
+    for ((&t, &b), d) in top.iter().zip(bot.iter()).zip(dst.iter_mut()) {
+        *d = ((u32::from(t) * wy0 + u32::from(b) * wy1 + 0x8000) >> 16) as u8;
+    }
+}
+
+/// Blends two source rows straight into `dst` bytes, for when the widths match and the
+/// column map is the identity: (top * wy0 + bot * wy1 + 128) >> 8 per channel, which is
+/// exactly what the horizontal pass (each byte times 256) and `blend_rows` give. In u16,
+/// which vectorizes about four times faster than u32: the weights add up to 256, so the
+/// sum is at most 255 * 256 + 128 and fits.
+fn blend_source_rows(top: &[u8], bot: &[u8], wy0: u32, wy1: u32, dst: &mut [u8]) {
+    let (wy0, wy1) = (wy0 as u16, wy1 as u16);
+    for ((&t, &b), d) in top.iter().zip(bot.iter()).zip(dst.iter_mut()) {
+        *d = ((u16::from(t) * wy0 + u16::from(b) * wy1 + 128) >> 8) as u8;
+    }
+}
+
+/// The slot holding source row `row`, stretched horizontally into it if it is not there
+/// yet. Rows only move forward, so a slot holding an older row is dead and is reused.
+fn stretch_row_slot(
+    frame: &FrameRef,
+    origin: (u32, u32),
+    row: usize,
+    cols: &[(usize, usize, u32, u32)],
+    rows: &mut [Vec<u16>; 2],
+    rows_at: &mut [usize; 2],
+) -> usize {
+    if rows_at[0] == row {
+        return 0;
+    }
+    if rows_at[1] == row {
+        return 1;
+    }
+    let slot = match (rows_at[0], rows_at[1]) {
+        (usize::MAX, _) => 0,
+        (_, usize::MAX) => 1,
+        (a, b) => {
+            if a < b {
+                0
+            } else {
+                1
+            }
+        }
+    };
+    stretch_row_h(frame, origin, row, cols, &mut rows[slot]);
+    rows_at[slot] = row;
+    slot
+}
+
+/// Draws the `area`-sized part of `frame` starting at `origin` stretched to fill `canvas`
+/// (`size`, BGRx), bilinearly, as the GPU scaler does on Windows: a source narrower than
+/// 16:9 fills the 16:9 frame instead of leaving black bars at its sides. The frame must
+/// cover the area. Only the tests use this helper; production code calls
+/// `stretch_region_mapped` with the map built when the encoder starts.
+#[cfg(test)]
+fn stretch_region(
+    frame: &FrameRef,
+    origin: (u32, u32),
+    area: (u32, u32),
+    canvas: &mut [u8],
+    size: (u32, u32),
+) {
+    stretch_region_mapped(
+        frame,
+        origin,
+        area,
+        canvas,
+        size,
+        &StretchMap::for_size(area, size),
+    );
+}
+
+/// The same, with the blend map worked out once for this frame size. The frame must cover
+/// the area: the recording calls it only for frames of the size it was set up for.
+fn stretch_region_mapped(
+    frame: &FrameRef,
+    origin: (u32, u32),
+    area: (u32, u32),
+    canvas: &mut [u8],
+    size: (u32, u32),
+    map: &StretchMap,
+) {
+    let (ox, oy) = (origin.0 as usize, origin.1 as usize);
+    let (dw, dh) = (size.0 as usize, size.1 as usize);
+    let stride = frame.stride;
+    if dh == area.1 as usize {
+        // The heights match, so each row blends only along itself, four bytes at once.
+        for (y, _) in map.rows.iter().enumerate() {
+            let src = &frame.data[(oy + y) * stride..];
+            let (row_pixels, _) = src.as_chunks::<4>();
+            let (dst, _) = canvas[y * dw * 4..(y + 1) * dw * 4].as_chunks_mut::<4>();
+            for (&(x0, x1, _, w1), px) in map.cols.iter().zip(dst.iter_mut()) {
+                *px = blend_px(
+                    u32::from_ne_bytes(row_pixels[ox + x0]),
+                    u32::from_ne_bytes(row_pixels[ox + x1]),
+                    w1,
+                )
+                .to_ne_bytes();
+            }
+        }
+        return;
+    }
+    // The heights differ (a source taller than the cap is scaled down). When the widths
+    // match, only the rows are blended, straight from the frame.
+    if area.0 as usize == dw {
+        let row = |y: usize| &frame.data[(oy + y) * stride + ox * 4..][..dw * 4];
+        for (y, &(y0, y1, wy0, wy1)) in map.rows.iter().enumerate() {
+            blend_source_rows(row(y0), row(y1), wy0, wy1, &mut canvas[y * dw * 4..(y + 1) * dw * 4]);
+        }
+        return;
+    }
+    // Otherwise stretch separably, a horizontal pass into two reused row buffers, then a
+    // vertical blend. Each source row is stretched once: the rows only move forward, so a
+    // buffer that held the previous row is reused when the next one needs it.
+    let mut rows = [vec![0u16; dw * 4], vec![0u16; dw * 4]];
+    let mut rows_at = [usize::MAX; 2];
+    for (y, &(y0, y1, wy0, wy1)) in map.rows.iter().enumerate() {
+        let top = stretch_row_slot(frame, origin, y0, &map.cols, &mut rows, &mut rows_at);
+        let bot = stretch_row_slot(frame, origin, y1, &map.cols, &mut rows, &mut rows_at);
+        let dst = &mut canvas[y * dw * 4..(y + 1) * dw * 4];
+        blend_rows(&rows[top], &rows[bot], wy0, wy1, dst);
+    }
+}
+
 /// A picture of `bytes` nothing else holds (not the newest, not one the encoder still has),
 /// made if there are fewer than `MAX_PICTURES`.
 fn free_picture(pictures: &mut Vec<Arc<Vec<u8>>>, bytes: usize) -> Option<usize> {
@@ -654,6 +929,12 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     let surfaces = surface_caps(s.output);
     let src = "is-live=true do-timestamp=true format=time block=false max-bytes=0 max-buffers=2 leaky-type=downstream";
     let sink = "max-buffers=1 drop=true sync=false async=false";
+    // Stretch fills the frame, so the scaler must not add black borders to keep the aspect;
+    // off, they stay, as before. Only when something is actually stretched: for a 16:9
+    // source or a region the frame is the recorded part. VA-API reads add-borders only when
+    // the frame size changes, so it is set once here: a window resized during a stretched
+    // recording stays stretched to fill on this path.
+    let borders = !(s.stretch_16_9 && s.input != s.area);
     // The compositor makes pictures at the frame rate (its inputs are live), the webcam's newest on
     // the screen's newest.
     let recorded = match s.overlay {
@@ -665,7 +946,7 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     };
     format!(
         "appsrc name=frames {src} ! tee name=t \
-         t. ! vapostproc name=crop add-borders=true {recorded} ! appsink name=surfaces {sink} \
+         t. ! vapostproc name=crop add-borders={borders} {recorded} ! appsink name=surfaces {sink} \
          t. ! videorate drop-only=true max-rate={SOURCE_COPIES} ! vapostproc \
             ! video/x-raw(memory:VAMemory),format=BGRA ! appsink name=sources {sink} \
          appsrc name=src is-live=true format=time block=false caps=\"{surfaces},framerate={fps}/1\" \
@@ -673,9 +954,9 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     )
 }
 
-/// Crops each frame reaching `crop` in `pipeline` to the recorded part (`input` from `origin`),
+/// Crops each frame reaching `crop` in `pipeline` to the recorded part (`area` from `origin`),
 /// for that branch only: the whole frames are kept too.
-fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), input: (u32, u32)) -> Result<(), String> {
+fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), area: (u32, u32)) -> Result<(), String> {
     let pad = by_name::<gst::Element>(pipeline, "crop")?.static_pad("sink").ok_or("no crop pad")?;
     pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
         let frame = pad.current_caps().and_then(|caps| {
@@ -683,7 +964,7 @@ fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), input: (u32, u3
             Some((s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32))
         });
         let (Some(frame), Some(buffer)) = (frame, info.buffer_mut()) else { return gst::PadProbeReturn::Ok };
-        match crop(frame, origin, input) {
+        match crop(frame, origin, area) {
             Crop::Whole => {}
             // PipeWire may have put a crop on the frame already (GNOME does on every one), and
             // VA-API uses the first: that one is set, not a second one added.
@@ -1021,6 +1302,69 @@ mod tests {
     }
 
     #[test]
+    fn stretch_fills_the_frame_as_the_resize_does() {
+        // A 4×2 frame, each pixel numbered in its first byte, rows padded.
+        let stride = 4 * 4 + 4;
+        let mut data = vec![0xEE; stride * 2];
+        for y in 0..2 {
+            for x in 0..4 {
+                data[y * stride + x * 4..y * stride + x * 4 + 4].fill((y * 4 + x) as u8 + 1);
+            }
+        }
+        let frame = FrameRef { data: &data, size: (4, 2), stride };
+        // Stretched 4×2 to 8×2: the same picture `camera::resize` makes of the packed frame.
+        let mut canvas = vec![0x55; 8 * 2 * 4];
+        stretch_region(&frame, (0, 0), (4, 2), &mut canvas, (8, 2));
+        let packed: Vec<u8> = (0..2).flat_map(|y| data[y * stride..y * stride + 4 * 4].to_vec()).collect();
+        assert_eq!(canvas, camera::resize(&packed, (4, 2), (8, 2)));
+        // A region starting at (2, 0): the stretch starts there, not at the frame's edge.
+        let mut canvas = vec![0x55; 4 * 2 * 4];
+        stretch_region(&frame, (2, 0), (2, 2), &mut canvas, (4, 2));
+        let region: Vec<u8> = (0..2).flat_map(|y| data[y * stride + 2 * 4..y * stride + 4 * 4].to_vec()).collect();
+        assert_eq!(canvas, camera::resize(&region, (2, 2), (4, 2)));
+    }
+
+    #[test]
+    fn stretch_matches_the_resize_on_a_wide_frame() {
+        // A wide frame, an odd size, a tall frame scaled down to the cap, and a portrait
+        // frame where both axes change: the stretch must match the resize within 2, the
+        // fixed-point weights differing from the float ones by at most 1/256 per tap.
+        for (sw, sh, dw, dh) in [
+            (1350, 1080, 1920, 1080),
+            (1351, 1081, 1921, 1081),
+            (3840, 2400, 3840, 2160),
+            (1440, 2560, 3840, 2160),
+        ] {
+            let stride = sw * 4;
+            let data: Vec<u8> = (0..stride * sh).map(|i| (i % 251) as u8).collect();
+            let frame = FrameRef {
+                data: &data,
+                size: (sw as u32, sh as u32),
+                stride,
+            };
+            let mut canvas = vec![0u8; dw * dh * 4];
+            stretch_region(
+                &frame,
+                (0, 0),
+                (sw as u32, sh as u32),
+                &mut canvas,
+                (dw as u32, dh as u32),
+            );
+            let expected = camera::resize(&data, (sw as u32, sh as u32), (dw as u32, dh as u32));
+            let worst = canvas
+                .iter()
+                .zip(expected.iter())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(
+                worst <= 2,
+                "{sw}x{sh} to {dw}x{dh}: worst byte difference {worst}"
+            );
+        }
+    }
+
+    #[test]
     fn a_picture_is_drawn_on_again_only_once_nothing_reads_it() {
         let mut pictures = Vec::new();
         // Each one drawn on is held (as the newest, then by the encoder) before the next.
@@ -1135,12 +1479,15 @@ mod tests {
         outputs.lock().unwrap().start_file(path.clone());
         let settings = EncoderSettings {
             origin,
+            // These recordings take the whole frame or a region as it is: no stretch.
+            area: input,
             input,
             output: input,
             fps: 30,
             bitrate: 2_000_000,
             audio: false,
             overlay: webcam.map(|_| Place { x: 0.0, y: 0.0, width: 0.2 }),
+            stretch_16_9: false,
             red_first: false,
             gpu: Some(frames[0].clone()),
         };

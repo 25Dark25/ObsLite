@@ -70,6 +70,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("No camera found", "找不到攝影機"),
     ("Add source", "新增來源"),
     ("Capture Cursor", "擷取游標"),
+    ("Stretch to 16:9", "拉伸到 16:9"),
     ("Select Region…", "選擇範圍…"),
     ("Record Whole Source", "錄製整個來源"),
     ("Remove Application Audio", "移除應用程式音訊"),

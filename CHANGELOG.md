@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`obs-lite-<version>.sigstore.json`), to verify the files without asking GitHub for it, and an
   SBOM in CycloneDX format for Windows and for Linux (`*.cdx.json`) listing the crates compiled
   in, with their versions, licenses and hashes.
+- A Stretch to 16:9 checkbox (right-click the source, next to Capture Cursor). It widens a
+  source narrower than 16:9 to fill the 16:9 frame at its height, so a narrower display records
+  with no black bars at its sides. It is one setting for all sources. A window resized during
+  the recording is shown as without Stretch, except on Linux with a GPU, where it stays
+  stretched. The widened frame is at most 3840x2160, which hardware encoders take at 60 fps.
 
 ### Fixed
 

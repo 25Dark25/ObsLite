@@ -86,6 +86,8 @@ pub struct AudioApp {
 pub struct RecordConfig {
     pub quality: Quality,
     pub resolution: Resolution,
+    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    pub stretch_16_9: bool,
     pub audio: bool,
     pub region: Option<Region>,
     pub overlay: Option<Place>,

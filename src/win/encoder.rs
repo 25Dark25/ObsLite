@@ -44,6 +44,8 @@ const IN_FLIGHT: usize = 4;
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
 pub struct EncoderSettings {
+    /// The recorded part of the source, the frame the recording was set up for.
+    pub area: (u32, u32),
     pub input: (u32, u32),
     pub output: (u32, u32),
     pub fps: u32,
@@ -51,6 +53,8 @@ pub struct EncoderSettings {
     pub audio: bool,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
+    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    pub stretch_16_9: bool,
 }
 
 /// A scaler and the frame size it was made for; no scaler if the GPU cannot scale.
@@ -226,6 +230,8 @@ pub struct Encoder {
     inner: Arc<Inner>,
     audio_tx: Option<Sender<Vec<u8>>>,
     threads: Vec<JoinHandle<()>>,
+    /// The recorded part of the source, the frame the recording was set up for.
+    area: (u32, u32),
     input: (u32, u32),
     device: Com<ID3D11Device>,
     /// Where the webcam goes; it can move while recording (see `set_overlay_place`).
@@ -233,6 +239,8 @@ pub struct Encoder {
     overlay_texture: Mutex<Option<Overlay>>,
     /// For frames of another size than the recording (a resized window).
     scaler: Mutex<Option<SizedScaler>>,
+    /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    stretch_16_9: bool,
     /// Name of the H.264 encoder in use, for diagnostics.
     encoder_name: String,
     /// Dropped last, after everything that uses Media Foundation.
@@ -327,11 +335,13 @@ impl Encoder {
             inner,
             audio_tx: s.audio.then_some(audio_tx),
             threads,
+            area: s.area,
             input: s.input,
             device: Com(device.clone()),
             overlay: Mutex::new(s.overlay),
             overlay_texture: Mutex::new(None),
             scaler: Mutex::new(None),
+            stretch_16_9: s.stretch_16_9,
             encoder_name,
             _media: media,
         })
@@ -373,13 +383,13 @@ impl Encoder {
         canvas.ready.store(true, Ordering::Release);
     }
 
-    /// Draws a `size`-sized frame scaled to fit the canvas; false if the GPU cannot. The scaler
-    /// is made again only when the size changes.
+    /// Draws a `size`-sized frame onto the canvas, placed by Stretch to 16:9 when on; false if
+    /// the GPU cannot. The scaler is made again only when the size changes.
     fn draw_scaled(&self, source: &ID3D11Texture2D, size: (u32, u32)) -> bool {
         let mut scaler = self.scaler.lock().unwrap();
         if scaler.as_ref().is_none_or(|(made_for, _)| *made_for != size) {
             let canvas = &self.inner.canvas.texture.0;
-            let made = Scaler::new(&self.device.0, canvas, size, self.input, fit(size, self.input)).ok().map(Com);
+            let made = Scaler::new(&self.device.0, canvas, size, self.input, place(size, self.input, self.stretch_16_9, self.area)).ok().map(Com);
             *scaler = Some((size, made));
         }
         let Some((_, Some(scaler))) = scaler.as_ref() else { return false };
@@ -466,6 +476,27 @@ impl Drop for Encoder {
                 let _ = file.finish();
             }
         }
+    }
+}
+
+/// Where a `size`-sized frame goes on a `canvas`-sized one: scaled down to fit, never
+/// up, centred (the current behaviour); with Stretch to 16:9 on, the whole canvas, stretching
+/// non-uniformly when the shapes differ, as in OBS's Transform > Stretch to 16:9, but only
+/// for the frame the recording was set up for (`area`). A window resized while recording
+/// no longer matches it, and filling the canvas would squash a widened window or blow up
+/// a shrunk one, so it is fitted like Fit instead and keeps its shape. The frame size is
+/// made even before the comparison: `area` is always even, so an odd-sized window matches
+/// the setup size it is.
+fn place(size: (u32, u32), canvas: (u32, u32), stretch: bool, area: (u32, u32)) -> RECT {
+    if stretch && (size.0 & !1, size.1 & !1) == area {
+        RECT {
+            left: 0,
+            top: 0,
+            right: canvas.0 as i32,
+            bottom: canvas.1 as i32,
+        }
+    } else {
+        fit(size, canvas)
     }
 }
 
@@ -802,5 +833,45 @@ mod tests {
         assert_eq!(rect(fit((1280, 1440), canvas)), (320, 0, 960, 720), "taller: bands at the sides");
         assert_eq!(rect(fit((640, 360), canvas)), (320, 180, 960, 540), "smaller: centred, not enlarged");
         assert_eq!(rect(fit((1600, 500), canvas)), (0, 160, 1280, 560), "wider than the canvas only: 1280 × 400");
+    }
+
+    #[test]
+    fn stretch_to_screen_fills_the_whole_canvas() {
+        let canvas = (1920, 1080);
+        let area = (1350, 1080);
+        assert_eq!(
+            rect(place((1350, 1080), canvas, true, area)),
+            (0, 0, 1920, 1080)
+        );
+        // An odd-sized window: the frame is made even before it is compared with the
+        // setup size, so it is stretched like the even frame it is.
+        assert_eq!(
+            rect(place((1351, 1081), canvas, true, area)),
+            (0, 0, 1920, 1080)
+        );
+        assert_eq!(
+            rect(place((2560, 1440), canvas, true, (2560, 1440))),
+            (0, 0, 1920, 1080)
+        );
+        assert_eq!(
+            rect(place((1350, 1080), canvas, false, area)),
+            (285, 0, 1635, 1080),
+            "fit centres the narrower source"
+        );
+        assert_eq!(
+            rect(place((640, 360), canvas, false, (640, 360))),
+            (640, 360, 1280, 720),
+            "fit never enlarges"
+        );
+        // A portrait source on its 16:9 frame, capped at 3840x2160 by the macroblock budget.
+        assert_eq!(
+            rect(place((1440, 2560), (3840, 2160), true, (1440, 2560))),
+            (0, 0, 3840, 2160)
+        );
+        // A window resized while recording no longer matches the setup size: it is fitted,
+        // not stretched to fill, so a widened window is not squashed and a shrunk one is
+        // not blown up.
+        assert_eq!(rect(place((1600, 1080), canvas, true, area)), (160, 0, 1760, 1080), "widened window fitted, centred");
+        assert_eq!(rect(place((1000, 1080), canvas, true, area)), (460, 0, 1460, 1080), "shrunk window fitted, centred");
     }
 }

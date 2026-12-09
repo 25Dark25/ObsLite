@@ -189,8 +189,9 @@ impl Converter {
     }
 }
 
-/// Draws a picture of another size onto the canvas, scaled down to fit (never up), centred,
-/// with black around it: a window resized while it is recorded.
+/// Draws a picture of another size onto the canvas at its placed rect, scaled to fit and
+/// centred, with black around it when it is smaller: a window resized while it is recorded,
+/// or stretched to fill the canvas.
 pub struct Scaler {
     processor: Processor,
     /// The picture is copied here first: capture textures cannot be read by the video processor.

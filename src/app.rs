@@ -845,6 +845,7 @@ impl App {
             record: Some(RecordConfig {
                 quality: self.config.quality,
                 resolution: self.config.resolution,
+                stretch_16_9: self.config.stretch_16_9,
                 audio: !inputs.is_empty(),
                 region: self.config.region,
                 overlay: self.overlay(),
@@ -1025,6 +1026,23 @@ impl App {
         if let Some(region) = area {
             rgba = capture::crop_rgba(&rgba, width, region);
             (width, height) = (region.width, region.height);
+        }
+        // Stretch to 16:9 records the source stretched to the frame, so the screenshot
+        // shows that too, with the webcam placed as in the recording. The recording is
+        // even-sized, so an odd-sized source loses its last row or column by cropping:
+        // crop the snapshot to the recorded size first, or the resize would resample
+        // the whole picture and blur it.
+        if self.stretch_applies(Some(session), Some((width, height))) {
+            let even = (width & !1, height & !1);
+            if (width, height) != even {
+                rgba = capture::crop_rgba(&rgba, width, Region { x: 0, y: 0, width: even.0, height: even.1 });
+                (width, height) = even;
+            }
+            let frame = crate::config::canvas_size(true, (width, height));
+            if frame != (width, height) {
+                rgba = camera::resize(&rgba, (width, height), frame);
+                (width, height) = frame;
+            }
         }
         if let (Some(place), Some(camera)) = (self.overlay(), self.camera.as_ref())
             && let Some(frame) = camera.shared.latest.lock().unwrap().clone()
@@ -1478,9 +1496,38 @@ impl App {
         });
     }
 
+    /// Whether Stretch to 16:9 applies to a frame of `size` from `session`: the checkbox is
+    /// on, no region is set or being picked, and, while recording, the frame is the size the
+    /// recording was set up for. The preview and the screenshot use the same check, as the
+    /// recording does, except on Linux with a GPU, where a resized window stays stretched.
+    fn stretch_applies(&self, session: Option<&Session>, size: Option<(u32, u32)>) -> bool {
+        self.config.stretch_16_9
+            && self.config.region.is_none()
+            && !self.picking_region
+            && session.and_then(Session::recorded_area).is_none_or(|area| {
+                size.is_some_and(|s| (s.0 & !1, s.1 & !1) == area)
+            })
+    }
+
     fn preview_area(&mut self, ui: &mut egui::Ui) {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        let source = self.active_session().or(self.preview.as_ref()).and_then(Session::source_size);
+        let (source, stretch) = {
+            let session = self.active_session().or(self.preview.as_ref());
+            let source = session.and_then(Session::source_size);
+            // Stretch to 16:9 shows the source filling the frame, as the recording will; a
+            // region is pixel-exact and keeps the source shape, and one being picked is drawn
+            // on the source as it is, so the picked region is in source pixels. While
+            // recording, the stretch applies only while the frame is the size the recording
+            // was set up for, as the recording does: a window resized during the recording
+            // is shown as without Stretch (on Linux with a GPU the recording keeps stretching).
+            let stretch = self.stretch_applies(session, source);
+            (source, stretch)
+        };
+        let preview_source = if stretch {
+            source.map(|s| crate::config::canvas_size(true, s))
+        } else {
+            source
+        };
         let mut screenshot = false;
         response.context_menu(|ui| {
             if ui.button(tr!("Hacer captura de pantalla", "Take Screenshot")).clicked() {
@@ -1496,10 +1543,14 @@ impl App {
         }
         let painter = ui.painter_at(rect);
         let picture = self.texture.as_ref().map(|t| t.resolution());
-        let (canvas, pixels) = preview_canvas(rect, ui.ctx().pixels_per_point(), source, picture);
-        // Ask for a preview as sharp as it is drawn on screen (but never larger than the source).
+        let (canvas, _) = preview_canvas(rect, ui.ctx().pixels_per_point(), preview_source, picture);
+        // The capture thread makes the preview from the raw frame, so ask for the width the
+        // source is drawn at, not the stretched width: for a narrow source the stretched
+        // width asks it to read back and downscale up to three times more pixels than are
+        // drawn. (Without Stretch the two widths are the same.)
+        let (_, source_pixels) = preview_canvas(rect, ui.ctx().pixels_per_point(), source, picture);
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
-            session.shared.preview_width.store(pixels, Ordering::Relaxed);
+            session.shared.preview_width.store(source_pixels, Ordering::Relaxed);
         }
         painter.rect_filled(canvas, 0.0, Color32::BLACK);
         if !self.config.preview && !self.picking_region && self.selected.is_some() {
@@ -1519,16 +1570,20 @@ impl App {
         }
         let Some(source) = source.filter(|_| self.texture.is_some()) else { return };
         let area = self.config.region.and_then(|r| r.fit(source));
+        // The frame the recording is on: the region, or the whole source stretched to 16:9.
+        let frame = preview_source.unwrap_or(source);
         let camera = self.overlay().zip(self.camera_texture.as_ref().map(|t| (t.id(), t.resolution())));
         if let Some((place, (texture, size))) = camera
             && !self.picking_region
         {
-            // The overlay sits in the recorded area: the region, or the whole source.
-            let area = area.unwrap_or(Region { x: 0, y: 0, width: source.0, height: source.1 });
+            // The overlay sits in the recorded area, at the recording's size: the region, or
+            // the whole frame. Placed on the source, the stretch would squash it and move it,
+            // while the recording places it on the frame.
+            let area = area.unwrap_or(Region { x: 0, y: 0, width: frame.0, height: frame.1 });
             let at = camera::overlay_rect((area.width, area.height), (size[0] as u32, size[1] as u32), place);
-            let rect = region_rect(Region { x: area.x + at.0, y: area.y + at.1, width: at.2, height: at.3 }, canvas, source);
+            let rect = region_rect(Region { x: area.x + at.0, y: area.y + at.1, width: at.2, height: at.3 }, canvas, frame);
             painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            self.move_camera(ui, &painter, rect, at, (area.width, area.height), source.0 as f32 / canvas.width());
+            self.move_camera(ui, &painter, rect, at, (area.width, area.height), frame.0 as f32 / canvas.width());
         }
         if self.picking_region {
             self.pick_region(ui, &response, &painter, canvas, source);
@@ -1729,6 +1784,13 @@ impl App {
                     row.context_menu(|ui| {
                         if ui.checkbox(&mut self.config.cursor, tr!("Capturar el cursor", "Capture Cursor")).changed() {
                             self.restart_preview(&ctx);
+                        }
+                        // One checkbox: stretch a narrower source to the 16:9 frame, as in
+                        // OBS's Transform > Stretch to screen. A single global value, it stays
+                        // on when the source changes. The stretch is only applied when drawing,
+                        // so a repaint is enough, no restart of the preview.
+                        if ui.checkbox(&mut self.config.stretch_16_9, tr!("Estirar a 16:9", "Stretch to 16:9")).changed() {
+                            ctx.request_repaint();
                         }
                         ui.separator();
                         if ui.button(tr!("Seleccionar región…", "Select Region…")).clicked() {

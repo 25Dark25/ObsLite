@@ -59,6 +59,8 @@ pub struct Shared {
     pub outputs: Arc<Mutex<Outputs>>,
     /// Capture size and encoded size, known once the encoder exists.
     pub sizes: Mutex<Option<(Size, Size)>>,
+    /// The size the recording was set up for, known once the encoder exists.
+    pub recorded_area: Mutex<Option<(u32, u32)>>,
     /// The newest frame, for screenshots: PipeWire only sends frames when something changes.
     last_frame: Mutex<Option<gst::Sample>>,
     finished: AtomicBool,
@@ -78,6 +80,7 @@ impl Shared {
             encoder: Mutex::new(None),
             outputs: Arc::default(),
             sizes: Mutex::new(None),
+            recorded_area: Mutex::new(None),
             last_frame: Mutex::new(None),
             finished: AtomicBool::new(false),
             error: Mutex::new(None),
@@ -149,8 +152,12 @@ impl Handler {
 
         if self.record.is_some() {
             self.ensure_encoder(sample, size)?;
-            if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                enc.push_frame(&frame);
+            // Take the push handle out of the encoder's lock and release it before
+            // pushing: the stretch runs inside push_frame, and the audio mixer, the
+            // webcam and the UI take that lock every frame.
+            let handle = shared.encoder.lock().unwrap().as_ref().map(Encoder::push_handle);
+            if let Some(handle) = handle {
+                handle.push_frame(&frame);
             }
         }
 
@@ -181,25 +188,31 @@ impl Handler {
     /// The encoder for frames like `sample` (`size`), which starts the recording's clock.
     fn new_encoder(&mut self, sample: &gst::Sample, size: Size) -> Result<Encoder, String> {
         let rec = self.record.as_ref().ok_or("not recording")?;
-        let (origin, input) = match crate::capture::recorded_area(rec.region, size)? {
-            Some(r) => ((r.x, r.y), (r.width, r.height)),
-            None => ((0, 0), (size.0 & !1, size.1 & !1)),
+        // A region is pixel-exact, so the recording is the region itself; Stretch to 16:9
+        // only applies to the whole source, as on Windows.
+        let (origin, area, is_region) = match crate::capture::recorded_area(rec.region, size)? {
+            Some(r) => ((r.x, r.y), (r.width, r.height), true),
+            None => ((0, 0), (size.0 & !1, size.1 & !1), false),
         };
+        let input = if is_region { area } else { crate::config::canvas_size(rec.stretch_16_9, area) };
         let output = rec.resolution.apply(input);
         let settings = EncoderSettings {
             origin,
+            area,
             input,
             output,
             fps: self.fps,
             bitrate: rec.quality.bitrate(output.0, output.1, self.fps),
             audio: rec.audio,
             overlay: rec.overlay,
+            stretch_16_9: rec.stretch_16_9,
             red_first: red_first(sample),
             gpu: gpu::on_gpu(sample).then(|| sample.clone()),
         };
         let shared = &self.shared;
         let encoder = Encoder::new(settings, shared.clock.clone(), shared.encoder_ready.clone(), shared.outputs.clone())?;
         *shared.sizes.lock().unwrap() = Some((input, output));
+        *shared.recorded_area.lock().unwrap() = Some(area);
         Ok(encoder)
     }
 
@@ -309,6 +322,11 @@ impl Session {
     /// Size of the source, once a frame has arrived.
     pub fn source_size(&self) -> Option<(u32, u32)> {
         self.shared.last_frame.lock().unwrap().as_ref().and_then(frame_size)
+    }
+
+    /// The size the recording was set up for, once its encoder exists.
+    pub fn recorded_area(&self) -> Option<(u32, u32)> {
+        *self.shared.recorded_area.lock().unwrap()
     }
 
     /// The newest captured frame as RGBA pixels: (width, height, pixels).
@@ -541,7 +559,7 @@ mod tests {
     #[test]
     fn a_recording_takes_frames_on_the_gpu() {
         gst::init().unwrap();
-        let recording = |region, overlay| RecordConfig { quality: Quality::Medium, resolution: Resolution::Native, audio: false, region, overlay };
+        let recording = |region, overlay| RecordConfig { quality: Quality::Medium, resolution: Resolution::Native, stretch_16_9: false, audio: false, region, overlay };
         let handler = |record| Handler::new(Arc::new(Shared::new(None)), record, 30, 5);
         // Where VA-API can record them (not in CI), in as many formats as it reads, with a region
         // and the webcam too.

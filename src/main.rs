@@ -110,6 +110,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
             record: Some(capture::RecordConfig {
                 quality: config::Quality::Medium,
                 resolution,
+                stretch_16_9: false,
                 audio: true,
                 region,
                 overlay: webcam.then_some(camera::Place::default()),

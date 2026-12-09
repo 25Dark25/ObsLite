@@ -156,6 +156,8 @@ pub struct Shared {
     pub outputs: Arc<Mutex<Outputs>>,
     /// Capture size and encoded size, known once the encoder exists.
     pub sizes: Mutex<Option<(Size, Size)>>,
+    /// The size the recording was set up for, known once the encoder exists.
+    pub recorded_area: Mutex<Option<(u32, u32)>>,
     last_frame: Mutex<Option<Com<LastFrame>>>,
     repaint: Option<eframe::egui::Context>,
 }
@@ -173,6 +175,7 @@ impl Shared {
             encoder: Mutex::new(None),
             outputs: Arc::default(),
             sizes: Mutex::new(None),
+            recorded_area: Mutex::new(None),
             last_frame: Mutex::new(None),
             repaint,
         }
@@ -552,24 +555,29 @@ impl Sink {
             // Made outside the lock: the window, the mixer and the webcam take it every frame,
             // and starting the hardware encoder can take a moment.
             if shared.encoder.lock().unwrap().is_none() {
-                let input = match crate::capture::recorded_area(rec.region, full)? {
+                let (area, is_region) = match crate::capture::recorded_area(rec.region, full)? {
                     Some(r) => {
                         self.region = Some((r.x, r.y));
-                        (r.width, r.height)
+                        ((r.width, r.height), true)
                     }
-                    None => (full.0 & !1, full.1 & !1),
+                    None => ((full.0 & !1, full.1 & !1), false),
                 };
+                // A region is pixel-exact, so the recording is the region itself; the
+                // Stretch to 16:9 only applies to the whole source.
+                let input = if is_region { area } else { crate::config::canvas_size(rec.stretch_16_9, area) };
                 let output = rec.resolution.apply(input);
                 let fps = self.flags.fps;
                 let created = Encoder::new(
                     device,
                     EncoderSettings {
+                        area,
                         input,
                         output,
                         fps,
                         bitrate: rec.quality.bitrate(output.0, output.1, fps),
                         audio: rec.audio,
                         overlay: rec.overlay,
+                        stretch_16_9: rec.stretch_16_9,
                     },
                     shared.clock.clone(),
                     shared.encoder_ready.clone(),
@@ -577,6 +585,7 @@ impl Sink {
                 )?;
                 *shared.encoder.lock().unwrap() = Some(created);
                 *shared.sizes.lock().unwrap() = Some((input, output));
+                *shared.recorded_area.lock().unwrap() = Some(area);
             }
             if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
                 enc.push_frame(texture, full, self.region);
@@ -775,6 +784,11 @@ impl Session {
     /// Size of the source, once a frame has arrived.
     pub fn source_size(&self) -> Option<(u32, u32)> {
         self.shared.last_frame.lock().unwrap().as_ref().map(|l| l.0.size)
+    }
+
+    /// The size the recording was set up for, once its encoder exists.
+    pub fn recorded_area(&self) -> Option<(u32, u32)> {
+        *self.shared.recorded_area.lock().unwrap()
     }
 
     /// The newest captured frame as RGBA pixels: (width, height, pixels).

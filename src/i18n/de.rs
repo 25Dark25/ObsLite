@@ -76,6 +76,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("No camera found", "Keine Kamera gefunden"),
     ("Add source", "Quelle hinzufügen"),
     ("Capture Cursor", "Mauszeiger aufnehmen"),
+    ("Stretch to 16:9", "Auf 16:9 strecken"),
     ("Select Region…", "Bereich auswählen…"),
     ("Record Whole Source", "Ganze Quelle aufnehmen"),
     ("Remove Application Audio", "Anwendungsaudio entfernen"),

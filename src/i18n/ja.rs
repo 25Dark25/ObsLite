@@ -73,6 +73,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("No camera found", "カメラが見つかりません"),
     ("Add source", "ソースを追加"),
     ("Capture Cursor", "カーソルをキャプチャ"),
+    ("Stretch to 16:9", "16:9 に引き伸ばす"),
     ("Select Region…", "範囲を選択…"),
     ("Record Whole Source", "ソース全体を録画"),
     ("Remove Application Audio", "アプリケーション音声を削除"),
