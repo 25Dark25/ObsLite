@@ -47,6 +47,7 @@ pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 impl Language {
     /// In the order Settings lists them.
     pub const ALL: [Self; 12] = [
+        Self::Arabic,
         Self::German,
         Self::English,
         Self::Spanish,
@@ -58,7 +59,6 @@ impl Language {
         Self::Japanese,
         Self::ChineseSimplified,
         Self::ChineseTraditional,
-        Self::Arabic,
     ];
 
     /// The system display language; English when Obs Lite does not have it.
