@@ -149,8 +149,12 @@ impl Handler {
 
         if self.record.is_some() {
             self.ensure_encoder(sample, size)?;
-            if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                enc.push_frame(&frame);
+            // Take the push handle out of the encoder's lock and release it before
+            // pushing: the stretch runs inside push_frame, and the audio mixer, the
+            // webcam and the UI take that lock every frame.
+            let handle = shared.encoder.lock().unwrap().as_ref().map(Encoder::push_handle);
+            if let Some(handle) = handle {
+                handle.push_frame(&frame);
             }
         }
 

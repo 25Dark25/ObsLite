@@ -143,6 +143,48 @@ pub struct Encoder {
     name: String,
 }
 
+/// A handle to the encoder's frame-pushing state: pushing a frame through it needs only
+/// the pictures lock, not the lock that guards the encoder itself, so the stretch inside
+/// `push_frame` no longer makes the audio mixer, the webcam and the UI wait on it.
+pub(crate) struct PushHandle(Arc<Inner>);
+
+impl PushHandle {
+    pub(crate) fn push_frame(&self, frame: &FrameRef) {
+        self.0.push_frame(frame);
+    }
+}
+
+impl Inner {
+    /// Draws the recorded part of a captured frame onto a picture nothing reads, which becomes
+    /// the newest. With none free (the encoder far behind) the frame is skipped.
+    fn push_frame(&self, frame: &FrameRef) {
+        let size = (self.input.0 as usize * self.input.1 as usize * 4, self.input);
+        let mut pictures = self.pictures.lock().unwrap();
+        let Some(free) = free_picture(&mut pictures, size.0) else { return };
+        let picture = Arc::get_mut(&mut pictures[free]).expect("nothing else holds a free picture");
+        // Stretch widens the recorded part to the frame; anything else is a plain copy.
+        if self.stretch_16_9 && self.input != self.area {
+            let map = {
+                let mut cached = self.stretch_map.lock().unwrap();
+                let key = (self.area, size.1);
+                match &*cached {
+                    Some((area, size, map)) if *area == key.0 && *size == key.1 => map.clone(),
+                    _ => {
+                        let map = Arc::new(StretchMap::for_size(self.area, size.1));
+                        *cached = Some((key.0, key.1, map.clone()));
+                        map
+                    }
+                }
+            };
+            stretch_region_mapped(frame, self.origin, self.area, picture, size.1, &map);
+        } else {
+            copy_region(frame, self.origin, picture, size.1);
+        }
+        *self.latest.lock().unwrap() = Some(Picture::Memory(pictures[free].clone()));
+        self.ready.store(true, Ordering::Release);
+    }
+}
+
 impl Encoder {
     /// Creates the encoder and starts `clock` (setting `started`); from then on the clock
     /// drives both video and audio.
@@ -350,33 +392,15 @@ impl Encoder {
         self.inner.source.lock().unwrap().clone()
     }
 
+    /// A handle that pushes frames without holding the lock guarding this encoder.
+    pub(crate) fn push_handle(&self) -> PushHandle {
+        PushHandle(self.inner.clone())
+    }
+
     /// Draws the recorded part of a captured frame onto a picture nothing reads, which becomes
     /// the newest. With none free (the encoder far behind) the frame is skipped.
     pub fn push_frame(&self, frame: &FrameRef) {
-        let size = (self.inner.input.0 as usize * self.inner.input.1 as usize * 4, self.inner.input);
-        let mut pictures = self.inner.pictures.lock().unwrap();
-        let Some(free) = free_picture(&mut pictures, size.0) else { return };
-        let picture = Arc::get_mut(&mut pictures[free]).expect("nothing else holds a free picture");
-        // Stretch widens the recorded part to the frame; anything else is a plain copy.
-        if self.inner.stretch_16_9 && self.inner.input != self.inner.area {
-            let map = {
-                let mut cached = self.inner.stretch_map.lock().unwrap();
-                let key = (self.inner.area, size.1);
-                match &*cached {
-                    Some((area, size, map)) if *area == key.0 && *size == key.1 => map.clone(),
-                    _ => {
-                        let map = Arc::new(StretchMap::for_size(self.inner.area, size.1));
-                        *cached = Some((key.0, key.1, map.clone()));
-                        map
-                    }
-                }
-            };
-            stretch_region_mapped(frame, self.inner.origin, self.inner.area, picture, size.1, &map);
-        } else {
-            copy_region(frame, self.inner.origin, picture, size.1);
-        }
-        *self.inner.latest.lock().unwrap() = Some(Picture::Memory(pictures[free].clone()));
-        self.inner.ready.store(true, Ordering::Release);
+        self.inner.push_frame(frame);
     }
 
     /// Converts a frame on the GPU (a DMA-BUF) into the newest picture, there. The PipeWire
