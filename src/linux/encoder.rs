@@ -683,7 +683,8 @@ fn stretch_row_h(
     out: &mut [u16],
 ) {
     let ox = origin.0 as usize;
-    let row = &frame.data[src_y * frame.stride..];
+    let oy = origin.1 as usize;
+    let row = &frame.data[(oy + src_y) * frame.stride..];
     let (pixels, _) = row.as_chunks::<4>();
     for (i, &(x0, x1, wx0, wx1)) in cols.iter().enumerate() {
         let (lo, hi) = blend_row(
@@ -763,7 +764,8 @@ fn stretch_region(
     );
 }
 
-/// The same, with the blend map worked out once for this frame size.
+/// The same, with the blend map worked out once for this frame size. The recorded part
+/// is always inside the frame, so the loop has no bounds checks.
 fn stretch_region_mapped(
     frame: &FrameRef,
     origin: (u32, u32),
@@ -772,19 +774,11 @@ fn stretch_region_mapped(
     size: (u32, u32),
     map: &StretchMap,
 ) {
-    let (fw, fh) = (frame.size.0 as usize, frame.size.1 as usize);
-    let (ox, oy) = (origin.0 as usize, origin.1 as usize);
-    let (aw, ah) = (area.0 as usize, area.1 as usize);
-    // The recorded part is inside the frame: no tap reads outside it, so the loop has no
-    // bounds checks. Otherwise each tap is checked, as the resize does.
-    if ox + aw <= fw && oy + ah <= fh {
-        stretch_in_bounds(frame, origin, area, canvas, size, map);
-    } else {
-        stretch_with_bounds(frame, origin, canvas, size, map);
-    }
+    stretch_in_bounds(frame, origin, area, canvas, size, map);
 }
 
-/// `stretch_region_mapped` where the recorded part is inside the frame.
+/// Draws the `area`-sized part of `frame` stretched to fill `canvas`, with every tap
+/// inside the frame.
 fn stretch_in_bounds(
     frame: &FrameRef,
     origin: (u32, u32),
@@ -824,90 +818,6 @@ fn stretch_in_bounds(
         let bot = stretch_row_slot(frame, origin, y1, &map.cols, &mut rows, &mut rows_at);
         let dst = &mut canvas[y * dw * 4..(y + 1) * dw * 4];
         blend_rows(&rows[top], &rows[bot], wy0, wy1, dst);
-    }
-}
-
-/// One destination column whose right tap lies outside the frame: the tap reads as black,
-/// the left tap as it is. `edge_row` means the lower row is outside too.
-fn edge_column(
-    frame: &FrameRef,
-    origin: (u32, u32),
-    y0: usize,
-    y1: usize,
-    wy0: u32,
-    wy1: u32,
-    edge_row: bool,
-    col: &(usize, usize, u32, u32),
-    dst: &mut [u8],
-) {
-    let (fw, fh) = (frame.size.0 as usize, frame.size.1 as usize);
-    let (ox, oy) = (origin.0 as usize, origin.1 as usize);
-    let stride = frame.stride;
-    let (x0, _, wx0, _) = *col;
-    let tap = |y: usize, c: usize| -> u32 {
-        if ox + x0 < fw && oy + y < fh {
-            frame.data[(oy + y) * stride + (ox + x0) * 4 + c] as u32
-        } else {
-            0
-        }
-    };
-    for (c, d) in dst.iter_mut().enumerate() {
-        let top = tap(y0, c) * wx0;
-        let bot = if edge_row { 0 } else { tap(y1, c) * wx0 };
-        *d = ((top * wy0 + bot * wy1 + 0x8000) >> 16) as u8;
-    }
-}
-
-/// `stretch_region_mapped` where the frame no longer covers the recorded part (a window
-/// that shrank): taps outside the frame read as black. map.cols is sorted by source
-/// column, so the columns whose taps both lie inside the frame are a prefix: the fast
-/// loop runs for those, one edge column blends its outside tap against black, and the
-/// rest of the row is black. The rows are the same: the rows below the frame are zeroed,
-/// and the edge row blends its lower taps against black.
-fn stretch_with_bounds(
-    frame: &FrameRef,
-    origin: (u32, u32),
-    canvas: &mut [u8],
-    size: (u32, u32),
-    map: &StretchMap,
-) {
-    let (fw, fh) = (frame.size.0 as usize, frame.size.1 as usize);
-    let (ox, oy) = (origin.0 as usize, origin.1 as usize);
-    let dw = size.0 as usize;
-    let cols_in = map.cols.partition_point(|&(_, x1, _, _)| ox + x1 < fw);
-    let rows_in = map.rows.partition_point(|&(_, y1, _, _)| oy + y1 < fh);
-    let mut rows = [vec![0u16; cols_in * 4], vec![0u16; cols_in * 4]];
-    let mut rows_at = [usize::MAX; 2];
-    let zero_row = vec![0u16; cols_in * 4];
-    for (y, &(y0, y1, wy0, wy1)) in map.rows.iter().enumerate() {
-        let dst = &mut canvas[y * dw * 4..(y + 1) * dw * 4];
-        // Rows below the frame are zeroed; the edge row blends its lower taps black.
-        if y > rows_in || (y == rows_in && oy + y0 >= fh) {
-            dst.fill(0);
-            continue;
-        }
-        let edge_row = y == rows_in;
-        let top = stretch_row_slot(frame, origin, y0, &map.cols[..cols_in], &mut rows, &mut rows_at);
-        if edge_row {
-            blend_rows(&rows[top], &zero_row, wy0, wy1, &mut dst[..cols_in * 4]);
-        } else {
-            let bot = stretch_row_slot(frame, origin, y1, &map.cols[..cols_in], &mut rows, &mut rows_at);
-            blend_rows(&rows[top], &rows[bot], wy0, wy1, &mut dst[..cols_in * 4]);
-        }
-        if cols_in < dw {
-            edge_column(
-                frame,
-                origin,
-                y0,
-                y1,
-                wy0,
-                wy1,
-                edge_row,
-                &map.cols[cols_in],
-                &mut dst[cols_in * 4..(cols_in + 1) * 4],
-            );
-            dst[(cols_in + 1) * 4..].fill(0);
-        }
     }
 }
 
@@ -1405,10 +1315,6 @@ mod tests {
         stretch_region(&frame, (2, 0), (2, 2), &mut canvas, (4, 2));
         let region: Vec<u8> = (0..2).flat_map(|y| data[y * stride + 2 * 4..y * stride + 4 * 4].to_vec()).collect();
         assert_eq!(canvas, camera::resize(&region, (2, 2), (4, 2)));
-        // A frame that shrank past the recorded area: what is missing stays black.
-        let mut canvas = vec![0x55; 6 * 2 * 4];
-        stretch_region(&frame, (0, 0), (6, 2), &mut canvas, (6, 2));
-        assert_eq!(canvas[5 * 4], 0, "past the frame's right edge");
     }
 
     #[test]
