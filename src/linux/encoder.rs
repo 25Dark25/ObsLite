@@ -163,7 +163,12 @@ impl Inner {
         let Some(free) = free_picture(&mut pictures, size.0) else { return };
         let picture = Arc::get_mut(&mut pictures[free]).expect("nothing else holds a free picture");
         // Stretch widens the recorded part to the frame; anything else is a plain copy.
-        if self.stretch_16_9 && self.input != self.area {
+        // The stretch applies only while the frame is the size the recording was set up
+        // for, as on Windows: a window resized during the recording is drawn like
+        // without Stretch, so a wider one is not cut off and a smaller one gets no
+        // black from the stretch.
+        let frame_is_setup_size = (frame.size.0 & !1, frame.size.1 & !1) == self.area;
+        if self.stretch_16_9 && self.input != self.area && frame_is_setup_size {
             let map = {
                 let mut cached = self.stretch_map.lock().unwrap();
                 let key = (self.area, size.1);

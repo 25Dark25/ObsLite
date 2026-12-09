@@ -156,6 +156,8 @@ pub struct Shared {
     pub outputs: Arc<Mutex<Outputs>>,
     /// Capture size and encoded size, known once the encoder exists.
     pub sizes: Mutex<Option<(Size, Size)>>,
+    /// The size the recording was set up for, known once the encoder exists.
+    pub recorded_area: Mutex<Option<(u32, u32)>>,
     last_frame: Mutex<Option<Com<LastFrame>>>,
     repaint: Option<eframe::egui::Context>,
 }
@@ -173,6 +175,7 @@ impl Shared {
             encoder: Mutex::new(None),
             outputs: Arc::default(),
             sizes: Mutex::new(None),
+            recorded_area: Mutex::new(None),
             last_frame: Mutex::new(None),
             repaint,
         }
@@ -582,6 +585,7 @@ impl Sink {
                 )?;
                 *shared.encoder.lock().unwrap() = Some(created);
                 *shared.sizes.lock().unwrap() = Some((input, output));
+                *shared.recorded_area.lock().unwrap() = Some(area);
             }
             if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
                 enc.push_frame(texture, full, self.region);
@@ -780,6 +784,11 @@ impl Session {
     /// Size of the source, once a frame has arrived.
     pub fn source_size(&self) -> Option<(u32, u32)> {
         self.shared.last_frame.lock().unwrap().as_ref().map(|l| l.0.size)
+    }
+
+    /// The size the recording was set up for, once its encoder exists.
+    pub fn recorded_area(&self) -> Option<(u32, u32)> {
+        *self.shared.recorded_area.lock().unwrap()
     }
 
     /// The newest captured frame as RGBA pixels: (width, height, pixels).

@@ -1498,7 +1498,28 @@ impl App {
 
     fn preview_area(&mut self, ui: &mut egui::Ui) {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        let source = self.active_session().or(self.preview.as_ref()).and_then(Session::source_size);
+        let (source, stretch) = {
+            let session = self.active_session().or(self.preview.as_ref());
+            let source = session.and_then(Session::source_size);
+            // Stretch to 16:9 shows the source filling the frame, as the recording will; a
+            // region is pixel-exact and keeps the source shape, and one being picked is drawn
+            // on the source as it is, so the picked region is in source pixels. While
+            // recording, the stretch applies only while the frame is the size the recording
+            // was set up for, as the recording does: a window resized during the recording
+            // is fitted, not stretched.
+            let stretch = self.config.stretch_16_9
+                && self.config.region.is_none()
+                && !self.picking_region
+                && session.and_then(Session::recorded_area).is_none_or(|area| {
+                    source.is_some_and(|s| (s.0 & !1, s.1 & !1) == area)
+                });
+            (source, stretch)
+        };
+        let preview_source = if stretch {
+            source.map(|s| crate::config::canvas_size(true, s))
+        } else {
+            source
+        };
         let mut screenshot = false;
         response.context_menu(|ui| {
             if ui.button(tr!("Hacer captura de pantalla", "Take Screenshot")).clicked() {
@@ -1514,14 +1535,6 @@ impl App {
         }
         let painter = ui.painter_at(rect);
         let picture = self.texture.as_ref().map(|t| t.resolution());
-        // Stretch to 16:9 shows the source filling the frame, as the recording will; a
-        // region is pixel-exact and keeps the source shape, and one being picked is drawn
-        // on the source as it is, so the picked region is in source pixels.
-        let preview_source = if self.config.stretch_16_9 && self.config.region.is_none() && !self.picking_region {
-            source.map(|s| crate::config::canvas_size(true, s))
-        } else {
-            source
-        };
         let (canvas, _) = preview_canvas(rect, ui.ctx().pixels_per_point(), preview_source, picture);
         // The capture thread makes the preview from the raw frame, so ask for the width the
         // source is drawn at, not the stretched width: for a narrow source the stretched
