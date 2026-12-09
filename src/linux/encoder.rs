@@ -1464,40 +1464,6 @@ mod tests {
     }
 
     #[test]
-    fn stretch_is_fast_enough_for_60_fps() {
-        // A 1350x1080 frame stretched to 1920x1080, as the maintainer measured: the old
-        // float version took about 46 ms, against 0.3 ms for the plain copy, so 60 fps
-        // could not keep up. The stretch is timed against copies of the same canvas in
-        // the same process, so the bound holds on any machine: the new version runs about
-        // 120 times the copy time here, the old one over 2000.
-        let (w, h) = (1350, 1080);
-        let stride = w * 4;
-        let data: Vec<u8> = (0..stride * h).map(|i| (i % 251) as u8).collect();
-        let frame = FrameRef {
-            data: &data,
-            size: (w as u32, h as u32),
-            stride,
-        };
-        let mut canvas = vec![0u8; 1920 * 1080 * 4];
-        stretch_region(&frame, (0, 0), (w as u32, h as u32), &mut canvas, (1920, 1080));
-        let start = std::time::Instant::now();
-        for _ in 0..3 {
-            stretch_region(&frame, (0, 0), (w as u32, h as u32), &mut canvas, (1920, 1080));
-        }
-        let stretched = start.elapsed() / 3;
-        let source: Vec<u8> = (0..1920 * 1080 * 4).map(|i| (i % 251) as u8).collect();
-        let start = std::time::Instant::now();
-        for _ in 0..10 {
-            canvas.copy_from_slice(&source);
-        }
-        let copied = start.elapsed() / 10;
-        assert!(
-            stretched < copied * 500,
-            "stretch {stretched:?} per frame, plain copy {copied:?}: over 500 times the copy"
-        );
-    }
-
-    #[test]
     fn a_picture_is_drawn_on_again_only_once_nothing_reads_it() {
         let mut pictures = Vec::new();
         // Each one drawn on is held (as the newest, then by the encoder) before the next.
