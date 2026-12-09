@@ -194,10 +194,9 @@ impl Encoder {
                 let (name, _, h264) = h264_encoder(va, |_, fragment| encodes_on_gpu(frame, fragment, s.output))?;
                 let video = launch(&gpu_pipeline(&s, fps, &h264))?;
                 super::gpu::share_display(&video);
-                // The CPU path draws the recorded part (`area`); the GPU path must crop
-                // to the same, not to the widened frame, or the two record different
-                // pictures when a window changes size.
-                crop_on_the_way(&video, s.origin, s.area, s.stretch_16_9, s.input)?;
+                // The CPU path draws the recorded part (`area`); the GPU path crops to the
+                // same, not to the widened frame.
+                crop_on_the_way(&video, s.origin, s.area)?;
                 (format!("{name}, frames on the GPU"), video)
             }
             None => {
@@ -956,8 +955,9 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     let sink = "max-buffers=1 drop=true sync=false async=false";
     // Stretch fills the frame, so the scaler must not add black borders to keep the aspect;
     // off, they stay, as before. Only when something is actually stretched: for a 16:9
-    // source or a region the frame is the recorded part, and a window that shrinks is
-    // squashed without them but padded with black on the CPU path.
+    // source or a region the frame is the recorded part. VA-API reads add-borders only when
+    // the frame size changes, so it is set once here: a window resized during a stretched
+    // recording stays stretched to fill on this path.
     let borders = !(s.stretch_16_9 && s.input != s.area);
     // The compositor makes pictures at the frame rate (its inputs are live), the webcam's newest on
     // the screen's newest.
@@ -979,33 +979,15 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
 }
 
 /// Crops each frame reaching `crop` in `pipeline` to the recorded part (`area` from `origin`),
-/// for that branch only: the whole frames are kept too. add-borders is set when the pipeline
-/// starts, so a window resized during a stretched recording would still be cropped and
-/// stretched to fill there, while the CPU path and Windows fit it. Follow the same rule
-/// instead: borders stay off only while the frame is the size the recording was set up for.
-fn crop_on_the_way(
-    pipeline: &gst::Pipeline,
-    origin: (u32, u32),
-    area: (u32, u32),
-    stretch_16_9: bool,
-    input: (u32, u32),
-) -> Result<(), String> {
+/// for that branch only: the whole frames are kept too.
+fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), area: (u32, u32)) -> Result<(), String> {
     let pad = by_name::<gst::Element>(pipeline, "crop")?.static_pad("sink").ok_or("no crop pad")?;
-    let borders_now = Arc::new(AtomicBool::new(!(stretch_16_9 && input != area)));
     pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
         let frame = pad.current_caps().and_then(|caps| {
             let s = caps.structure(0)?;
             Some((s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32))
         });
         let (Some(frame), Some(buffer)) = (frame, info.buffer_mut()) else { return gst::PadProbeReturn::Ok };
-        let frame_is_setup_size = (frame.0 & !1, frame.1 & !1) == area;
-        let borders = !(stretch_16_9 && input != area && frame_is_setup_size);
-        if borders != borders_now.load(Ordering::Relaxed) {
-            if let Some(element) = pad.parent_element() {
-                element.set_property("add-borders", borders);
-            }
-            borders_now.store(borders, Ordering::Relaxed);
-        }
         match crop(frame, origin, area) {
             Crop::Whole => {}
             // PipeWire may have put a crop on the frame already (GNOME does on every one), and
