@@ -702,14 +702,44 @@ fn stretch_row_h(
 
 /// Blends two horizontally stretched rows into `dst` bytes: per channel,
 /// (top * wy0 + bot * wy1 + 0x8000) >> 16, the same rounding as the per-pixel blend.
+/// Four u16 lanes per pixel at once, in u64, the same trick as `blend_px`: the even lanes
+/// (channels 0 and 2) and the odd lanes (1 and 3) are blended separately, so the lanes
+/// never carry into each other and the blend vectorizes. The weights sum to 256, so no
+/// lane exceeds 255 after the shift.
 fn blend_rows(top: &[u16], bot: &[u16], wy0: u32, wy1: u32, dst: &mut [u8]) {
-    for ((&t, &b), d) in top.iter().zip(bot.iter()).zip(dst.iter_mut()) {
-        *d = ((u32::from(t) * wy0 + u32::from(b) * wy1 + 0x8000) >> 16) as u8;
+    let wy0 = wy0 as u64;
+    let wy1 = wy1 as u64;
+    const ROUND: u64 = 0x0000_8000_0000_8000;
+    let (top_pixels, _) = top.as_chunks::<4>();
+    let (bot_pixels, _) = bot.as_chunks::<4>();
+    let (dst_pixels, _) = dst.as_chunks_mut::<4>();
+    for ((t, b), d) in top_pixels.iter().zip(bot_pixels.iter()).zip(dst_pixels.iter_mut()) {
+        let t = u64::from(t[0]) | (u64::from(t[1]) << 16) | (u64::from(t[2]) << 32) | (u64::from(t[3]) << 48);
+        let b = u64::from(b[0]) | (u64::from(b[1]) << 16) | (u64::from(b[2]) << 32) | (u64::from(b[3]) << 48);
+        let even = (t & 0x0000_FFFF_0000_FFFF) * wy0 + (b & 0x0000_FFFF_0000_FFFF) * wy1 + ROUND;
+        let odd = ((t >> 16) & 0x0000_FFFF_0000_FFFF) * wy0
+            + ((b >> 16) & 0x0000_FFFF_0000_FFFF) * wy1
+            + ROUND;
+        let packed = ((even >> 16) & 0x00FF_00FF) | (((odd >> 16) & 0x00FF_00FF) << 8);
+        *d = (packed as u32).to_ne_bytes();
+    }
+}
+
+/// Copies source row `src_y` into `out`, one u16 per channel (each byte times 256), for
+/// when the widths match and the column map is the identity: the horizontal pass would
+/// only multiply each byte by 256 and back, so the row is copied straight in.
+fn expand_row(frame: &FrameRef, origin: (u32, u32), src_y: usize, out: &mut [u16]) {
+    let (ox, oy) = (origin.0 as usize, origin.1 as usize);
+    let start = (oy + src_y) * frame.stride + ox * 4;
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u16::from(*frame.data.get(start + i).unwrap_or(&0)) * 256;
     }
 }
 
 /// The slot holding source row `row`, stretched horizontally into it if it is not there
 /// yet. Rows only move forward, so a slot holding an older row is dead and is reused.
+/// With `horizontal_identity` the column map is the identity, so the row is copied
+/// straight in instead of blended.
 fn stretch_row_slot(
     frame: &FrameRef,
     origin: (u32, u32),
@@ -717,6 +747,7 @@ fn stretch_row_slot(
     cols: &[(usize, usize, u32, u32)],
     rows: &mut [Vec<u16>; 2],
     rows_at: &mut [usize; 2],
+    horizontal_identity: bool,
 ) -> usize {
     if rows_at[0] == row {
         return 0;
@@ -735,7 +766,11 @@ fn stretch_row_slot(
             }
         }
     };
-    stretch_row_h(frame, origin, row, cols, &mut rows[slot]);
+    if horizontal_identity {
+        expand_row(frame, origin, row, &mut rows[slot]);
+    } else {
+        stretch_row_h(frame, origin, row, cols, &mut rows[slot]);
+    }
     rows_at[slot] = row;
     slot
 }
@@ -810,12 +845,15 @@ fn stretch_in_bounds(
     // The heights differ (a source taller than the cap is scaled down): stretch
     // separably, a horizontal pass into two reused row buffers, then a vertical blend.
     // Each source row is stretched once: the rows only move forward, so a buffer that
-    // held the previous row is reused when the next one needs it.
+    // held the previous row is reused when the next one needs it. When the widths match,
+    // the column map is the identity, so the rows are copied straight into the buffers
+    // instead of blended.
+    let horizontal_identity = area.0 as usize == dw;
     let mut rows = [vec![0u16; dw * 4], vec![0u16; dw * 4]];
     let mut rows_at = [usize::MAX; 2];
     for (y, &(y0, y1, wy0, wy1)) in map.rows.iter().enumerate() {
-        let top = stretch_row_slot(frame, origin, y0, &map.cols, &mut rows, &mut rows_at);
-        let bot = stretch_row_slot(frame, origin, y1, &map.cols, &mut rows, &mut rows_at);
+        let top = stretch_row_slot(frame, origin, y0, &map.cols, &mut rows, &mut rows_at, horizontal_identity);
+        let bot = stretch_row_slot(frame, origin, y1, &map.cols, &mut rows, &mut rows_at, horizontal_identity);
         let dst = &mut canvas[y * dw * 4..(y + 1) * dw * 4];
         blend_rows(&rows[top], &rows[bot], wy0, wy1, dst);
     }
@@ -1319,10 +1357,15 @@ mod tests {
 
     #[test]
     fn stretch_matches_the_resize_on_a_wide_frame() {
-        // A wide frame, an odd size, and a tall frame scaled down to the cap: the stretch
-        // must match the resize within 2, the fixed-point weights differing from the float
-        // ones by at most 1/256 per tap.
-        for (sw, sh, dw, dh) in [(1350, 1080, 1920, 1080), (1351, 1081, 1921, 1081), (3840, 2400, 3840, 2160)] {
+        // A wide frame, an odd size, a tall frame scaled down to the cap, and a portrait
+        // frame where both axes change: the stretch must match the resize within 2, the
+        // fixed-point weights differing from the float ones by at most 1/256 per tap.
+        for (sw, sh, dw, dh) in [
+            (1350, 1080, 1920, 1080),
+            (1351, 1081, 1921, 1081),
+            (3840, 2400, 3840, 2160),
+            (1440, 2560, 3840, 2160),
+        ] {
             let stride = sw * 4;
             let data: Vec<u8> = (0..stride * sh).map(|i| (i % 251) as u8).collect();
             let frame = FrameRef {
