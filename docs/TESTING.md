@@ -42,9 +42,12 @@ cargo test --locked
 | `mac::fmp4::audio_from_before_the_start_is_left_out` | macOS: audio from before the recording's first keyframe is not written. |
 | `mac::fmp4::a_written_file_becomes_a_regular_mp4_with_every_sample` | macOS: a written file is made a regular MP4 by `mp4::defragment`, with one index listing every video frame and every AAC packet. |
 | `mac::fmp4::a_cut_short_recording_is_repaired` | macOS: a file whose writing stopped inside a fragment is repaired as one cut short by a crash. |
+| `mac::fmp4::a_gap_in_the_times_goes_into_the_sample_before_it` | macOS: each sample lasts until the next one starts, so a gap in the times (a pause) does not shift the samples after it; a fragment leaves the last sample for the next one, whose time it needs. |
 | `mac::encoder::a_region_past_the_frame_is_padded_with_black` | macOS: the part of a region past the captured frame is black. |
 | `mac::encoder::aac_packets_come_timed_from_the_first_sample` | macOS: AudioToolbox encodes PCM given in uneven blocks into AAC packets 1024 samples apart, the encoder's lead placed before time 0. |
-| `mac::encoder::a_frame_is_encoded_as_h264` | macOS: VideoToolbox makes the encoder, which repeats a still picture at the frame rate and hands its H.264 packets to the replay buffer. |
+| `mac::encoder::finishing_the_aac_encoder_keeps_the_last_samples` | macOS: at the end the AAC encoder is given the rest of the samples and hands over what it still holds, so the packets cover every sample. |
+| `mac::encoder::a_frame_is_encoded_as_h264` | macOS: VideoToolbox makes the encoder, which repeats a still picture at the frame rate and hands its H.264 packets to the replay buffer (waited for, not timed, so a slow machine only takes longer). |
+| `mac::audio::a_block_newer_than_now_counts_as_no_quiet` | macOS: a block of sound stored between reading the clock and reading when the last one came does not underflow the silence check. |
 | `mac::capture::a_window_that_does_not_exist_is_not_open` | macOS: a window id that does not exist is not taken for an open window. |
 | `mac::audio::microphones_have_names_and_ids` | macOS: input devices are listed with their name and id; desktop audio has no devices. |
 | `mac::hotkeys::stored_combinations_become_hotkeys` | macOS: combinations as Settings stores them, Command included, become system hot keys; unknown modifiers and keys alone do not. |

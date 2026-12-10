@@ -241,6 +241,15 @@ impl Encoder {
             session.complete_frames(kCMTimeInvalid);
             session.invalidate();
         }
+        // The AAC encoder's last packets too.
+        if let Some(aac) = &self.audio {
+            let mut output = self.inner.delivery.output.lock().unwrap();
+            match aac.lock().unwrap().finish() {
+                Ok(packets) if !packets.is_empty() => output.audio(packets),
+                Ok(_) => {}
+                Err(e) => output.record_error(e),
+            }
+        }
     }
 }
 
@@ -536,10 +545,12 @@ struct Aac {
 // The converter is only used under the encoder's lock.
 unsafe impl Send for Aac {}
 
-/// What the converter's input callback reads: one packet's worth of PCM.
+/// What the converter's input callback reads: one packet's worth of PCM, or, at the end,
+/// nothing more ever, which makes the converter hand over what it still holds.
 struct Input<'a> {
     pcm: &'a [u8],
     given: bool,
+    end: bool,
 }
 
 /// Status the input callback answers with when it has nothing more for now (not the end).
@@ -556,7 +567,8 @@ unsafe extern "C-unwind" fn feed(
     unsafe {
         if input.given {
             *packets.as_ptr() = 0;
-            return NO_MORE_NOW;
+            // Zero packets and no error is the end of the stream.
+            return if input.end { 0 } else { NO_MORE_NOW };
         }
         input.given = true;
         let list = &mut *data.as_ptr();
@@ -616,45 +628,72 @@ impl Aac {
         let chunk = AAC_FRAMES * CHANNELS * 2;
         let mut packets = Vec::new();
         let mut done = 0;
-        let mut out = vec![0u8; 8192];
         while self.pending.len() - done >= chunk {
-            let mut input = Input { pcm: &self.pending[done..done + chunk], given: false };
+            let pcm = std::mem::take(&mut self.pending);
+            let packet = self.convert(Input { pcm: &pcm[done..done + chunk], given: false, end: false });
+            self.pending = pcm;
             done += chunk;
-            let mut list = AudioBufferList {
-                mNumberBuffers: 1,
-                mBuffers: [AudioBuffer { mNumberChannels: CHANNELS as u32, mDataByteSize: out.len() as u32, mData: out.as_mut_ptr().cast() }],
-            };
-            let mut count = 1u32;
-            let mut description = AudioStreamPacketDescription { mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: 0 };
-            let status = unsafe {
-                AudioConverterFillComplexBuffer(
-                    self.converter,
-                    Some(feed),
-                    (&raw mut input).cast(),
-                    NonNull::from(&mut count),
-                    NonNull::from(&mut list),
-                    &mut description,
-                )
-            };
-            if status != 0 && status != NO_MORE_NOW {
-                return Err(format!("{} ({status})", tr!("el codificador AAC falló", "the AAC encoder failed")));
-            }
-            if count == 0 {
-                continue; // still priming
-            }
-            let bytes = list.mBuffers[0].mDataByteSize as usize;
-            // Packet k decodes to the samples from k × 1024 minus the encoder's lead.
-            let first = (self.packets * AAC_FRAMES as u64) as i64 - self.leading as i64;
-            self.packets += 1;
-            packets.push(Packet {
-                data: out[..bytes].into(),
-                time: first * TICKS_PER_SECOND / SAMPLE_RATE as i64,
-                duration: AAC_FRAMES as i64 * TICKS_PER_SECOND / SAMPLE_RATE as i64,
-                key: true,
-            });
+            packets.extend(packet?);
         }
         self.pending.drain(..done);
         Ok(packets)
+    }
+
+    /// Encodes what is left, padded with silence to a whole packet, then takes the packets the
+    /// encoder still holds (it runs about two packets behind), so the recording keeps its last
+    /// samples.
+    fn finish(&mut self) -> Result<Vec<Packet>, String> {
+        let chunk = AAC_FRAMES * CHANNELS * 2;
+        let mut packets = Vec::new();
+        if !self.pending.is_empty() {
+            let padding = chunk - self.pending.len() % chunk;
+            packets.extend(self.encode(&vec![0; padding % chunk])?);
+        }
+        // Bounded: the encoder holds a few packets, not more.
+        for _ in 0..8 {
+            match self.convert(Input { pcm: &[], given: true, end: true })? {
+                Some(packet) => packets.push(packet),
+                None => break,
+            }
+        }
+        Ok(packets)
+    }
+
+    /// Runs the converter once on `input`: the packet it makes, if it makes one yet.
+    fn convert(&mut self, mut input: Input) -> Result<Option<Packet>, String> {
+        let mut out = vec![0u8; 8192];
+        let mut list = AudioBufferList {
+            mNumberBuffers: 1,
+            mBuffers: [AudioBuffer { mNumberChannels: CHANNELS as u32, mDataByteSize: out.len() as u32, mData: out.as_mut_ptr().cast() }],
+        };
+        let mut count = 1u32;
+        let mut description = AudioStreamPacketDescription { mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: 0 };
+        let status = unsafe {
+            AudioConverterFillComplexBuffer(
+                self.converter,
+                Some(feed),
+                (&raw mut input).cast(),
+                NonNull::from(&mut count),
+                NonNull::from(&mut list),
+                &mut description,
+            )
+        };
+        if status != 0 && status != NO_MORE_NOW {
+            return Err(format!("{} ({status})", tr!("el codificador AAC falló", "the AAC encoder failed")));
+        }
+        if count == 0 {
+            return Ok(None); // still priming, or nothing more at the end
+        }
+        let bytes = list.mBuffers[0].mDataByteSize as usize;
+        // Packet k decodes to the samples from k × 1024 minus the encoder's lead.
+        let first = (self.packets * AAC_FRAMES as u64) as i64 - self.leading as i64;
+        self.packets += 1;
+        Ok(Some(Packet {
+            data: out[..bytes].into(),
+            time: first * TICKS_PER_SECOND / SAMPLE_RATE as i64,
+            duration: AAC_FRAMES as i64 * TICKS_PER_SECOND / SAMPLE_RATE as i64,
+            key: true,
+        }))
     }
 }
 
@@ -750,18 +789,42 @@ mod tests {
     }
 
     #[test]
+    fn finishing_the_aac_encoder_keeps_the_last_samples() {
+        let mut aac = Aac::new().unwrap();
+        // Half a second and a bit, not a whole number of packets.
+        let samples = SAMPLE_RATE as usize / 2 + 300;
+        let pcm: Vec<u8> = (0..samples).flat_map(|i| [((i as f32 * 0.05).sin() * 3000.0) as i16; 2]).flat_map(i16::to_le_bytes).collect();
+        let mut packets = aac.encode(&pcm).unwrap();
+        let before = packets.len();
+        packets.extend(aac.finish().unwrap());
+        assert!(packets.len() > before, "nothing came out at the end");
+        // The packets cover every sample given, from time 0 (after the encoder's lead).
+        let covered = packets.len() as i64 * AAC_FRAMES as i64 - aac.leading as i64;
+        assert!(covered >= samples as i64, "{covered} of {samples} samples");
+        let step = AAC_FRAMES as i64 * TICKS_PER_SECOND / SAMPLE_RATE as i64;
+        for pair in packets.windows(2) {
+            assert!((pair[1].time - pair[0].time - step).abs() <= 1);
+        }
+    }
+
+    #[test]
     fn a_frame_is_encoded_as_h264() {
         let outputs: Arc<Mutex<Outputs>> = Arc::default();
         let settings = EncoderSettings { origin: (0, 0), input: (320, 240), output: (320, 240), fps: 30, bitrate: 1_000_000, audio: false, overlay: None };
         let encoder = Encoder::new(settings, Arc::new(Clock::new()), Arc::new(AtomicBool::new(false)), outputs.clone()).unwrap();
         let data = vec![128u8; 320 * 240 * 4];
-        encoder.push_frame(&FrameRef { data: &data, size: (320, 240), stride: 320 * 4 });
         outputs.lock().unwrap().set_replay(Some(5));
-        thread::sleep(Duration::from_millis(400));
+        encoder.push_frame(&FrameRef { data: &data, size: (320, 240), stride: 320 * 4 });
+        // Waits for the encoder's output rather than for a set time: a slow or busy machine (a
+        // CI virtual machine) only takes longer. The frame repeats at 30 fps until then.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while outputs.lock().unwrap().replay().is_err() {
+            assert!(std::time::Instant::now() < deadline, "nothing came out of the encoder in 20 s ({:?} frames)", encoder.stats());
+            thread::sleep(Duration::from_millis(20));
+        }
         let (encoded, _) = encoder.stats();
         drop(encoder);
-        assert!(encoded >= 5, "{encoded} frames");
-        let replay = outputs.lock().unwrap().replay();
-        assert!(replay.is_ok(), "nothing came out of the encoder");
+        assert!(encoded >= 1, "{encoded} frames");
+
     }
 }

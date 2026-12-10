@@ -44,6 +44,10 @@ pub const TEXT: &[(&str, &str)] = &[
         "Windows stopped capturing this window. Use Display Capture instead.",
         "Windows 已停止擷取此視窗。請改用顯示器擷取。",
     ),
+    (
+        "macOS stopped capturing this window. Use Display Capture instead.",
+        "macOS 已停止擷取此視窗。請改用顯示器擷取。",
+    ),
     ("Start / Stop Recording", "開始 / 停止錄影"),
     ("Pause / Resume Recording", "暫停 / 繼續錄影"),
     ("Take Screenshot", "螢幕截圖"),

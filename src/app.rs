@@ -1261,7 +1261,12 @@ impl App {
                 Some(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
                 #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(w)) if capture::window_open(w)) => self.source_lost(
-                    tr!("Windows dejó de capturar esta ventana. Usa Captura de pantalla.", "Windows stopped capturing this window. Use Display Capture instead.").into(),
+                    if cfg!(target_os = "macos") {
+                        tr!("macOS dejó de capturar esta ventana. Usa Captura de pantalla.", "macOS stopped capturing this window. Use Display Capture instead.")
+                    } else {
+                        tr!("Windows dejó de capturar esta ventana. Usa Captura de pantalla.", "Windows stopped capturing this window. Use Display Capture instead.")
+                    }
+                    .into(),
                 ),
                 // Its window was closed: a new one of the same name is looked for.
                 #[cfg(not(target_os = "linux"))]

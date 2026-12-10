@@ -1,7 +1,7 @@
 //! Webcams through AVFoundation: built-in, USB and Continuity cameras, in BGRA.
 
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use block2::RcBlock;
@@ -118,11 +118,6 @@ fn to_frame(buffer: &CFRetained<CVPixelBuffer>) -> Option<CameraFrame> {
     }
 }
 
-/// An AVFoundation object used from the camera thread and the queue it delivers on.
-struct Objc<T>(Retained<T>);
-unsafe impl<T> Send for Objc<T> {}
-unsafe impl<T> Sync for Objc<T> {}
-
 /// Captures from `device` (the first camera if empty) until asked to stop, handing every
 /// picture to `shared`.
 pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
@@ -137,16 +132,16 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
         return Ok(());
     }
     let input = unsafe { AVCaptureDeviceInput::deviceInputWithDevice_error(&camera) }.map_err(|e| e.localizedDescription().to_string())?;
-    let session = Objc(unsafe { AVCaptureSession::new() });
+    let session = unsafe { AVCaptureSession::new() };
     let output = unsafe { AVCaptureVideoDataOutput::new() };
     unsafe {
-        if !session.0.canAddInput(&input) {
+        if !session.canAddInput(&input) {
             return Err(tr!("no se pudo abrir la cámara", "could not open the camera").to_owned());
         }
-        session.0.addInput(&input);
+        session.addInput(&input);
         // Plenty for an overlay, and cameras offer it at full frame rate.
-        if session.0.canSetSessionPreset(AVCaptureSessionPreset1280x720) {
-            session.0.setSessionPreset(AVCaptureSessionPreset1280x720);
+        if session.canSetSessionPreset(AVCaptureSessionPreset1280x720) {
+            session.setSessionPreset(AVCaptureSessionPreset1280x720);
         }
         let format = NSNumber::new_u32(kCVPixelFormatType_32BGRA);
         let key: &NSString = &*(kCVPixelBufferPixelFormatTypeKey as *const _ as *const NSString);
@@ -162,19 +157,18 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
     let queue = DispatchQueue::new("io.github.25dark25.obslite.camera", None);
     unsafe {
         output.setSampleBufferDelegate_queue(Some(ProtocolObject::from_ref(&*receiver)), Some(&queue));
-        if !session.0.canAddOutput(&output) {
+        if !session.canAddOutput(&output) {
             return Err(tr!("no se pudo abrir la cámara", "could not open the camera").to_owned());
         }
-        session.0.addOutput(&output);
-        session.0.startRunning();
+        session.addOutput(&output);
+        session.startRunning();
     }
-    let running = Arc::new(session);
-    let mut result = Ok(());
+        let mut result = Ok(());
     while !shared.stopped() {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(frame) => shared.deliver(frame, repaint),
             // Unplugged, or taken by another application.
-            Err(_) if !unsafe { running.0.isRunning() } => {
+            Err(_) if !unsafe { session.isRunning() } => {
                 result = Err(tr!("la cámara dejó de enviar imágenes", "the camera stopped sending pictures").to_owned());
                 break;
             }
@@ -183,7 +177,7 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
     }
     // Releases the camera (its light goes off).
     unsafe {
-        running.0.stopRunning();
+        session.stopRunning();
         output.setSampleBufferDelegate_queue(None, None);
     }
     result

@@ -18,9 +18,12 @@ if [ "${1:-}" = "--universal" ]; then
     mkdir -p "$out"
     lipo -create -output "$out/obs-lite" \
         target/aarch64-apple-darwin/release/obs-lite target/x86_64-apple-darwin/release/obs-lite
+    # Where build.rs drew the icon for these builds.
+    build=target/aarch64-apple-darwin/release
 else
     cargo build --locked --release
     out=target/release
+    build=$out
 fi
 
 app="$out/Obs Lite.app"
@@ -30,7 +33,7 @@ cp "$out/obs-lite" "$app/Contents/MacOS/obs-lite"
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 
 # The icon, drawn by build.rs at 256 px, at every size the system asks of an .icns.
-icon=$(ls -t target/release/build/obs-lite-*/out/icon256.png 2>/dev/null | head -n 1)
+icon=$(ls -t "$build"/build/obs-lite-*/out/icon256.png 2>/dev/null | head -n 1)
 if [ -n "$icon" ]; then
     set_dir=$(mktemp -d)/obs-lite.iconset
     mkdir -p "$set_dir"

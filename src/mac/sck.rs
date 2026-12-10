@@ -21,11 +21,23 @@ use crate::i18n::tr;
 /// How long ScreenCaptureKit is waited for when asked something.
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
-/// An Objective-C object handed between threads. ScreenCaptureKit's objects are immutable once
-/// made, or (the stream) safe to use from any thread.
-pub struct Shared<T>(pub Retained<T>);
-unsafe impl<T> Send for Shared<T> {}
-unsafe impl<T> Sync for Shared<T> {}
+/// An Objective-C object handed between threads; only the kinds that are safe to (`ThreadSafe`).
+pub struct Shared<T: ThreadSafe>(pub Retained<T>);
+unsafe impl<T: ThreadSafe> Send for Shared<T> {}
+unsafe impl<T: ThreadSafe> Sync for Shared<T> {}
+
+/// Objective-C classes whose objects may be used and released from any thread.
+///
+/// # Safety
+/// Only for classes that are immutable once made or documented as safe to call from any thread.
+pub unsafe trait ThreadSafe {}
+// Immutable once ScreenCaptureKit hands them over.
+unsafe impl ThreadSafe for SCShareableContent {}
+unsafe impl ThreadSafe for SCContentFilter {}
+// Started and stopped from any thread; it calls back on queues of its own.
+unsafe impl ThreadSafe for SCStream {}
+// Its only state is its handlers, which are Send and Sync.
+unsafe impl ThreadSafe for Output {}
 
 /// Why ScreenCaptureKit failed, for the user: it usually means the permission is missing.
 fn error_text(error: &NSError) -> String {

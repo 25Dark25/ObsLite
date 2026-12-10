@@ -35,27 +35,38 @@ pub enum Format {
 }
 
 struct Sample {
+    /// Decoding time, in the track's timescale.
+    time: u64,
     data: Arc<[u8]>,
     duration: u32,
     flags: u32,
 }
 
+/// A track's samples not written yet.
+///
+/// A regular MP4 (what `mp4::defragment` makes) places each sample by the durations of those
+/// before it, so a sample lasts until the next one starts: a gap in the times (a pause) goes
+/// into the sample before it rather than shifting every later one. The last sample waits for
+/// the next one to know its duration, so it is written with the next fragment.
 #[derive(Default)]
 struct Track {
     pending: Vec<Sample>,
-    /// Decoding time of the first pending sample, in the track's timescale.
-    next_time: u64,
-    /// Whether the track's first sample has been seen (its time places the track).
-    started: bool,
 }
 
 impl Track {
     fn push(&mut self, time: u64, data: Arc<[u8]>, duration: u32, flags: u32) {
-        if !self.started {
-            self.started = true;
-            self.next_time = time;
+        if let Some(previous) = self.pending.last_mut()
+            && time > previous.time
+        {
+            previous.duration = u32::try_from(time - previous.time).unwrap_or(u32::MAX);
         }
-        self.pending.push(Sample { data, duration, flags });
+        self.pending.push(Sample { time, data, duration, flags });
+    }
+
+    /// How many samples a fragment takes: all of them at the end of the file, else all but the
+    /// last, whose duration is not known yet.
+    fn ready(&self, last: bool) -> usize {
+        if last { self.pending.len() } else { self.pending.len().saturating_sub(1) }
     }
 }
 
@@ -88,13 +99,15 @@ impl<W: Write> Writer<W> {
             return Ok(());
         }
         if video {
-            if self.fragment_start.is_some_and(|first| packet.time - first >= FRAGMENT) {
-                self.flush()?;
-            }
-            self.fragment_start.get_or_insert(packet.time);
+            let due = self.fragment_start.is_some_and(|first| packet.time - first >= FRAGMENT);
             let flags = if packet.key { KEY_FLAGS } else { DELTA_FLAGS };
             let duration = packet.duration.clamp(0, u32::MAX as i64) as u32;
+            // Pushed first: it gives the frame before it its duration.
             self.video.push(time as u64, packet.data.clone(), duration, flags);
+            if due {
+                self.flush(false)?;
+            }
+            self.fragment_start.get_or_insert(packet.time);
         } else if let Some(audio) = &mut self.audio {
             let duration = to_audio(packet.duration) as u32;
             audio.push(to_audio(time), packet.data.clone(), duration, KEY_FLAGS);
@@ -102,11 +115,17 @@ impl<W: Write> Writer<W> {
         Ok(())
     }
 
-    /// Writes what is gathered as one fragment.
-    fn flush(&mut self) -> std::io::Result<()> {
+    /// Writes what is gathered as one fragment; `last` at the end of the file.
+    fn flush(&mut self, last: bool) -> std::io::Result<()> {
         self.fragment_start = None;
-        let tracks: Vec<(u32, &mut Track)> =
-            std::iter::once((VIDEO_TRACK, &mut self.video)).chain(self.audio.as_mut().map(|a| (AUDIO_TRACK, a))).filter(|(_, t)| !t.pending.is_empty()).collect();
+        let tracks: Vec<(u32, &mut Track, usize)> = std::iter::once((VIDEO_TRACK, &mut self.video))
+            .chain(self.audio.as_mut().map(|a| (AUDIO_TRACK, a)))
+            .map(|(id, t)| {
+                let count = t.ready(last);
+                (id, t, count)
+            })
+            .filter(|(_, _, count)| *count > 0)
+            .collect();
         if tracks.is_empty() {
             return Ok(());
         }
@@ -114,27 +133,26 @@ impl<W: Write> Writer<W> {
         // The moof's size does not depend on the offsets written in it: build it once to measure.
         let moof = |offsets: &[u32]| {
             let mut body = full(b"mfhd", 0, 0, &self.sequence.to_be_bytes());
-            for ((id, track), offset) in tracks.iter().zip(offsets) {
-                body.extend(traf(*id, track, *offset));
+            for ((id, track, count), offset) in tracks.iter().zip(offsets) {
+                body.extend(traf(*id, &track.pending[..*count], *offset));
             }
             bx(b"moof", &body)
         };
         let size = moof(&vec![0; tracks.len()]).len() as u32;
         let mut offsets = Vec::new();
         let mut at = size + 8;
-        for (_, track) in &tracks {
+        for (_, track, count) in &tracks {
             offsets.push(at);
-            at += track.pending.iter().map(|s| s.data.len() as u32).sum::<u32>();
+            at += track.pending[..*count].iter().map(|s| s.data.len() as u32).sum::<u32>();
         }
         let moof = moof(&offsets);
         let mut out = Vec::with_capacity(at as usize);
         out.extend(moof);
         out.extend((at - size).to_be_bytes());
         out.extend(b"mdat");
-        for (_, track) in tracks {
-            for sample in track.pending.drain(..) {
+        for (_, track, count) in tracks {
+            for sample in track.pending.drain(..count) {
                 out.extend_from_slice(&sample.data);
-                track.next_time += u64::from(sample.duration);
             }
         }
         self.out.write_all(&out)?;
@@ -143,7 +161,7 @@ impl<W: Write> Writer<W> {
 
     /// Writes the last fragment.
     pub fn finish(mut self) -> std::io::Result<W> {
-        self.flush()?;
+        self.flush(true)?;
         Ok(self.out)
     }
 }
@@ -153,14 +171,14 @@ fn to_audio(ticks: i64) -> u64 {
     ((ticks.max(0) as u128 * u128::from(AUDIO_TIMESCALE) + TICKS_PER_SECOND as u128 / 2) / TICKS_PER_SECOND as u128) as u64
 }
 
-fn traf(id: u32, track: &Track, data_offset: u32) -> Vec<u8> {
+fn traf(id: u32, samples: &[Sample], data_offset: u32) -> Vec<u8> {
     // Data positions are counted from the moof (`default-base-is-moof`).
     let tfhd = full(b"tfhd", 0, 0x02_0000, &id.to_be_bytes());
-    let tfdt = full(b"tfdt", 1, 0, &track.next_time.to_be_bytes());
+    let tfdt = full(b"tfdt", 1, 0, &samples[0].time.to_be_bytes());
     // Data offset, and each sample's duration, size and flags.
-    let mut run = (track.pending.len() as u32).to_be_bytes().to_vec();
+    let mut run = (samples.len() as u32).to_be_bytes().to_vec();
     run.extend(data_offset.to_be_bytes());
-    for s in &track.pending {
+    for s in samples {
         run.extend(s.duration.to_be_bytes());
         run.extend((s.data.len() as u32).to_be_bytes());
         run.extend(s.flags.to_be_bytes());
@@ -399,6 +417,21 @@ mod tests {
             .collect();
         assert_eq!(counts, [frames as u32, (next_audio) as u32]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_gap_in_the_times_goes_into_the_sample_before_it() {
+        // AAC packets 1024 samples long, with a pause between the third and the fourth: each
+        // sample lasts until the next starts, so the ones after the gap keep their times.
+        let mut track = Track::default();
+        for time in [0, 1024, 2048, 5000, 6024] {
+            track.push(time, vec![0u8; 4].into(), 1024, KEY_FLAGS);
+        }
+        let durations: Vec<u32> = track.pending.iter().map(|s| s.duration).collect();
+        assert_eq!(durations, [1024, 1024, 2952, 1024, 1024]);
+        assert_eq!(durations[..3].iter().map(|&d| u64::from(d)).sum::<u64>(), 5000);
+        // The last one waits for the next fragment, unless the file ends.
+        assert_eq!((track.ready(false), track.ready(true)), (4, 5));
     }
 
     #[test]

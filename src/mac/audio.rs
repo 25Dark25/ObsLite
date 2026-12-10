@@ -141,7 +141,7 @@ unsafe extern "C-unwind" fn recorded(
     let stereo = if mic.channels == 1 { samples.iter().flat_map(|&s| [s, s]).collect() } else { samples.to_vec() };
     if !mic.shared.stopped() && !stereo.is_empty() {
         mic.shared.deliver(stereo);
-        mic.last.store(mic.start.elapsed().as_millis() as u64, Ordering::Relaxed);
+        mic.last.store(mic.start.elapsed().as_millis() as u64, Ordering::Release);
     }
     if !mic.shared.stopped() {
         unsafe { AudioQueueEnqueueBuffer(queue, buffer, 0, std::ptr::null()) };
@@ -207,12 +207,18 @@ fn run_queue(queue: AudioQueueRef, uid: &str, channels: u32, mic: &Mic) -> Resul
     }
     while !mic.shared.stopped() {
         std::thread::sleep(Duration::from_millis(50));
-        let since = mic.start.elapsed().as_millis() as u64 - mic.last.load(Ordering::Relaxed);
-        if since > SILENT_AFTER.as_millis() as u64 {
+        if quiet_for(mic.start, &mic.last) > SILENT_AFTER {
             mic.shared.silent();
         }
     }
     Ok(())
+}
+
+/// How long since the last block arrived, `last` being when it did in ms since `start`. `last`
+/// is read first: a block arriving between the two reads cannot make it later than now.
+fn quiet_for(start: Instant, last: &AtomicU64) -> Duration {
+    let last = last.load(Ordering::Acquire);
+    Duration::from_millis((start.elapsed().as_millis() as u64).saturating_sub(last))
 }
 
 /// The planar or interleaved float samples of an audio sample buffer, as interleaved stereo.
@@ -298,7 +304,7 @@ fn desktop(kind: InputKind, shared: &InputShared) -> Result<(), Box<dyn Error>> 
                 return;
             }
             if let Some(samples) = stereo_samples(sample).filter(|s| !s.is_empty()) {
-                last.store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
+                last.store(start.elapsed().as_millis() as u64, Ordering::Release);
                 let _ = tx.try_send(samples);
             }
         }
@@ -315,7 +321,7 @@ fn desktop(kind: InputKind, shared: &InputShared) -> Result<(), Box<dyn Error>> 
         }
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(samples) => shared.deliver(samples),
-            Err(_) if start.elapsed().as_millis() as u64 - last.load(Ordering::Relaxed) > SILENT_AFTER.as_millis() as u64 => shared.silent(),
+            Err(_) if quiet_for(start, &last) > SILENT_AFTER => shared.silent(),
             Err(_) => {}
         }
     }
@@ -334,5 +340,16 @@ mod tests {
             assert!(!device.id.is_empty() && !device.name.is_empty(), "{device:?}");
         }
         assert!(list_devices(InputKind::System).is_empty());
+    }
+
+    #[test]
+    fn a_block_newer_than_now_counts_as_no_quiet() {
+        // A block stored between reading the clock and reading `last` must not underflow.
+        let start = Instant::now();
+        let last = AtomicU64::new(60_000);
+        assert_eq!(quiet_for(start, &last), Duration::ZERO);
+        last.store(0, Ordering::Release);
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(quiet_for(start, &last) >= Duration::from_millis(5));
     }
 }
