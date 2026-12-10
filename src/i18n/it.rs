@@ -2,6 +2,7 @@
 
 pub const TEXT: &[(&str, &str)] = &[
     ("Could not save the settings: {}", "Impossibile salvare le impostazioni: {}"),
+    ("Could not read the settings: {}. The defaults are used until Obs Lite restarts.", "Impossibile leggere le impostazioni: {}. Si usano quelle predefinite fino al riavvio di Obs Lite."),
     ("Check for updates…", "Controlla aggiornamenti…"),
     ("Checking for updates…", "Ricerca aggiornamenti…"),
     ("Obs Lite is up to date.", "Obs Lite è aggiornato."),

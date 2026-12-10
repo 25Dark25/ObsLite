@@ -430,7 +430,23 @@ pub fn export_folder() -> Option<PathBuf> {
 
 impl Config {
     pub fn load() -> Self {
-        path().map_or_else(Self::default, Self::load_from)
+        let Some(path) = path() else { return Self::default() };
+        let mut config = Self::load_from(path);
+        // A sync tool or an antivirus may hold the file for a moment, at logon for example.
+        for _ in 0..2 {
+            if config.unreadable.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            config = Self::load_from(path);
+        }
+        config
+    }
+
+    /// Why the settings file could not be read at start, if it could not: the defaults are in
+    /// use and are not saved over it.
+    pub fn unreadable(&self) -> Option<&str> {
+        self.unreadable.as_deref()
     }
 
     /// Writes the settings in use to `target`, for a backup or another copy of Obs Lite (as the
@@ -512,7 +528,12 @@ impl Config {
         if let Some(e) = &self.unreadable {
             return Err(std::io::Error::other(e.clone()));
         }
-        let on_disk = Self::load_from(path).last_recording;
+        // Not readable now: its recording to repair is unknown, and would be lost by saving.
+        let on_disk = Self::load_from(path);
+        if let Some(e) = on_disk.unreadable {
+            return Err(std::io::Error::other(e));
+        }
+        let on_disk = on_disk.last_recording;
         let changed = self.last_recording != self.last_recording_on_disk;
         let ours = changed && (self.last_recording.is_some() || on_disk == self.last_recording_on_disk);
         if !ours {
@@ -763,42 +784,85 @@ mod tests {
         assert!(!replaced);
     }
 
+    /// While it lives, its file cannot be read: another program holds it, letting others only
+    /// replace it (Windows), or it has no read permission (Unix). root reads it anyway.
+    struct Unreadable {
+        #[cfg(windows)]
+        _held: File,
+        #[cfg(unix)]
+        path: PathBuf,
+    }
+
+    impl Unreadable {
+        fn new(path: &Path) -> Self {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                const FILE_SHARE_DELETE: u32 = 4;
+                Self { _held: File::options().read(true).share_mode(FILE_SHARE_DELETE).open(path).unwrap() }
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+                Self { path: path.to_path_buf() }
+            }
+        }
+    }
+
+    impl Drop for Unreadable {
+        fn drop(&mut self) {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(0o644));
+            }
+        }
+    }
+
     #[test]
     fn a_settings_file_that_cannot_be_opened_is_not_replaced_by_the_defaults() {
         let dir = std::env::temp_dir().join(format!("obs-lite-locked-{}", std::process::id()));
         let path = dir.join("settings.json");
         write_replacing(&path, br#"{"fps": 30}"#).unwrap();
-        // Another program holds the file without sharing it (Windows), or it cannot be read
-        // (Linux), while Obs Lite starts.
-        #[cfg(windows)]
-        let lock = {
-            use std::os::windows::fs::OpenOptionsExt;
-            File::options().read(true).share_mode(0).open(&path).unwrap()
-        };
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        }
+        let held = Unreadable::new(&path);
         let mut loaded = Config::load_from(&path);
-        #[cfg(windows)]
-        drop(lock);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        }
         // Once the other program lets go, the save at exit must not write the defaults over it.
+        drop(held);
         let saved = loaded.save_to(&path);
         let on_disk = fs::read(&path);
         fs::remove_dir_all(&dir).unwrap();
-        // root reads any file: nothing to check then.
         if loaded.unreadable.is_none() && loaded.fps == 30 {
-            return;
+            return; // root
         }
         assert_eq!(loaded.fps, Config::default().fps);
         assert!(saved.is_err());
         assert_eq!(on_disk.unwrap(), br#"{"fps": 30}"#, "the user's settings were replaced by the defaults");
+    }
+
+    #[test]
+    fn a_save_while_the_file_cannot_be_read_keeps_the_recording_to_repair() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-held-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut config = Config { last_recording: Some(PathBuf::from("cut.mp4")), ..Config::default() };
+        config.save_to(&path).unwrap();
+        // A volume changed while another program holds the file: its recording is unknown.
+        config.fps = 30;
+        let held = Unreadable::new(&path);
+        let readable = fs::read(&path).is_ok();
+        let saved = config.save_to(&path);
+        drop(held);
+        let on_disk = Config::load_from(&path);
+        let retried = config.save_to(&path);
+        let after_retry = Config::load_from(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        if readable {
+            return; // root
+        }
+        assert!(saved.is_err());
+        assert_eq!(on_disk.last_recording, Some(PathBuf::from("cut.mp4")), "the recording to repair was saved away");
+        assert!(retried.is_ok());
+        assert_eq!((after_retry.fps, after_retry.last_recording), (30, Some(PathBuf::from("cut.mp4"))));
     }
 
     #[test]
