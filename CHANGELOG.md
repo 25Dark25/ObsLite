@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- macOS support (14 Sonoma or later, Apple silicon and Intel): Display and Window Capture,
-  desktop and application audio through ScreenCaptureKit, the microphone, webcams, H.264 with
-  VideoToolbox (hardware where the Mac has it) and AAC with AudioToolbox, in the same crash-safe
-  MP4 as on the other systems. Global hotkeys (which can use Command), the menu-bar icon, the
-  replay buffer, pause, regions and screenshots work as on Windows. `packaging/macos/bundle.sh`
-  builds the `.app`.
+- Experimental macOS support, built from source (no signed app): Display and Window Capture and
+  desktop audio through ScreenCaptureKit, H.264 with VideoToolbox and AAC with AudioToolbox, in the
+  same crash-safe MP4 as on the other systems, with the replay buffer, pause, regions and
+  screenshots. Tested only on macOS 27 on Apple silicon; the microphone, webcams, *Application
+  Audio Capture*, global hotkeys and the menu-bar icon's menu are there but not tested yet. See
+  the README's macOS section.
 
 - Each release also has its build provenance attestation as a file
   (`obs-lite-<version>.sigstore.json`), to verify the files without asking GitHub for it, and an
