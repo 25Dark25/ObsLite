@@ -239,8 +239,8 @@ AudioToolbox AAC, written to the same fragmented MP4 that is repaired after a cr
   desktop audio then leaves that application out.
 - **Global hotkeys** use the system's hot keys, which need no Accessibility permission; they can
   include Command (`Shift+Cmd+R`). Push-to-talk on a key alone is Windows-only.
-- **Not on macOS yet**: hiding Obs Lite from capture, the update notice, and a signed, notarized
-  release. A capture of the whole display shows Obs Lite; capture a window instead, or minimize it.
+- **Not on macOS yet**: *Stretch to 16:9*, hiding Obs Lite from capture, the update notice, and a
+  signed, notarized release. A capture of the whole display shows Obs Lite; capture a window instead, or minimize it.
 
 ## Configuration
 

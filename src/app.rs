@@ -1500,8 +1500,10 @@ impl App {
     /// on, no region is set or being picked, and, while recording, the frame is the size the
     /// recording was set up for. The preview and the screenshot use the same check, as the
     /// recording does, except on Linux with a GPU, where a resized window stays stretched.
+    /// Never on macOS, whose recordings do not stretch yet.
     fn stretch_applies(&self, session: Option<&Session>, size: Option<(u32, u32)>) -> bool {
-        self.config.stretch_16_9
+        !cfg!(target_os = "macos")
+            && self.config.stretch_16_9
             && self.config.region.is_none()
             && !self.picking_region
             && session.and_then(Session::recorded_area).is_none_or(|area| {
@@ -1788,7 +1790,9 @@ impl App {
                         // One checkbox: stretch a narrower source to the 16:9 frame, as in
                         // OBS's Transform > Stretch to screen. A single global value, it stays
                         // on when the source changes. The stretch is only applied when drawing,
-                        // so a repaint is enough, no restart of the preview.
+                        // so a repaint is enough, no restart of the preview. Not on macOS
+                        // yet, whose recordings do not stretch.
+                        #[cfg(not(target_os = "macos"))]
                         if ui.checkbox(&mut self.config.stretch_16_9, tr!("Estirar a 16:9", "Stretch to 16:9")).changed() {
                             ctx.request_repaint();
                         }

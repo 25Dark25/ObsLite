@@ -87,6 +87,8 @@ pub struct RecordConfig {
     pub quality: Quality,
     pub resolution: Resolution,
     /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    // Not on macOS yet: the option is hidden there.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub stretch_16_9: bool,
     pub audio: bool,
     pub region: Option<Region>,

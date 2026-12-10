@@ -144,6 +144,8 @@ pub struct Shared {
     pub outputs: Arc<Mutex<Outputs>>,
     /// Capture size and encoded size, known once the encoder exists.
     pub sizes: Mutex<Option<(Size, Size)>>,
+    /// The size the recording was set up for, known once the encoder exists.
+    pub recorded_area: Mutex<Option<Size>>,
     last_frame: Mutex<Option<Frame>>,
     finished: AtomicBool,
     error: Mutex<Option<String>>,
@@ -162,6 +164,7 @@ impl Shared {
             encoder: Mutex::new(None),
             outputs: Arc::default(),
             sizes: Mutex::new(None),
+            recorded_area: Mutex::new(None),
             last_frame: Mutex::new(None),
             finished: AtomicBool::new(false),
             error: Mutex::new(None),
@@ -241,6 +244,7 @@ impl Handler {
         let shared = &self.shared;
         let encoder = Encoder::new(settings, shared.clock.clone(), shared.encoder_ready.clone(), shared.outputs.clone())?;
         *shared.sizes.lock().unwrap() = Some((input, output));
+        *shared.recorded_area.lock().unwrap() = Some(input);
         *shared.encoder.lock().unwrap() = Some(encoder);
         Ok(())
     }
@@ -312,6 +316,11 @@ impl Session {
     /// Size of the source, once a frame has arrived.
     pub fn source_size(&self) -> Option<(u32, u32)> {
         self.shared.last_frame.lock().unwrap().as_ref().map(|f| frame_size(&f.0))
+    }
+
+    /// The size the recording was set up for, once its encoder exists.
+    pub fn recorded_area(&self) -> Option<Size> {
+        *self.shared.recorded_area.lock().unwrap()
     }
 
     /// The newest captured frame as RGBA pixels: (width, height, pixels).
