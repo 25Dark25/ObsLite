@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A copy of the artifact configuration set in SignPath (project ObsLite), which is the one that
+     counts: change both together. The input is the windows-unsigned artifact of release-build.yml.
+     Signs obs-lite.exe, the obs-lite.exe inside the MSI, then the MSI. Every element must match
+     exactly one file, so an artifact with other names or more copies is refused. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="obs-lite.exe" product-name="obs-lite">
+      <authenticode-sign />
+    </pe-file>
+    <msi-file path="obs-lite-*-windows-x64.msi">
+      <pe-file path="**/obs-lite.exe" product-name="obs-lite">
+        <authenticode-sign />
+      </pe-file>
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>
