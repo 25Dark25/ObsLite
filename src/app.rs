@@ -408,6 +408,9 @@ impl App {
         if let Some(e) = hotkey_error {
             app.set_status(tr!("Atajos globales no disponibles: {}", "Global hotkeys unavailable: {}", e), None, true);
         }
+        if let Some(e) = app.config.unreadable().map(str::to_owned) {
+            app.set_status(tr!("No se pudieron leer los ajustes: {}. Se usan los predeterminados hasta reiniciar Obs Lite.", "Could not read the settings: {}. The defaults are used until Obs Lite restarts.", e), None, true);
+        }
         // Another Obs Lite may still be writing that recording.
         if crate::config::first_instance() {
             app.recover_last_recording();
