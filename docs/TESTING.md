@@ -5,8 +5,8 @@
 Run by CI on every push to `main` and every pull request that changes more than text (`*.md`),
 `docs/` or `site/` (Windows and Ubuntu, Rust 1.95 and stable), together with clippy,
 a release build, `cargo deny` and `zizmor` (a security lint of the workflows). `mf::software_encoder_encodes_the_canvas` is Windows-only.
-The `mac::` tests run in a `macos` job of their own, which is not part of the required
-`all-tests` check (macOS support is experimental). CI also builds the MSI, validates it (ICE) and runs `installer/test.ps1`,
+The `mac::` tests run in a `macos` job of their own, and `cargo deny` for the macOS targets in
+`macos-deny`; neither is part of the required `all-tests` check (macOS support is experimental). CI also builds the MSI, validates it (ICE) and runs `installer/test.ps1`,
 which installs it for the runner's user and checks the files, the *Obs Lite* Start menu shortcut,
 that there is no desktop shortcut by default, the *Installed apps* entry and its icon, a clean
 uninstall, then an install with the desktop shortcut and an upgrade that keeps it:
