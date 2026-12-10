@@ -1031,8 +1031,9 @@ impl App {
         // shows that too, with the webcam placed as in the recording. The recording is
         // even-sized, so an odd-sized source loses its last row or column by cropping:
         // crop the snapshot to the recorded size first, or the resize would resample
-        // the whole picture and blur it.
-        if self.stretch_applies(Some(session), Some((width, height))) {
+        // the whole picture and blur it. A source under 2 pixels on a side has nothing left
+        // after that crop, so it is saved as it is.
+        if width >= 2 && height >= 2 && self.stretch_applies(Some(session), Some((width, height))) {
             let even = (width & !1, height & !1);
             if (width, height) != even {
                 rgba = capture::crop_rgba(&rgba, width, Region { x: 0, y: 0, width: even.0, height: even.1 });
