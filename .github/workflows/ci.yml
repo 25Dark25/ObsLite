@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
         # Keep the first entry in sync with `rust-version` in Cargo.toml.
         toolchain: ["1.95", stable]
     steps:
@@ -83,6 +83,38 @@ jobs:
         env:
           TOOLCHAIN: ${{ matrix.toolchain }}
         shell: bash
+        run: |
+          rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy
+          rustup default "$TOOLCHAIN"
+          rustc -V
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Test
+        run: cargo test --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Release build
+        run: cargo build --locked --release
+
+  # macOS is experimental and maintained separately: this job is not part of all-tests, so a
+  # macOS-only failure never blocks a pull request for Windows or Linux.
+  macos:
+    name: macos (${{ matrix.toolchain }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep the first entry in sync with `rust-version` in Cargo.toml.
+        toolchain: ["1.95", stable]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust ${{ matrix.toolchain }}
+        env:
+          TOOLCHAIN: ${{ matrix.toolchain }}
         run: |
           rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy
           rustup default "$TOOLCHAIN"
