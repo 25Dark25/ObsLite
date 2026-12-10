@@ -7,7 +7,7 @@ body:
     attributes:
       label: Obs Lite version
       description: The version you downloaded (it is in the file name and in Windows' Installed apps). Please check that the latest release still has the problem.
-      placeholder: "0.9.9"
+      placeholder: "X.Y.Z"
     validations:
       required: true
   - type: dropdown

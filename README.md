@@ -227,7 +227,9 @@ The same interface and recordings, with what Linux desktops allow:
 
 Everything is set from the interface (*Settings* and the docks) and saved in
 `%APPDATA%\obs-lite\settings.json` (on Linux,
-`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: main display,
+`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json` for the Flatpak, and
+`~/.config/obs-lite/settings.json` for a build installed some other way, such as the Arch
+package). Delete that file to go back to the defaults: main display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
 notifications off, preview on, update check on, 20 s replay buffer.
@@ -264,8 +266,8 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
   stretched to the frame.
 - On a laptop with two GPUs the image is captured, and so encoded, on the GPU driving the display
   (usually the integrated one).
-- A PC without a GPU driver (for example a virtual machine without graphics acceleration) cannot
-  record: colour conversion needs the GPU's video processor.
+- Windows: a PC without a GPU driver (for example a virtual machine without graphics acceleration)
+  cannot record: colour conversion needs the GPU's video processor.
 - One display or window source plus an optional webcam. No streaming, scenes, video filters or other
   codecs: Obs Lite only records.
 - Minimize to tray keeps the window minimized and removes its taskbar button (a hidden window would
