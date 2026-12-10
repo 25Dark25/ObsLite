@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - At start-up, Obs Lite forgets the recording it repairs before repairing it, not when it closes.
   If a damaged file ever made the repair crash, only that start would end; the next ones would not
   try it again.
+- If the settings file cannot be read at start-up (another program holds it, such as a sync tool
+  or an antivirus, or access is denied), Obs Lite starts with the defaults but no longer saves
+  them over the file when it closes, which lost the user's settings. Changing a setting then
+  says the settings could not be saved, with the reason.
 
 ## [0.9.9] - 2026-12-07
 

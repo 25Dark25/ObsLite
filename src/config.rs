@@ -281,6 +281,11 @@ pub struct WindowPlace {
     pub maximized: bool,
 }
 
+/// The settings, saved as `settings.json`. Files written by older versions must keep loading,
+/// so a key or an enum value is never renamed or removed (`#[serde(alias)]` if one must change),
+/// and a field added to a saved struct without a default of its own (`Region`, `WindowPlace`,
+/// `camera::Place`, `camera::SavedCamera`) is an `Option` or `#[serde(default)]`: otherwise
+/// an older file loses the whole value.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -339,6 +344,10 @@ pub struct Config {
     /// `last_recording` as this obs-lite last read or wrote it (see `save_to`).
     #[serde(skip)]
     last_recording_on_disk: Option<PathBuf>,
+    /// Why the settings file could not be read at start (locked by another program, access
+    /// denied): these are the defaults, and saving them would replace the user's settings.
+    #[serde(skip)]
+    unreadable: Option<String>,
 }
 
 impl Default for Config {
@@ -378,6 +387,7 @@ impl Default for Config {
             window: None,
             last_recording: None,
             last_recording_on_disk: None,
+            unreadable: None,
         }
     }
 }
@@ -443,16 +453,17 @@ impl Config {
     }
 
     fn load_from(path: &Path) -> Self {
-        let read = fs::read(path).ok().map(|bytes| String::from_utf8(bytes).ok().and_then(|s| Self::parse(&s)));
+        let read = fs::read(path).map(|bytes| String::from_utf8(bytes).ok().and_then(|s| Self::parse(&s)));
         let mut config = match read {
-            Some(Some(config)) => config.within_range(),
+            Ok(Some(config)) => config.within_range(),
             // Not a settings file any more (a hand edit gone wrong, another encoding): kept aside
             // rather than replaced by the defaults at the next save.
-            Some(None) => {
+            Ok(None) => {
                 let _ = fs::rename(path, path.with_extension("json.bad"));
                 Self::default()
             }
-            None => Self::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) => Self { unreadable: Some(e.to_string()), ..Self::default() },
         };
         config.last_recording_on_disk = config.last_recording.clone();
         config
@@ -498,6 +509,9 @@ impl Config {
     /// one read them: its `last_recording` is kept, unless this one started a recording since
     /// (the newer one), or cleared the very recording still saved there.
     fn save_to(&mut self, path: &Path) -> std::io::Result<()> {
+        if let Some(e) = &self.unreadable {
+            return Err(std::io::Error::other(e.clone()));
+        }
         let on_disk = Self::load_from(path).last_recording;
         let changed = self.last_recording != self.last_recording_on_disk;
         let ours = changed && (self.last_recording.is_some() || on_disk == self.last_recording_on_disk);
@@ -747,6 +761,44 @@ mod tests {
         assert_eq!(loaded.fps, Config::default().fps);
         assert_eq!(kept.unwrap(), br#"{"fps": 30, "output_dir": "D:\Videos}"#, "the user's file would be overwritten with the defaults");
         assert!(!replaced);
+    }
+
+    #[test]
+    fn a_settings_file_that_cannot_be_opened_is_not_replaced_by_the_defaults() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-locked-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        write_replacing(&path, br#"{"fps": 30}"#).unwrap();
+        // Another program holds the file without sharing it (Windows), or it cannot be read
+        // (Linux), while Obs Lite starts.
+        #[cfg(windows)]
+        let lock = {
+            use std::os::windows::fs::OpenOptionsExt;
+            File::options().read(true).share_mode(0).open(&path).unwrap()
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        let mut loaded = Config::load_from(&path);
+        #[cfg(windows)]
+        drop(lock);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        // Once the other program lets go, the save at exit must not write the defaults over it.
+        let saved = loaded.save_to(&path);
+        let on_disk = fs::read(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        // root reads any file: nothing to check then.
+        if loaded.unreadable.is_none() && loaded.fps == 30 {
+            return;
+        }
+        assert_eq!(loaded.fps, Config::default().fps);
+        assert!(saved.is_err());
+        assert_eq!(on_disk.unwrap(), br#"{"fps": 30}"#, "the user's settings were replaced by the defaults");
     }
 
     #[test]
