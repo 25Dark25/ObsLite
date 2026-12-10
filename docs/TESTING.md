@@ -211,7 +211,7 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
-2026-12-10, macOS 27.0.1, Apple M4, Rust 1.99, release builds. Recording now hands
+2026-12-10, macOS 27.0.1, MacBook Air (M4), Rust 1.99, release builds. Recording now hands
 ScreenCaptureKit's frames to VideoToolbox in GPU memory instead of copying them; CPU is one core,
 by `/usr/bin/time -l` over a 10 s `--selftest` (start-up included) and, steady, from `ps` between
 3 s and 8 s, with desktop audio, on a mostly still Retina display (3420×2224); webcam is the
@@ -230,9 +230,12 @@ the audio mixer and the frame producer's thread as the busiest, each well under 
 | Step | Result |
 |---|---|
 | Self-tests: whole display, 720, region, webcam, Window Capture, and pause + replay + preview + shot | 0 frames dropped; every file and the replay decode without errors; the region is cropped and the stand-in webcam is bottom right; audio now ends within 0.07 s of the video (was 0.15 s short) |
-| Recording from the interface's buttons, 21 s with a video playing | 3420×2224 at a steady 60 fps (every frame 1/60 s apart), a keyframe every 2 s, desktop audio in the file |
+| Recording from the interface's buttons, 21 s with a video playing, before the change to GPU memory | 3420×2224 at a steady 60 fps (every frame 1/60 s apart), a keyframe every 2 s, desktop audio in the file |
+| Recording from the interface at 1080p, with the MacBook Air camera and the built-in microphone | 1660×1080, every frame 1/60 s apart (0 of 362 missed), a keyframe every 2 s; the webcam bottom right from the third frame; the microphone the same on both sides (mono), set in *Settings › Audio*; decodes without errors |
+| The same at the display's 3420×2224 | 17 of 347 and 51 of 1690 frame slots missed (3–5 %): the hardware encoder falls behind while the camera and the preview run too. The old build misses about as many under that load (19 against 24 in an 8 s self-test with the interface open); with nothing else running neither misses any |
+| *Display Capture* menu, and a missing Screen Recording permission | Displays labelled in pixels (`Display 1 (3420×2224)`); without the permission, its message in the status bar and the + menu. An ad-hoc signed app counts as a new app for each build, so the permission has to be given again (`tccutil reset ScreenCapture io.github.25Dark25.ObsLite`) |
 | *Stretch to 16:9* | Not in the source's menu on macOS |
-| **Not checked** | The microphone and webcam on a real device, the microphone and Screen Recording permission messages (a permission was not taken back to see them), hotkeys and the menu-bar menu, Application Audio Capture, macOS 14, 15 and 26, Intel Macs |
+| **Not checked** | The microphone permission message when access is denied, hotkeys and the menu-bar menu, Application Audio Capture, macOS 14, 15 and 26, Intel Macs |
 
 2026-12-09, macOS 27.0.1 on Apple silicon (Retina display, 1710×1112 points), Rust 1.99, release
 build; the files were checked with AVFoundation (tracks, durations, every sample decoded):

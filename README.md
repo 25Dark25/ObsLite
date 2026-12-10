@@ -235,10 +235,11 @@ Native, without GStreamer: ScreenCaptureKit captures displays, windows and deskt
 VideoToolbox encodes H.264 and AudioToolbox AAC, written to the same fragmented MP4 that is
 repaired after a crash.
 
-- **Tested**, on macOS 27 on Apple silicon: Display and Window Capture, desktop audio, regions,
-  pause, the replay buffer, the preview, screenshots and recording from the interface.
-- **Not tested yet**: the microphone and webcams on real devices, *Application Audio Capture*,
-  global hotkeys, the menu-bar icon's menu, Intel Macs, and macOS 14, 15 and 26. It uses
+- **Tested**, on macOS 27 on a MacBook Air (M4): Display and Window Capture, desktop audio, the
+  built-in microphone and camera, regions, pause, the replay buffer, the preview, screenshots and
+  recording from the interface.
+- **Not tested yet**: *Application Audio Capture*, global hotkeys, the menu-bar icon's menu, other
+  microphones and cameras, Intel Macs, and macOS 14, 15 and 26. It uses
   ScreenCaptureKit calls from macOS 14, so it does not run on older versions.
 - **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
   Security*); macOS then wants Obs Lite opened again.
