@@ -246,6 +246,12 @@ pub struct App {
     /// The selected window was closed: until when a new one of the same name is looked for, and
     /// when next.
     window_gone: Option<(Instant, Instant)>,
+    /// macOS lists sources in the background: the listing last read, and whether the saved
+    /// source is still to be picked once the first listing is there.
+    #[cfg(target_os = "macos")]
+    listing: u64,
+    #[cfg(target_os = "macos")]
+    pick_pending: bool,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
     /// Whether the last pass made no preview pictures (window hidden or preview disabled).
@@ -341,6 +347,10 @@ impl App {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(target_os = "macos")]
+            listing: 0,
+            #[cfg(target_os = "macos")]
+            pick_pending: false,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -401,6 +411,8 @@ impl App {
         app.restart_app_audio();
         app.restart_input(InputKind::System);
         app.restart_input(InputKind::Microphone);
+        #[cfg(target_os = "macos")]
+        capture::set_listing_repaint(cc.egui_ctx.clone());
         app.pick_saved_source();
         app.restart_preview(&cc.egui_ctx);
         app.restart_camera(&cc.egui_ctx);
@@ -478,6 +490,12 @@ impl App {
     /// At start-up: selects the saved source, or else the first one.
     fn pick_saved_source(&mut self) {
         self.refresh_source_list();
+        // Not listed yet: picked when the listing comes (see `read_listing`).
+        #[cfg(target_os = "macos")]
+        if capture::listing().0 == 0 {
+            self.pick_pending = true;
+            return;
+        }
         let saved = self.config.source_label.as_deref().and_then(|label| saved_source(&self.sources, label));
         match saved.map(|s| (s.id, s.label.clone())) {
             Some((id, label)) => {
@@ -1085,7 +1103,36 @@ impl App {
     }
 
     /// Background bookkeeping; runs even while the window is minimized.
+    /// Takes a listing of sources and applications that finished since the last frame. The
+    /// first one picks the saved source and starts what needed the lists; a failed one (the
+    /// Screen Recording permission) is said in the status bar.
+    #[cfg(target_os = "macos")]
+    fn read_listing(&mut self, ctx: &egui::Context) {
+        let (generation, error) = capture::listing();
+        if generation == self.listing {
+            return;
+        }
+        let first = self.listing == 0;
+        self.listing = generation;
+        self.sources = capture::listed_sources();
+        self.audio_apps = capture::listed_audio_apps();
+        if std::mem::take(&mut self.pick_pending) {
+            self.pick_saved_source();
+            self.restart_preview(ctx);
+        }
+        if first && self.config.app_audio.is_some() {
+            self.restart_app_audio();
+        }
+        if let Some(e) = error
+            && (first || self.status.as_ref().is_none_or(|s| s.text != e))
+        {
+            self.set_status(e, None, true);
+        }
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        self.read_listing(ctx);
         let actions: Vec<Action> = self.actions.lock().unwrap().drain(..).collect();
         for action in actions {
             let before = (self.is_recording(), self.is_replaying());
@@ -1703,6 +1750,14 @@ impl App {
                         if ui.button(tr!("Captura de pantalla o ventana…", "Screen or Window Capture…")).clicked() {
                             capture::forget_choice();
                             chosen = Some(SourceId::Portal);
+                        }
+                        // Without the Screen Recording permission nothing can be listed: say why,
+                        // rather than show empty menus.
+                        #[cfg(target_os = "macos")]
+                        if let (_, Some(e)) = capture::listing() {
+                            ui.set_max_width(320.0);
+                            ui.label(RichText::new(e).color(TEXT_MUTED));
+                            ui.separator();
                         }
                         #[cfg(not(target_os = "linux"))]
                         ui.menu_button(tr!("Captura de pantalla", "Display Capture"), |ui| {
@@ -3404,6 +3459,10 @@ mod tests {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(target_os = "macos")]
+            listing: 0,
+            #[cfg(target_os = "macos")]
+            pick_pending: false,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,

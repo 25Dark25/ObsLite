@@ -12,6 +12,8 @@ pub use crate::platform::capture::{Session, list_audio_apps, list_sources};
 pub use crate::platform::capture::window_open;
 #[cfg(target_os = "linux")]
 pub use crate::platform::capture::forget_choice;
+#[cfg(target_os = "macos")]
+pub use crate::platform::capture::{listed_audio_apps, listed_sources, listing, set_listing_repaint};
 
 /// Asks for one repaint, for a new picture to show. egui answers an immediate request with two
 /// repaints (to let layout settle), which a picture does not need; pictures arrive several times

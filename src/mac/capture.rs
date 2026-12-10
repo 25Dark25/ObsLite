@@ -24,25 +24,135 @@ use crate::media::Clock;
 
 type Size = (u32, u32);
 
-/// Displays first (the main one first), then the windows on screen, without Obs Lite's own.
+/// What ScreenCaptureKit can capture, listed on a thread of its own: asking it takes a moment,
+/// and up to `sck::ANSWER_WAIT` when it does not answer, so the interface is never kept waiting.
+/// `list_sources` and `list_audio_apps` hand back the last list and ask for a newer one; once it
+/// is there, `listing` says so and the interface is repainted.
+#[derive(Default)]
+struct Catalog {
+    sources: Vec<Source>,
+    apps: Vec<AudioApp>,
+    /// Why the last listing failed (the Screen Recording permission, usually).
+    error: Option<String>,
+    /// Listings finished so far.
+    generation: u64,
+    /// A listing is running, and whether another was asked for meanwhile.
+    running: bool,
+    again: bool,
+    repaint: Option<eframe::egui::Context>,
+}
+
+static CATALOG: Mutex<Option<Catalog>> = Mutex::new(None);
+
+fn with_catalog<T>(f: impl FnOnce(&mut Catalog) -> T) -> T {
+    f(CATALOG.lock().unwrap().get_or_insert_with(Catalog::default))
+}
+
+/// Asks for a new listing, unless one is running (it then runs once more when that one ends).
+fn refresh_catalog() {
+    let start = with_catalog(|c| {
+        c.again = c.running;
+        !std::mem::replace(&mut c.running, true)
+    });
+    if !start {
+        return;
+    }
+    let spawned = thread::Builder::new().name("capture-sources".into()).spawn(|| {
+        loop {
+            let listing = sck::content().map(|content| (sources_of(&content), audio_apps_of(&content)));
+            let (again, repaint) = with_catalog(|c| {
+                match listing {
+                    Ok((sources, apps)) => (c.sources, c.apps, c.error) = (sources, apps, None),
+                    Err(e) => (c.sources, c.apps, c.error) = (Vec::new(), Vec::new(), Some(e)),
+                }
+                c.generation += 1;
+                c.running = std::mem::take(&mut c.again);
+                (c.running, c.repaint.clone())
+            });
+            if let Some(ctx) = repaint {
+                ctx.request_repaint();
+            }
+            if !again {
+                break;
+            }
+        }
+    });
+    if spawned.is_err() {
+        with_catalog(|c| c.running = false);
+    }
+}
+
+/// The interface is repainted with `ctx` when a listing is ready.
+pub fn set_listing_repaint(ctx: eframe::egui::Context) {
+    with_catalog(|c| c.repaint = Some(ctx));
+}
+
+/// How many listings have finished, and why the last one failed, if it did.
+pub fn listing() -> (u64, Option<String>) {
+    with_catalog(|c| (c.generation, c.error.clone()))
+}
+
+/// The displays and windows of the last listing, without asking for a new one.
+pub fn listed_sources() -> Vec<Source> {
+    with_catalog(|c| c.sources.clone())
+}
+
+/// The applications of the last listing, without asking for a new one.
+pub fn listed_audio_apps() -> Vec<AudioApp> {
+    with_catalog(|c| c.apps.clone())
+}
+
+/// The last listing's displays and windows; a newer listing is asked for (see `Catalog`).
 pub fn list_sources() -> Vec<Source> {
-    let Ok(content) = sck::content() else { return Vec::new() };
+    refresh_catalog();
+    listed_sources()
+}
+
+/// The last listing's applications; a newer listing is asked for (see `Catalog`).
+pub fn list_audio_apps() -> Vec<AudioApp> {
+    refresh_catalog();
+    listed_audio_apps()
+}
+
+/// Waits for a listing and hands back its displays and windows, or why there are none: for the
+/// self-test, which has no interface to keep responsive.
+pub fn list_sources_now() -> Result<Vec<Source>, String> {
+    let content = sck::content()?;
+    Ok(sources_of(&content))
+}
+
+/// Displays first (the main one first, sized in pixels), then the windows on screen, without
+/// Obs Lite's own.
+fn sources_of(content: &Objc<objc2_screen_capture_kit::SCShareableContent>) -> Vec<Source> {
     let mut out = Vec::new();
     let main = unsafe { CGMainDisplayID() };
     let mut displays: Vec<_> = unsafe { content.0.displays() }.iter().collect();
     displays.sort_by_key(|d| unsafe { d.displayID() } != main);
     for (i, d) in displays.iter().enumerate() {
-        let (w, h) = unsafe { (d.width(), d.height()) };
+        let id = unsafe { d.displayID() };
+        let (w, h) = display_pixels(id).unwrap_or_else(|| unsafe { (d.width() as usize, d.height() as usize) });
         out.push(Source {
-            id: SourceId::Monitor(unsafe { d.displayID() } as isize),
+            id: SourceId::Monitor(id as isize),
             label: tr!("Pantalla {} ({}×{}) {}", "Display {} ({}×{}) {}", i + 1, w, h, "").trim_end().to_string(),
         });
     }
-    for (window, app, title) in windows(&content) {
+    for (window, app, title) in windows(content) {
         // app.rs finds a saved window again by the application after the last " — ".
         out.push(Source { id: SourceId::Window(unsafe { window.windowID() } as isize), label: format!("{title} — {app}") });
     }
     out
+}
+
+/// A display's size in pixels, as it is captured (ScreenCaptureKit gives it in points, half
+/// that on a Retina display).
+fn display_pixels(display: u32) -> Option<(usize, usize)> {
+    let mode = unsafe { CGDisplayCopyDisplayMode(display) };
+    if mode.is_null() {
+        return None;
+    }
+    let size = unsafe { (CGDisplayModeGetPixelWidth(mode), CGDisplayModeGetPixelHeight(mode)) };
+    unsafe { CGDisplayModeRelease(mode) };
+    (size.0 > 0 && size.1 > 0).then_some(size)
 }
 
 /// Normal windows on screen with a title, and their application's name, without Obs Lite's.
@@ -75,10 +185,9 @@ pub fn window_open(id: isize) -> bool {
 }
 
 /// Applications with a window on screen (one entry each), without Obs Lite.
-pub fn list_audio_apps() -> Vec<AudioApp> {
-    let Ok(content) = sck::content() else { return Vec::new() };
+fn audio_apps_of(content: &Objc<objc2_screen_capture_kit::SCShareableContent>) -> Vec<AudioApp> {
     let mut apps: Vec<AudioApp> = Vec::new();
-    for (window, name, title) in windows(&content) {
+    for (window, name, title) in windows(content) {
         let Some(app) = (unsafe { window.owningApplication() }) else { continue };
         if !apps.iter().any(|a| a.exe.eq_ignore_ascii_case(&name)) {
             apps.push(AudioApp { pid: unsafe { app.processID() } as u32, exe: name, title });
@@ -91,6 +200,10 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
 unsafe extern "C" {
     fn CGMainDisplayID() -> u32;
     fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *const std::ffi::c_void;
+    fn CGDisplayCopyDisplayMode(display: u32) -> *const std::ffi::c_void;
+    fn CGDisplayModeGetPixelWidth(mode: *const std::ffi::c_void) -> usize;
+    fn CGDisplayModeGetPixelHeight(mode: *const std::ffi::c_void) -> usize;
+    fn CGDisplayModeRelease(mode: *const std::ffi::c_void);
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]

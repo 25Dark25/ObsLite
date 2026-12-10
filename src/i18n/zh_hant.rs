@@ -222,6 +222,7 @@ pub const TEXT: &[(&str, &str)] = &[
 
     // macOS
     ("Obs Lite has no access to the camera: turn it on in System Settings > Privacy & Security > Camera", "Obs Lite 無法存取相機：請在「系統設定」>「隱私權與安全性」>「相機」中開啟"),
+    ("Obs Lite has no access to the microphone: turn it on in System Settings > Privacy & Security > Microphone", "Obs Lite 無法存取麥克風：請在「系統設定」>「隱私權與安全性」>「麥克風」中開啟"),
     ("Obs Lite needs the Screen Recording permission: turn it on in System Settings > Privacy & Security, then open Obs Lite again", "Obs Lite 需要「螢幕錄製」權限：請在「系統設定」>「隱私權與安全性」中開啟，然後重新開啟 Obs Lite"),
     ("ScreenCaptureKit did not answer", "ScreenCaptureKit 沒有回應"),
     ("could not create the AAC encoder", "無法建立 AAC 編碼器"),

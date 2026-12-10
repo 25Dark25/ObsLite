@@ -100,7 +100,12 @@ fn selftest(args: &[String]) -> Result<(), String> {
     let resolution = if args.iter().any(|a| a == "720") { config::Resolution::P720 } else { config::Resolution::Native };
 
     let window = args.iter().find_map(|a| a.strip_prefix("window="));
-    let source = capture::list_sources()
+    // macOS lists sources in the background for the interface; the self-test waits for them.
+    #[cfg(target_os = "macos")]
+    let sources = platform::capture::list_sources_now()?;
+    #[cfg(not(target_os = "macos"))]
+    let sources = capture::list_sources();
+    let source = sources
         .into_iter()
         .find(|s| window.is_none_or(|w| matches!(s.id, capture::SourceId::Window(_)) && s.label.contains(w)))
         .ok_or("no capture sources")?;

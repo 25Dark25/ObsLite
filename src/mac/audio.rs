@@ -149,6 +149,15 @@ unsafe extern "C-unwind" fn recorded(
 }
 
 fn microphone(device_id: Option<&str>, shared: &InputShared) -> Result<(), Box<dyn Error>> {
+    // Denied, an Audio Queue still runs and records silence: say so instead.
+    let audio = unsafe { objc2_av_foundation::AVMediaTypeAudio }.ok_or("no audio media type")?;
+    super::media_access(
+        audio,
+        tr!(
+            "Obs Lite no tiene acceso al micrófono: actívalo en Ajustes del Sistema > Privacidad y seguridad > Micrófono",
+            "Obs Lite has no access to the microphone: turn it on in System Settings > Privacy & Security > Microphone"
+        ),
+    )?;
     let device = match device_id {
         Some(uid) => device_with_uid(uid).ok_or_else(|| tr!("el micrófono no está conectado", "the microphone is not connected").to_owned())?,
         None => default_input().ok_or_else(|| tr!("no hay ningún micrófono", "there is no microphone").to_owned())?,

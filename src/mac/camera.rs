@@ -1,16 +1,14 @@
 //! Webcams through AVFoundation: built-in, USB and Continuity cameras, in BGRA.
 
 use std::sync::mpsc;
-use std::sync::Mutex;
 use std::time::Duration;
 
-use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, ProtocolObject};
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
 use objc2_av_foundation::{
-    AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession, AVCaptureDeviceInput,
+    AVCaptureConnection, AVCaptureDeviceDiscoverySession, AVCaptureDeviceInput,
     AVCaptureDevicePosition, AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeContinuityCamera, AVCaptureDeviceTypeExternal,
     AVCaptureOutput, AVCaptureSession, AVCaptureSessionPreset1280x720, AVCaptureVideoDataOutput,
     AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
@@ -47,29 +45,13 @@ pub fn list_devices() -> Vec<CameraDevice> {
 /// Whether the app may use the camera, asking the user the first time.
 fn access() -> Result<(), String> {
     let video = unsafe { AVMediaTypeVideo }.ok_or("no video media type")?;
-    let denied = || {
+    super::media_access(
+        video,
         tr!(
             "Obs Lite no tiene acceso a la cámara: actívalo en Ajustes del Sistema > Privacidad y seguridad > Cámara",
             "Obs Lite has no access to the camera: turn it on in System Settings > Privacy & Security > Camera"
-        )
-        .to_owned()
-    };
-    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(video) } {
-        AVAuthorizationStatus::Authorized => Ok(()),
-        AVAuthorizationStatus::NotDetermined => {
-            let (tx, rx) = mpsc::channel();
-            let tx = Mutex::new(Some(tx));
-            let block = RcBlock::new(move |granted: Bool| {
-                if let Some(tx) = tx.lock().unwrap().take() {
-                    let _ = tx.send(granted.as_bool());
-                }
-            });
-            unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(video, &block) };
-            // The user may take any time to answer.
-            if rx.recv().unwrap_or(false) { Ok(()) } else { Err(denied()) }
-        }
-        _ => Err(denied()),
-    }
+        ),
+    )
 }
 
 type OnFrame = Box<dyn Fn(CameraFrame) + Send + Sync>;

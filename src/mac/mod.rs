@@ -31,3 +31,25 @@ fn attachment(
     let first: &CFDictionary<CFString, CFType> = unsafe { first.cast_unchecked() };
     first.get(key)
 }
+
+/// Whether the app may use the camera or the microphone (`media`), asking the user the first
+/// time and waiting for the answer; `denied` is the error when it may not.
+fn media_access(media: &objc2_av_foundation::AVMediaType, denied: &str) -> Result<(), String> {
+    use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice};
+    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(media) } {
+        AVAuthorizationStatus::Authorized => Ok(()),
+        AVAuthorizationStatus::NotDetermined => {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let tx = std::sync::Mutex::new(Some(tx));
+            let block = block2::RcBlock::new(move |granted: objc2::runtime::Bool| {
+                if let Some(tx) = tx.lock().unwrap().take() {
+                    let _ = tx.send(granted.as_bool());
+                }
+            });
+            unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(media, &block) };
+            // The user may take any time to answer.
+            if rx.recv().unwrap_or(false) { Ok(()) } else { Err(denied.to_owned()) }
+        }
+        _ => Err(denied.to_owned()),
+    }
+}
