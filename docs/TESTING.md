@@ -43,13 +43,13 @@ cargo test --locked
 | `mac::fmp4::a_written_file_becomes_a_regular_mp4_with_every_sample` | macOS: a written file is made a regular MP4 by `mp4::defragment`, with one index listing every video frame and every AAC packet. |
 | `mac::fmp4::a_cut_short_recording_is_repaired` | macOS: a file whose writing stopped inside a fragment is repaired as one cut short by a crash. |
 | `mac::fmp4::a_gap_in_the_times_goes_into_the_sample_before_it` | macOS: each sample lasts until the next one starts, so a gap in the times (a pause) does not shift the samples after it; a fragment leaves the last sample for the next one, whose time it needs. |
-| `mac::encoder::a_region_past_the_frame_is_padded_with_black` | macOS: the part of a region past the captured frame is black. |
-| `mac::encoder::aac_packets_come_timed_from_the_first_sample` | macOS: AudioToolbox encodes PCM given in uneven blocks into AAC packets 1024 samples apart, the encoder's lead placed before time 0. |
+| `mac::encoder::a_region_is_cropped_and_the_webcam_drawn_on_the_gpu_picture` | macOS: VideoToolbox crops a region out of a frame in GPU memory pixel for pixel, the webcam is drawn over its rectangle, and the captured frame is left as it was. |
 | `mac::encoder::finishing_the_aac_encoder_keeps_the_last_samples` | macOS: at the end the AAC encoder is given the rest of the samples and hands over what it still holds, so the packets cover every sample. |
-| `mac::encoder::a_frame_is_encoded_as_h264` | macOS: VideoToolbox makes the encoder, which repeats a still picture at the frame rate and hands its H.264 packets to the replay buffer (waited for, not timed, so a slow machine only takes longer). |
-| `mac::audio::a_block_newer_than_now_counts_as_no_quiet` | macOS: a block of sound stored between reading the clock and reading when the last one came does not underflow the silence check. |
+| `mac::encoder::aac_packets_come_timed_from_the_first_sample` | macOS: AudioToolbox encodes PCM given in uneven blocks into AAC packets 1024 samples apart, the encoder's lead placed before time 0. |
+| `mac::encoder::a_frame_is_encoded_as_h264` | macOS: VideoToolbox makes the encoder, which repeats a still picture in GPU memory at the frame rate and hands its H.264 packets to the replay buffer (waited for, not timed, so a slow machine only takes longer). |
 | `mac::capture::a_window_that_does_not_exist_is_not_open` | macOS: a window id that does not exist is not taken for an open window. |
 | `mac::audio::microphones_have_names_and_ids` | macOS: input devices are listed with their name and id; desktop audio has no devices. |
+| `mac::audio::a_block_newer_than_now_counts_as_no_quiet` | macOS: a block of sound stored between reading the clock and reading when the last one came does not underflow the silence check. |
 | `mac::hotkeys::stored_combinations_become_hotkeys` | macOS: combinations as Settings stores them, Command included, become system hot keys; unknown modifiers and keys alone do not. |
 | `mac::sys::the_first_language_obs_lite_has_is_used` | macOS: the first of the user's preferred languages that Obs Lite has is used (Chinese by script), English if none. |
 | `mac::sys::notification_text_cannot_end_the_script_string` | macOS: quotes and backslashes in a notification's text stay inside its AppleScript string. |
@@ -210,6 +210,29 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-10, macOS 27.0.1, Apple M4, Rust 1.99, release builds. Recording now hands
+ScreenCaptureKit's frames to VideoToolbox in GPU memory instead of copying them; CPU is one core,
+by `/usr/bin/time -l` over a 10 s `--selftest` (start-up included) and, steady, from `ps` between
+3 s and 8 s, with desktop audio, on a mostly still Retina display (3420×2224); webcam is the
+self-test's stand-in picture:
+
+| Self-test | CPU before (whole / steady) | CPU after (whole / steady) | Peak memory before / after |
+|---|---|---|---|
+| Whole display, 3420×2224 at 60 fps | 58–63 % / 70–71 % | 12–13 % / 13–14 % | 134–145 MB / 57 MB |
+| 720p output | 36–38 % / 47 % | 12 % / 10–13 % | 112 MB / 12 MB |
+| 960×540 region | 10–11 % / 11 % | 13 % / 11–12 % | 17 MB / 15 MB |
+| Webcam on the whole display | 80–85 % / 85–86 % | 17–19 % / 14–24 % | 172–181 MB / 123 MB |
+
+About 11–13 % is there in every case, before and after, whatever the size: a profile shows
+the audio mixer and the frame producer's thread as the busiest, each well under 5 %.
+
+| Step | Result |
+|---|---|
+| Self-tests: whole display, 720, region, webcam, Window Capture, and pause + replay + preview + shot | 0 frames dropped; every file and the replay decode without errors; the region is cropped and the stand-in webcam is bottom right; audio now ends within 0.07 s of the video (was 0.15 s short) |
+| Recording from the interface's buttons, 21 s with a video playing | 3420×2224 at a steady 60 fps (every frame 1/60 s apart), a keyframe every 2 s, desktop audio in the file |
+| *Stretch to 16:9* | Not in the source's menu on macOS |
+| **Not checked** | The microphone and webcam on a real device, the microphone and Screen Recording permission messages (a permission was not taken back to see them), hotkeys and the menu-bar menu, Application Audio Capture, macOS 14, 15 and 26, Intel Macs |
 
 2026-12-09, macOS 27.0.1 on Apple silicon (Retina display, 1710×1112 points), Rust 1.99, release
 build; the files were checked with AVFoundation (tracks, durations, every sample decoded):

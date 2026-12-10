@@ -1,11 +1,12 @@
 //! H.264 with VideoToolbox and AAC with AudioToolbox, producing constant-frame-rate packets for
 //! the shared outputs (`media`), written by `fmp4`.
 //!
-//! ScreenCaptureKit only sends frames when the picture changes, so, as on the other platforms,
-//! each captured frame is drawn once into a picture in memory and a producer thread hands the
-//! newest picture (with the webcam on top) to the encoder every 1/fps of recording time. The
-//! encoder reads the picture in place (it is wrapped, not copied), and converts and scales it
-//! itself, on the GPU's media engine where there is one.
+//! ScreenCaptureKit only sends frames when the picture changes, so, as on the other platforms, a
+//! producer thread hands the newest picture to the encoder every 1/fps of recording time. The
+//! pictures stay in GPU memory (IOSurfaces) all the way: ScreenCaptureKit's own frame goes to the
+//! encoder as it is, which converts and scales it on the GPU's media engine. Only a region or a
+//! webcam needs a picture of its own, which VideoToolbox crops into on the GPU too; the webcam is
+//! then written over its own small rectangle.
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -28,9 +29,16 @@ use objc2_core_media::{
     CMSampleBuffer, CMTime, CMTimeFlags, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, kCMSampleAttachmentKey_NotSync,
     kCMTimeInvalid, kCMVideoCodecType_H264,
 };
-use objc2_core_video::{CVPixelBuffer, CVPixelBufferCreateWithBytes, kCVPixelFormatType_32BGRA, kCVReturnSuccess};
+use objc2_core_video::{
+    CVAttachmentMode, CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth,
+    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferUnlockBaseAddress, kCVImageBufferCleanApertureHeightKey,
+    kCVImageBufferCleanApertureHorizontalOffsetKey, kCVImageBufferCleanApertureKey, kCVImageBufferCleanApertureVerticalOffsetKey,
+    kCVImageBufferCleanApertureWidthKey, kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey,
+    kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA, kCVReturnSuccess,
+};
 use objc2_video_toolbox::{
-    VTCompressionSession, VTEncodeInfoFlags, VTSessionCopyProperty, VTSessionSetProperty, kVTCompressionPropertyKey_AllowFrameReordering,
+    VTCompressionSession, VTEncodeInfoFlags, VTPixelTransferSession, VTSessionCopyProperty, VTSessionSetProperty,
+    kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_CropSourceToCleanAperture, kVTCompressionPropertyKey_AllowFrameReordering,
     kVTCompressionPropertyKey_AverageBitRate, kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_DataRateLimits,
     kVTCompressionPropertyKey_ExpectedFrameRate, kVTCompressionPropertyKey_MaxKeyFrameInterval,
     kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, kVTCompressionPropertyKey_ProfileLevel, kVTCompressionPropertyKey_RealTime,
@@ -49,10 +57,9 @@ pub type Outputs = media::Outputs<Mp4>;
 pub type PendingFile = media::PendingFile<Mp4>;
 
 /// Frames handed to the encoder and not yet encoded it may fall behind by before frames are
-/// dropped (and counted).
-const QUEUED_FRAMES: u64 = 8;
-/// Pictures drawn from captured frames: the queued ones, those being encoded and the newest.
-const MAX_PICTURES: usize = QUEUED_FRAMES as usize + 4;
+/// dropped (and counted). They are ScreenCaptureKit's own, which has only so many
+/// (`capture::QUEUE_DEPTH`): holding more would make it drop frames.
+const QUEUED_FRAMES: u64 = 3;
 /// AAC bit rate.
 const AAC_BITRATE: u32 = 192_000;
 /// Samples in an AAC packet.
@@ -69,6 +76,13 @@ pub struct EncoderSettings {
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
 }
+
+/// A picture in GPU memory, held while the encoder may still read it.
+#[derive(Clone)]
+struct Picture(CFRetained<CVPixelBuffer>);
+// Pixel buffers may be read from any thread; these are only read once made.
+unsafe impl Send for Picture {}
+unsafe impl Sync for Picture {}
 
 /// A captured picture: rows of BGRA pixels `stride` bytes apart.
 pub struct FrameRef<'a> {
@@ -90,14 +104,13 @@ struct Delivery {
     in_flight: AtomicU64,
 }
 
+/// The webcam picture (BGRA, already scaled), where it goes, and how many came before it.
+type Overlay = (Arc<[u8]>, PixelRect, u64);
+
 struct Inner {
-    /// Pictures drawn from captured frames (`input` sized), drawn on again once nothing reads
-    /// them; the newest is what the producer hands over, without copying it.
-    pictures: Mutex<Vec<Arc<Vec<u8>>>>,
-    latest: Mutex<Option<Arc<Vec<u8>>>>,
-    /// The webcam picture, already scaled, and where it goes.
-    overlay: Mutex<Option<(Vec<u8>, PixelRect)>>,
-    ready: AtomicBool,
+    /// The newest captured frame, and how many came before it (so a new one is told apart).
+    latest: Mutex<Option<(Picture, u64)>>,
+    overlay: Mutex<Option<Overlay>>,
     clock: Arc<Clock>,
     encoded: AtomicU64,
     lagged: AtomicU64,
@@ -137,10 +150,8 @@ impl Encoder {
             None
         };
         let inner = Arc::new(Inner {
-            pictures: Mutex::new(Vec::new()),
             latest: Mutex::new(None),
             overlay: Mutex::new(None),
-            ready: AtomicBool::new(false),
             clock,
             encoded: AtomicU64::new(0),
             lagged: AtomicU64::new(0),
@@ -168,17 +179,13 @@ impl Encoder {
         &self.name
     }
 
-    /// Draws the recorded part of a captured frame onto a picture nothing reads, which becomes
-    /// the newest. With none free (the encoder far behind) the frame is skipped.
-    pub fn push_frame(&self, frame: &FrameRef) {
-        let size = self.inner.input;
-        let bytes = size.0 as usize * size.1 as usize * 4;
-        let mut pictures = self.inner.pictures.lock().unwrap();
-        let Some(free) = free_picture(&mut pictures, bytes) else { return };
-        let picture = Arc::get_mut(&mut pictures[free]).expect("nothing else holds a free picture");
-        copy_region(frame, self.inner.origin, picture, size);
-        *self.inner.latest.lock().unwrap() = Some(pictures[free].clone());
-        self.inner.ready.store(true, Ordering::Release);
+    /// Takes a captured frame (ScreenCaptureKit's, in GPU memory) as the newest, without copying
+    /// it: the producer hands it to the encoder, or crops it for a region or the webcam.
+    pub fn push_frame(&self, frame: &CVPixelBuffer) {
+        let picture = Picture(unsafe { CFRetained::retain(frame.into()) });
+        let mut latest = self.inner.latest.lock().unwrap();
+        let count = latest.as_ref().map_or(0, |(_, n)| n + 1);
+        *latest = Some((picture, count));
     }
 
     /// Where a `camera`-sized webcam picture goes on the recording, if there is an overlay.
@@ -201,7 +208,9 @@ impl Encoder {
 
     /// Takes a webcam picture (BGRA) already scaled to `rect` (see `overlay_rect`).
     pub fn push_overlay(&self, rect: PixelRect, pixels: &[u8]) {
-        *self.inner.overlay.lock().unwrap() = Some((pixels.to_vec(), rect));
+        let mut overlay = self.inner.overlay.lock().unwrap();
+        let count = overlay.as_ref().map_or(0, |(_, _, n)| n + 1);
+        *overlay = Some((pixels.into(), rect, count));
     }
 
     /// Interleaved 16-bit stereo PCM from the mixer.
@@ -387,36 +396,92 @@ unsafe fn video_format(sample: &CMSampleBuffer) -> Result<Format, String> {
     }
 }
 
-/// Wraps `picture` (`size`, BGRA) for the encoder without copying it; the encoder holds it
-/// until it is done with it.
-fn wrap(picture: Arc<Vec<u8>>, (width, height): (u32, u32)) -> Option<CFRetained<CVPixelBuffer>> {
-    unsafe extern "C-unwind" fn release(refcon: *mut c_void, _base: *const c_void) {
-        drop(unsafe { Box::from_raw(refcon as *mut Arc<Vec<u8>>) });
-    }
-    let base = NonNull::new(picture.as_ptr().cast_mut())?.cast();
-    let holder = Box::into_raw(Box::new(picture));
-    let mut buffer: *mut CVPixelBuffer = std::ptr::null_mut();
-    let status = unsafe {
-        CVPixelBufferCreateWithBytes(
-            None,
-            width as usize,
-            height as usize,
-            kCVPixelFormatType_32BGRA,
-            base,
-            width as usize * 4,
-            Some(release),
-            holder.cast(),
-            None,
-            NonNull::from(&mut buffer),
-        )
-    };
-    match NonNull::new(buffer).filter(|_| status == kCVReturnSuccess) {
-        Some(buffer) => Some(unsafe { CFRetained::from_raw(buffer) }),
-        None => {
-            // Not taken: the release callback never runs.
-            drop(unsafe { Box::from_raw(holder) });
-            None
+/// Makes the pictures a region or the webcam needs: the recorded part of a frame, cropped (and
+/// converted, if need be) by VideoToolbox on the GPU into a picture from a pool, with the webcam
+/// written over its rectangle.
+struct Composer {
+    transfer: CFRetained<VTPixelTransferSession>,
+    pool: CFRetained<CVPixelBufferPool>,
+    size: (u32, u32),
+}
+
+impl Composer {
+    fn new(size: (u32, u32)) -> Result<Self, String> {
+        let failed = |what: &str, status: i32| format!("{} ({what} {status})", tr!("no se pudo preparar la imagen", "could not prepare the picture"));
+        let mut transfer: *mut VTPixelTransferSession = std::ptr::null_mut();
+        let status = unsafe { VTPixelTransferSession::create(None, NonNull::from(&mut transfer)) };
+        let transfer = NonNull::new(transfer).filter(|_| status == 0).ok_or_else(|| failed("transfer", status))?;
+        let transfer = unsafe { CFRetained::from_raw(transfer) };
+        // The source's clean aperture (set for each frame) is the part that is kept.
+        let mode: &CFType = unsafe { kVTScalingMode_CropSourceToCleanAperture }.as_ref();
+        let status = unsafe { VTSessionSetProperty(&transfer, kVTPixelTransferPropertyKey_ScalingMode, Some(mode)) };
+        if status != 0 {
+            return Err(failed("scaling", status));
         }
+        let iosurface = CFDictionary::<CFString, CFType>::from_slices(&[], &[]);
+        let attributes = unsafe {
+            CFDictionary::<CFString, CFType>::from_slices(
+                &[kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey, kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey],
+                &[number(i64::from(kCVPixelFormatType_32BGRA)).as_ref(), number(i64::from(size.0)).as_ref(), number(i64::from(size.1)).as_ref(), iosurface.as_ref()],
+            )
+        };
+        let mut pool: *mut CVPixelBufferPool = std::ptr::null_mut();
+        let status = unsafe { CVPixelBufferPool::create(None, None, Some(attributes.as_opaque()), NonNull::from(&mut pool)) };
+        let pool = NonNull::new(pool).filter(|_| status == kCVReturnSuccess).ok_or_else(|| failed("pool", status))?;
+        Ok(Self { transfer, pool: unsafe { CFRetained::from_raw(pool) }, size })
+    }
+
+    /// The part of `frame` at `origin` (`self.size`), with `overlay` drawn on it.
+    fn compose(&self, frame: &CVPixelBuffer, origin: (u32, u32), overlay: Option<(&[u8], PixelRect)>) -> Result<Picture, String> {
+        let failed = |what: &str, status: i32| format!("{} ({what} {status})", tr!("no se pudo preparar la imagen", "could not prepare the picture"));
+        let mut out: *mut CVPixelBuffer = std::ptr::null_mut();
+        let status = unsafe { CVPixelBufferPool::create_pixel_buffer(None, &self.pool, NonNull::from(&mut out)) };
+        let out = NonNull::new(out).filter(|_| status == kCVReturnSuccess).ok_or_else(|| failed("picture", status))?;
+        let out = unsafe { CFRetained::from_raw(out) };
+        // The clean aperture is given by its size and its centre's offset from the frame's.
+        let (fw, fh) = (CVPixelBufferGetWidth(frame) as f64, CVPixelBufferGetHeight(frame) as f64);
+        let (w, h) = (f64::from(self.size.0), f64::from(self.size.1));
+        let (x, y) = (f64::from(origin.0), f64::from(origin.1));
+        let float = |v: f64| CFNumber::new_f64(v);
+        let aperture = unsafe {
+            CFDictionary::<CFString, CFType>::from_slices(
+                &[
+                    kCVImageBufferCleanApertureWidthKey,
+                    kCVImageBufferCleanApertureHeightKey,
+                    kCVImageBufferCleanApertureHorizontalOffsetKey,
+                    kCVImageBufferCleanApertureVerticalOffsetKey,
+                ],
+                &[float(w).as_ref(), float(h).as_ref(), float(x + w / 2.0 - fw / 2.0).as_ref(), float(y + h / 2.0 - fh / 2.0).as_ref()],
+            )
+        };
+        let status = unsafe {
+            frame.set_attachment(kCVImageBufferCleanApertureKey, aperture.as_ref(), CVAttachmentMode::ShouldNotPropagate);
+            let status = self.transfer.transfer_image(frame, &out);
+            // ScreenCaptureKit's frame goes back to it as it came.
+            frame.remove_attachment(kCVImageBufferCleanApertureKey);
+            status
+        };
+        if status != 0 {
+            return Err(failed("crop", status));
+        }
+        if let Some((pixels, rect)) = overlay {
+            with_rows_mut(&out, |rows, stride| paste(rows, stride, rect, pixels)).ok_or_else(|| failed("webcam", 0))?;
+        }
+        Ok(Picture(out))
+    }
+}
+
+/// The rows of `picture` for writing, `stride` bytes apart, while locked.
+fn with_rows_mut<T>(picture: &CVPixelBuffer, write: impl FnOnce(&mut [u8], usize) -> T) -> Option<T> {
+    unsafe {
+        if CVPixelBufferLockBaseAddress(picture, CVPixelBufferLockFlags(0)) != kCVReturnSuccess {
+            return None;
+        }
+        let base = CVPixelBufferGetBaseAddress(picture) as *mut u8;
+        let (stride, height) = (CVPixelBufferGetBytesPerRow(picture), CVPixelBufferGetHeight(picture));
+        let result = (!base.is_null()).then(|| write(std::slice::from_raw_parts_mut(base, stride * height), stride));
+        CVPixelBufferUnlockBaseAddress(picture, CVPixelBufferLockFlags(0));
+        result
     }
 }
 
@@ -424,13 +489,26 @@ fn produce_frames(inner: &Inner) {
     let fps = inner.fps;
     let mut n = 0u64;
     let force_key = CFDictionary::<CFString, CFType>::from_slices(&[unsafe { kVTEncodeFrameOptionKey_ForceKeyFrame }], &[CFBoolean::new(true).as_ref()]);
+    // Made the first time a region or the webcam needs it.
+    let mut composer: Option<Composer> = None;
+    // The last picture composed, and from which frame and webcam picture: a still screen and
+    // webcam are composed once, not every 1/fps.
+    let mut composed: Option<(Picture, u64, Option<u64>)> = None;
+    let fail = |e: String| inner.delivery.output.lock().unwrap().record_error(e);
+    let interval = Duration::from_nanos(1_000_000_000 / fps);
     while !inner.stop.load(Ordering::Acquire) {
         let now = inner.clock.elapsed();
         let due = Duration::from_nanos(n * 1_000_000_000 / fps);
-        if !inner.ready.load(Ordering::Acquire) || now < due {
-            thread::sleep(due.saturating_sub(now).clamp(Duration::from_millis(1), Duration::from_millis(5)));
+        // Sleeps until the slot is due, waking once a frame rather than every few ms.
+        if now < due {
+            thread::sleep((due - now).min(interval));
             continue;
         }
+        let latest = inner.latest.lock().unwrap().clone();
+        let Some((frame, frame_number)) = latest else {
+            thread::sleep(Duration::from_millis(5));
+            continue;
+        };
         // Descheduled for more than a frame: skip ahead rather than drift from real time.
         let current = (now.as_nanos() * fps as u128 / 1_000_000_000) as u64;
         if current > n + 1 {
@@ -443,20 +521,38 @@ fn produce_frames(inner: &Inner) {
             n += 1;
             continue;
         }
-        let Some(picture) = inner.latest.lock().unwrap().clone() else { continue };
-        // The same picture goes out as long as nothing new is captured, shared, not copied; only
-        // a webcam on top needs a picture of its own.
-        let picture = match inner.overlay.lock().unwrap().as_ref() {
-            Some((pixels, rect)) => {
-                let mut composed = picture.as_ref().clone();
-                paste(&mut composed, inner.input.0, *rect, pixels);
-                Arc::new(composed)
+        let overlay = inner.overlay.lock().unwrap().clone();
+        let whole = (CVPixelBufferGetWidth(&frame.0) as u32 & !1, CVPixelBufferGetHeight(&frame.0) as u32 & !1);
+        // The frame itself when it is all that is recorded (the encoder only reads it).
+        let picture = if overlay.is_none() && inner.origin == (0, 0) && whole == inner.input && CVPixelBufferGetWidth(&frame.0) as u32 == whole.0 {
+            frame
+        } else {
+            let key = (frame_number, overlay.as_ref().map(|(_, _, n)| *n));
+            match &composed {
+                Some((picture, f, o)) if (*f, *o) == key => picture.clone(),
+                _ => {
+                    if composer.is_none() {
+                        match Composer::new(inner.input) {
+                            Ok(c) => composer = Some(c),
+                            Err(e) => {
+                                fail(e);
+                                break;
+                            }
+                        }
+                    }
+                    let composer = composer.as_ref().expect("made above");
+                    match composer.compose(&frame.0, inner.origin, overlay.as_ref().map(|(p, r, _)| (&p[..], *r))) {
+                        Ok(picture) => {
+                            composed = Some((picture.clone(), key.0, key.1));
+                            picture
+                        }
+                        Err(e) => {
+                            fail(e);
+                            break;
+                        }
+                    }
+                }
             }
-            None => picture,
-        };
-        let Some(buffer) = wrap(picture, inner.input) else {
-            inner.delivery.output.lock().unwrap().record_error(tr!("no se pudo preparar la imagen", "could not prepare the picture").to_owned());
-            break;
         };
         let keyframe = inner.delivery.output.lock().unwrap().take_keyframe_request();
         let time = CMTime { value: n as i64, timescale: fps as i32, flags: CMTimeFlags::Valid, epoch: 0 };
@@ -464,7 +560,7 @@ fn produce_frames(inner: &Inner) {
         inner.delivery.in_flight.fetch_add(1, Ordering::AcqRel);
         let status = unsafe {
             inner.session.0.encode_frame(
-                &buffer,
+                &picture.0,
                 time,
                 duration,
                 keyframe.then(|| force_key.as_opaque()),
@@ -474,8 +570,7 @@ fn produce_frames(inner: &Inner) {
         };
         if status != 0 {
             inner.delivery.in_flight.fetch_sub(1, Ordering::AcqRel);
-            let e = format!("{} ({status})", tr!("el codificador H.264 falló", "the H.264 encoder failed"));
-            inner.delivery.output.lock().unwrap().record_error(e);
+            fail(format!("{} ({status})", tr!("el codificador H.264 falló", "the H.264 encoder failed")));
             break;
         }
         inner.encoded.fetch_add(1, Ordering::Relaxed);
@@ -483,45 +578,12 @@ fn produce_frames(inner: &Inner) {
     }
 }
 
-/// Copies the part of `frame` starting at `origin` into `canvas` (`size`, BGRA), padding with
-/// black what the frame does not cover (a region past its edge, or a window that shrank).
-fn copy_region(frame: &FrameRef, origin: (u32, u32), canvas: &mut [u8], size: (u32, u32)) {
-    let (w, h) = (size.0 as usize, size.1 as usize);
-    let (ox, oy) = (origin.0 as usize, origin.1 as usize);
-    let (fw, fh) = (frame.size.0 as usize, frame.size.1 as usize);
-    let width = fw.saturating_sub(ox).min(w);
-    for y in 0..h {
-        let row = &mut canvas[y * w * 4..(y + 1) * w * 4];
-        let src_y = oy + y;
-        if src_y < fh && width > 0 {
-            let start = src_y * frame.stride + ox * 4;
-            row[..width * 4].copy_from_slice(&frame.data[start..start + width * 4]);
-            row[width * 4..].fill(0);
-        } else {
-            row.fill(0);
-        }
-    }
-}
-
-/// A picture of `bytes` nothing else holds (not the newest, not one the encoder still has),
-/// made if there are fewer than `MAX_PICTURES`.
-fn free_picture(pictures: &mut Vec<Arc<Vec<u8>>>, bytes: usize) -> Option<usize> {
-    if let Some(i) = pictures.iter().position(|p| Arc::strong_count(p) == 1) {
-        return Some(i);
-    }
-    (pictures.len() < MAX_PICTURES).then(|| {
-        pictures.push(Arc::new(vec![0; bytes]));
-        pictures.len() - 1
-    })
-}
-
-/// Draws `pixels` (packed, `rect` sized) onto a `width`-pixel-wide picture.
-fn paste(picture: &mut [u8], width: u32, rect: PixelRect, pixels: &[u8]) {
+/// Draws `pixels` (packed BGRA, `rect` sized) onto rows `stride` bytes apart.
+fn paste(rows: &mut [u8], stride: usize, rect: PixelRect, pixels: &[u8]) {
     let (x, y, w, h) = (rect.0 as usize, rect.1 as usize, rect.2 as usize, rect.3 as usize);
-    let width = width as usize;
     for row in 0..h {
-        let start = ((y + row) * width + x) * 4;
-        let Some(dst) = picture.get_mut(start..start + w * 4) else { break };
+        let start = (y + row) * stride + x * 4;
+        let Some(dst) = rows.get_mut(start..start + w * 4) else { break };
         dst.copy_from_slice(&pixels[row * w * 4..(row + 1) * w * 4]);
     }
 }
@@ -753,15 +815,43 @@ impl Muxer for Mp4 {
 mod tests {
     use super::*;
 
+    /// A `size` picture in GPU memory whose pixel (x, y) is [x, y, 7, 255].
+    fn picture(size: (u32, u32)) -> Picture {
+        let pool = Composer::new(size).unwrap();
+        let mut out: *mut CVPixelBuffer = std::ptr::null_mut();
+        assert_eq!(unsafe { CVPixelBufferPool::create_pixel_buffer(None, &pool.pool, NonNull::from(&mut out)) }, kCVReturnSuccess);
+        let picture = Picture(unsafe { CFRetained::from_raw(NonNull::new(out).unwrap()) });
+        with_rows_mut(&picture.0, |rows, stride| {
+            for y in 0..size.1 as usize {
+                for x in 0..size.0 as usize {
+                    rows[y * stride + x * 4..][..4].copy_from_slice(&[x as u8, y as u8, 7, 255]);
+                }
+            }
+        })
+        .unwrap();
+        picture
+    }
+
+    fn pixel(picture: &Picture, x: usize, y: usize) -> [u8; 4] {
+        with_rows_mut(&picture.0, |rows, stride| rows[y * stride + x * 4..][..4].try_into().unwrap()).unwrap()
+    }
+
     #[test]
-    fn a_region_past_the_frame_is_padded_with_black() {
-        // A 4×2 frame, recorded from (2, 1) at 4×2: two pixels of its last row, then black.
-        let data: Vec<u8> = (0..4 * 2 * 4).map(|i| i as u8 + 1).collect();
-        let frame = FrameRef { data: &data, size: (4, 2), stride: 16 };
-        let mut canvas = vec![9u8; 4 * 2 * 4];
-        copy_region(&frame, (2, 1), &mut canvas, (4, 2));
-        assert_eq!(&canvas[..8], &data[24..32]);
-        assert!(canvas[8..].iter().all(|&b| b == 0));
+    fn a_region_is_cropped_and_the_webcam_drawn_on_the_gpu_picture() {
+        let frame = picture((64, 32));
+        // The region 16×8 at (10, 4), a 2×2 white webcam at (3, 5) in it.
+        let composer = Composer::new((16, 8)).unwrap();
+        let webcam = [255u8; 2 * 2 * 4];
+        let out = composer.compose(&frame.0, (10, 4), Some((&webcam, (3, 5, 2, 2)))).unwrap();
+        assert_eq!((CVPixelBufferGetWidth(&out.0), CVPixelBufferGetHeight(&out.0)), (16, 8));
+        assert_eq!(pixel(&out, 0, 0), [10, 4, 7, 255]);
+        assert_eq!(pixel(&out, 15, 7), [25, 11, 7, 255]);
+        assert_eq!(pixel(&out, 3, 5), [255; 4]);
+        assert_eq!(pixel(&out, 4, 6), [255; 4]);
+        assert_eq!(pixel(&out, 5, 5), [15, 9, 7, 255]);
+        // The captured frame is left as it was, without the crop on it.
+        assert!(unsafe { frame.0.attachment(kCVImageBufferCleanApertureKey, std::ptr::null_mut()) }.is_none());
+        assert_eq!(pixel(&frame, 13, 9), [13, 9, 7, 255]);
     }
 
     #[test]
@@ -812,9 +902,8 @@ mod tests {
         let outputs: Arc<Mutex<Outputs>> = Arc::default();
         let settings = EncoderSettings { origin: (0, 0), input: (320, 240), output: (320, 240), fps: 30, bitrate: 1_000_000, audio: false, overlay: None };
         let encoder = Encoder::new(settings, Arc::new(Clock::new()), Arc::new(AtomicBool::new(false)), outputs.clone()).unwrap();
-        let data = vec![128u8; 320 * 240 * 4];
         outputs.lock().unwrap().set_replay(Some(5));
-        encoder.push_frame(&FrameRef { data: &data, size: (320, 240), stride: 320 * 4 });
+        encoder.push_frame(&picture((320, 240)).0);
         // Waits for the encoder's output rather than for a set time: a slow or busy machine (a
         // CI virtual machine) only takes longer. The frame repeats at 30 fps until then.
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
@@ -825,6 +914,5 @@ mod tests {
         let (encoded, _) = encoder.stats();
         drop(encoder);
         assert!(encoded >= 1, "{encoded} frames");
-
     }
 }

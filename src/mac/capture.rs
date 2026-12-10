@@ -24,6 +24,9 @@ use crate::media::Clock;
 
 type Size = (u32, u32);
 
+/// Frames ScreenCaptureKit has for the stream (see `run`).
+pub const QUEUE_DEPTH: isize = 8;
+
 /// What ScreenCaptureKit can capture, listed on a thread of its own: asking it takes a moment,
 /// and up to `sck::ANSWER_WAIT` when it does not answer, so the interface is never kept waiting.
 /// `list_sources` and `list_audio_apps` hand back the last list and ask for a newer one; once it
@@ -321,16 +324,18 @@ impl Handler {
         }
         if self.record.is_some() {
             self.ensure_encoder(size)?;
-        }
-        with_rows(frame, |rows| {
+            // Handed over in GPU memory, not read here.
             if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                enc.push_frame(&rows);
+                enc.push_frame(frame);
             }
-            if let Some((pw, ph)) = preview {
+        }
+        // Only the preview reads the pixels, and only when one is due.
+        if let Some((pw, ph)) = preview {
+            with_rows(frame, |rows| {
                 let rgba = downscale(rows.data, (size.0 as usize, size.1 as usize), rows.stride, (pw as usize, ph as usize));
                 show_preview(&shared, (pw, ph), rgba);
-            }
-        });
+            });
+        }
         Ok(())
     }
 
@@ -502,8 +507,9 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<
         config.setMinimumFrameInterval(CMTime { value: 1, timescale: fps as i32, flags: CMTimeFlags::Valid, epoch: 0 });
         config.setPixelFormat(kCVPixelFormatType_32BGRA);
         config.setShowsCursor(opts.cursor);
-        // Frames are held for the encoder and screenshots while new ones come.
-        config.setQueueDepth(6);
+        // Frames are held for the encoder (`encoder::QUEUED_FRAMES` and the newest) and for
+        // screenshots while new ones come; 8 is the most ScreenCaptureKit allows.
+        config.setQueueDepth(QUEUE_DEPTH);
         config.setColorSpaceName(&CFString::from_static_str("kCGColorSpaceSRGB"));
         config.setIgnoreShadowsSingleWindow(true);
     }
