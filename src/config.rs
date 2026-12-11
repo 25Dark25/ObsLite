@@ -351,8 +351,8 @@ pub struct Config {
     /// `last_recording` as this obs-lite last read or wrote it (see `save_to`).
     #[serde(skip)]
     last_recording_on_disk: Option<PathBuf>,
-    /// Why the settings file could not be read at start (locked by another program, access
-    /// denied): these are the defaults, and saving them would replace the user's settings.
+    /// Why the settings file could not be read or kept aside at start (locked by another
+    /// program, access denied): these are the defaults, and saving them would replace it.
     #[serde(skip)]
     unreadable: Option<String>,
 }
@@ -450,7 +450,7 @@ impl Config {
         config
     }
 
-    /// Why the settings file could not be read at start, if it could not: the defaults are in
+    /// Why the settings file could not be read or kept aside at start: the defaults are in
     /// use and are not saved over it.
     pub fn unreadable(&self) -> Option<&str> {
         self.unreadable.as_deref()
@@ -481,10 +481,11 @@ impl Config {
             Ok(Some(config)) => config.within_range(),
             // Not a settings file any more (a hand edit gone wrong, another encoding): kept aside
             // rather than replaced by the defaults at the next save.
-            Ok(None) => {
-                let _ = fs::rename(path, path.with_extension("json.bad"));
-                Self::default()
-            }
+            Ok(None) => match fs::rename(path, path.with_extension("json.bad")) {
+                Ok(()) => Self::default(),
+                // Without the backup, saving defaults would destroy the only copy.
+                Err(e) => Self { unreadable: Some(e.to_string()), ..Self::default() },
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(e) => Self { unreadable: Some(e.to_string()), ..Self::default() },
         };
@@ -535,7 +536,7 @@ impl Config {
         if let Some(e) = &self.unreadable {
             return Err(std::io::Error::other(e.clone()));
         }
-        // Not readable now: its recording to repair is unknown, and would be lost by saving.
+        // Not readable or kept aside now: saving would lose its unknown recording to repair.
         let on_disk = Self::load_from(path);
         if let Some(e) = on_disk.unreadable {
             return Err(std::io::Error::other(e));
@@ -800,6 +801,60 @@ mod tests {
         assert_eq!(loaded.fps, Config::default().fps);
         assert_eq!(kept.unwrap(), br#"{"fps": 30, "output_dir": "D:\Videos}"#, "the user's file would be overwritten with the defaults");
         assert!(!replaced);
+    }
+
+    #[test]
+    fn a_failed_backup_does_not_replace_damaged_settings_with_defaults() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-backup-blocked-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let backup = path.with_extension("json.bad");
+        let damaged = br#"{"fps": 30, "output_dir": "unfinished"#;
+        write_replacing(&path, damaged).unwrap();
+        // A directory at the backup path makes the rename fail on both platforms.
+        fs::create_dir(&backup).unwrap();
+        let mut loaded = Config::load_from(&path);
+        let warned = loaded.unreadable().is_some();
+        let blocked = loaded.save_to(&path);
+        let before = fs::read(&path).unwrap();
+        fs::remove_dir(&backup).unwrap();
+        // Even after the obstruction goes away, this run has defaults, not the user's settings.
+        let after_unblock = loaded.save_to(&path);
+        let after = fs::read(&path).unwrap();
+        let mut restarted = Config::load_from(&path);
+        let kept = fs::read(&backup);
+        let saved = restarted.save_to(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(before, damaged, "saving lost the damaged file without keeping a backup");
+        assert!(warned, "the failure to preserve the settings was hidden");
+        assert!(blocked.is_err() && after_unblock.is_err());
+        assert_eq!(after, damaged, "defaults overwrote the only copy of the damaged settings");
+        assert_eq!(kept.unwrap(), damaged);
+        assert!(restarted.unreadable().is_none() && saved.is_ok(), "the next start can keep the backup and save");
+    }
+
+    #[test]
+    fn a_save_waits_until_damaged_settings_can_be_kept_aside() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-backup-retry-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let backup = path.with_extension("json.bad");
+        write_replacing(&path, br#"{"fps": 30}"#).unwrap();
+        let mut loaded = Config::load_from(&path);
+        // A hand edit breaks the file after start-up, and its backup cannot be made.
+        let damaged = br#"{"fps": 30,"#;
+        fs::write(&path, damaged).unwrap();
+        fs::create_dir(&backup).unwrap();
+        let blocked = loaded.save_to(&path);
+        let before = fs::read(&path).unwrap();
+        fs::remove_dir(&backup).unwrap();
+        let retried = loaded.save_to(&path);
+        let kept = fs::read(&backup);
+        let saved = Config::load_from(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(before, damaged, "saving lost the damaged file without keeping a backup");
+        assert!(blocked.is_err());
+        assert!(retried.is_ok());
+        assert_eq!(kept.unwrap(), damaged);
+        assert_eq!(saved.fps, 30, "the retry saves the settings in use");
     }
 
     /// While it lives, its file cannot be read: another program holds it, letting others only
