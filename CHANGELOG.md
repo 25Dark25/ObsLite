@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with no black bars at its sides. It is one setting for all sources. A window resized during
   the recording is shown as without Stretch, except on Linux with a GPU, where it stays
   stretched. The widened frame is at most 3840x2160, which hardware encoders take at 60 fps.
+- Two more recording quality presets in Settings › Output, between the three there were: Good
+  Quality (9 Mbit/s at 1080p60, between 6 and 12) and Very High Quality (18 Mbit/s, between 12
+  and 24). Like the others, they scale with the resolution and frame rate.
 
 ### Changed
 

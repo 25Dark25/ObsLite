@@ -193,7 +193,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("the camera stopped sending pictures", "kamera przestała wysyłać obraz"),
     ("the audio input stopped sending sound", "wejście audio przestało wysyłać dźwięk"),
     ("Standard Quality, Small File Size", "Standardowa jakość, mały rozmiar pliku"),
+    ("Good Quality, Small-Medium File Size", "Dobra jakość, niewielki rozmiar pliku"),
     ("High Quality, Medium File Size", "Wysoka jakość, średni rozmiar pliku"),
+    ("Very High Quality, Medium-Large File Size", "Bardzo wysoka jakość, spory rozmiar pliku"),
     ("Indistinguishable Quality, Large File Size", "Jakość nie do odróżnienia, duży rozmiar pliku"),
     ("Native", "Natywna"),
     (
