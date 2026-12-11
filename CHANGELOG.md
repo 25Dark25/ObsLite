@@ -59,6 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the window instead of one each. On a moving screen with the webcam on, the window is redrawn 5
   times a second instead of 10 (preview at 5 fps), and Obs Lite used 10.0 % of one core instead
   of 12.2 %. On a still screen the webcam's picture keeps its own clock, as before.
+- On Linux, recording with the webcam when frames are drawn on the CPU (no VA-API), the frame
+  with the webcam on top is made again only when the screen or the webcam changed, in the memory
+  of the last one, instead of a new 8 MB copy for every frame (60 a second at 1080p60).
 
 ### Fixed
 

@@ -1492,3 +1492,13 @@ window changing colour every 15 ms; still screen: the same window in one colour:
 
 The webcam sent fewer pictures in the dark room than in the lit one above, so these runs used less
 CPU than those. Not verified: Linux, which uses the same code in the window.
+
+2026-12-11, Linux, the frame with the webcam on top made again only when the screen or the webcam
+changed (CPU path): tested by CI only, no Linux PC at hand.
+
+| Check | Result |
+|---|---|
+| Unit test `a_composed_picture_is_made_again_only_when_the_screen_or_the_webcam_changed` | The same frame while neither changes; made again for a new webcam picture, a new screen picture or the webcam moved, with the right pixels; in the last one's memory once nothing else holds it |
+| CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |
+
+Not verified: a real recording with a webcam on Linux, and its CPU use.
