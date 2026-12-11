@@ -1339,3 +1339,20 @@ and the preview at 5 fps, window open, not recording. In this dark room the came
 
 Not verified: a camera that sends 30 pictures a second (in good light; it saves more there, as
 `main` puts every one on screen), Linux and macOS (the same shared code).
+
+2026-12-11, the Linux webcam picture copied row by row. Linux cannot be run on this PC, so the
+packing (plain Rust) was timed on Windows in a temporary test, and correctness is left to the
+existing Linux tests in CI:
+
+| Check | Result |
+|---|---|
+| A 1280×720 picture, rows 5120 and 5184 bytes apart, 50 runs each, release build | Byte by byte (before): 3.07 ms a picture both ways; row by row: 0.72 and 0.73 ms. The same bytes |
+| `linux::camera::row_padding_is_dropped` (CI) | Padded rows are packed, short buffers are rejected, as before |
+
+The same change was tried for the Windows copy and left out: there the compiler already turns the
+byte-by-byte copy into fast code (0.68 ms a picture), and copying rows then setting the fourth bytes
+took 0.85 ms. Keeping last picture's buffer to copy into would bring it to 0.22 ms, but keeps
+another picture (3.7 MB at 1280×720) in memory all the time.
+
+Not verified: a run on Linux (its allocator grows a buffer differently, so the saving there may be
+smaller).

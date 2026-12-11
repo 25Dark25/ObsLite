@@ -161,13 +161,19 @@ fn to_frame(sample: &gst::Sample) -> Option<CameraFrame> {
     Some(CameraFrame { width, height, bgra })
 }
 
-/// Drops the padding at the end of each row of a 4-byte-per-pixel picture.
+/// Drops the padding at the end of each row of a 4-byte-per-pixel picture. Row by row into a
+/// buffer of the picture's size: collected byte by byte, it took four times as long, for every
+/// picture the camera sends.
 fn pack(data: &[u8], stride: usize, width: u32, height: u32) -> Option<Vec<u8>> {
     let row = width as usize * 4;
     if stride < row || data.len() < stride * (height as usize).saturating_sub(1) + row {
         return None;
     }
-    Some(data.chunks(stride).take(height as usize).flat_map(|r| &r[..row]).copied().collect())
+    let mut packed = Vec::with_capacity(row * height as usize);
+    for r in data.chunks(stride).take(height as usize) {
+        packed.extend_from_slice(&r[..row]);
+    }
+    Some(packed)
 }
 
 #[cfg(test)]

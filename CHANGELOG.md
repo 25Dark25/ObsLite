@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 10.5 % instead of 13.7 % of one core in a test with no sound playing, and 14.2 % instead of
   16.2 % with music, with a camera sending 10 pictures a second. Recordings still get every camera
   picture.
+- On Linux, each webcam picture is copied row by row into a buffer of its size instead of byte by
+  byte: about four times faster (0.7 ms instead of 3.1 for a 1280x720 picture, timed on Windows
+  with the same code), for every picture the camera sends.
 
 ### Fixed
 
