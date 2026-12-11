@@ -225,7 +225,8 @@ pub struct App {
     camera: Option<Camera>,
     camera_texture: Option<TextureHandle>,
     camera_seq: Option<u64>,
-    /// When the camera's next picture is due on screen: at the preview's rate, on its own clock.
+    /// When the camera's next picture is due on screen: with the screen's next picture, or at
+    /// the preview's rate on its own clock while the screen sends none.
     camera_due: Instant,
     /// The settings as last saved, and when they were last compared with them.
     saved_settings: String,
@@ -1287,7 +1288,8 @@ impl App {
         self.cpu.update();
     }
 
-    fn update_camera_texture(&mut self, ctx: &egui::Context) {
+    /// `with_screen`: a new picture of the screen goes on screen in this pass.
+    fn update_camera_texture(&mut self, ctx: &egui::Context, with_screen: bool) {
         let Some(camera) = &self.camera else { return };
         // Not drawn while the preview is disabled; it catches up when enabled again.
         if !self.config.preview && !self.picking_region {
@@ -1306,10 +1308,9 @@ impl App {
         // At the preview's rate, like the screen's picture, not the camera's 30 a second, however
         // often the window is drawn for other reasons (sound in the meters, the mouse).
         let now = Instant::now();
-        if self.camera_texture.is_some() && now + CAMERA_EARLY < self.camera_due {
-            return;
-        }
-        self.camera_due = next_camera_due(self.camera_due, now, preview_interval(self.config.preview_fps));
+        let due = self.camera_texture.is_some().then_some(self.camera_due);
+        let Some(due) = camera_picture_now(due, now, with_screen, preview_interval(self.config.preview_fps)) else { return };
+        self.camera_due = due;
         // Told now, not at the next pass: `logic` ran before this, with the due time just passed.
         camera.shared.want_picture_at(Some(self.camera_due));
         self.camera_seq = Some(seq);
@@ -1320,13 +1321,14 @@ impl App {
         }
     }
 
-    fn update_texture(&mut self, ctx: &egui::Context) {
-        let Some(session) = self.active_session().or(self.preview.as_ref()) else { return };
+    /// Whether a new picture of the screen went on screen.
+    fn update_texture(&mut self, ctx: &egui::Context) -> bool {
+        let Some(session) = self.active_session().or(self.preview.as_ref()) else { return false };
         let (seq, image) = {
             let guard = session.shared.preview.lock().unwrap();
-            let Some(frame) = guard.as_ref() else { return };
+            let Some(frame) = guard.as_ref() else { return false };
             if self.texture_seq == Some(frame.seq) && self.texture.is_some() {
-                return;
+                return false;
             }
             // Preview pictures are opaque, so as premultiplied they are the same pixels, without
             // egui's per-pixel look at the alpha.
@@ -1337,6 +1339,7 @@ impl App {
             Some(t) => t.set(image, TextureOptions::LINEAR),
             None => self.texture = Some(ctx.load_texture("preview", image, TextureOptions::LINEAR)),
         }
+        true
     }
 
     fn open_settings(&mut self) {
@@ -2507,8 +2510,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.last_drawn = Instant::now();
         let ctx = ui.ctx().clone();
-        self.update_texture(&ctx);
-        self.update_camera_texture(&ctx);
+        let with_screen = self.update_texture(&ctx);
+        self.update_camera_texture(&ctx, with_screen);
         // No lines between the parts of the window: the docks stand out by being lighter.
         let bar = egui::Frame::new().fill(GREY8).inner_margin(Margin::symmetric(8, 3));
         egui::Panel::top("menu").frame(bar).show_separator_line(false).show(ui, |ui| self.menu_bar(ui, frame));
@@ -2619,6 +2622,19 @@ fn camera_image(frame: &CameraFrame) -> egui::ColorImage {
 
 /// How early a camera picture may go on screen: the window is woken for it at about the time due.
 const CAMERA_EARLY: Duration = Duration::from_millis(4);
+
+/// When the camera's next picture is due if one goes on screen `now`, or `None` if it waits
+/// until `due` (`None`: none is on screen yet). A camera picture goes with each new picture of the
+/// screen, which come at most at the preview's rate: the two share one pass of the window instead
+/// of one each. Its own clock then waits half an interval more than one, so that it only comes due
+/// while the screen sends no pictures (a still screen sends none).
+fn camera_picture_now(due: Option<Instant>, now: Instant, with_screen: bool, interval: Duration) -> Option<Instant> {
+    let Some(due) = due else { return Some(now + interval) };
+    if with_screen {
+        return Some(now + interval + interval / 2);
+    }
+    (now + CAMERA_EARLY >= due).then(|| next_camera_due(due, now, interval))
+}
 
 /// When the camera's picture after one shown `now` is due, one `interval` after the one that was
 /// `due`, so that a late one does not lower the rate; after more than an interval late it starts
@@ -3805,7 +3821,7 @@ mod tests {
         app.camera = Some(camera);
         let picture = || CameraFrame { width: 2, height: 2, bgra: [10, 20, 30, 255].repeat(4) };
         shared.deliver(picture(), None);
-        app.update_camera_texture(&ctx);
+        app.update_camera_texture(&ctx, false);
         assert_eq!(app.camera_seq, Some(1), "the first picture is not shown at once");
         assert!(app.camera_texture.is_some(), "no camera picture");
         let image = camera_image(&picture());
@@ -3815,17 +3831,40 @@ mod tests {
         assert!(due > Instant::now() + Duration::from_millis(150), "the next picture is not due a preview interval later");
         app.camera_due = Instant::now() + Duration::from_secs(60);
         shared.deliver(picture(), None);
-        app.update_camera_texture(&ctx);
+        app.update_camera_texture(&ctx, false);
         assert_eq!(app.camera_seq, Some(1), "camera pictures put on screen faster than the preview's");
         // Once due it goes.
         app.camera_due = Instant::now();
-        app.update_camera_texture(&ctx);
+        app.update_camera_texture(&ctx, false);
         assert_eq!(app.camera_seq, Some(2), "the newer picture never shows");
         // A camera that stopped loses its picture at once.
         shared.deliver(picture(), None);
         *shared.latest.lock().unwrap() = None;
-        app.update_camera_texture(&ctx);
+        app.update_camera_texture(&ctx, false);
         assert!(app.camera_texture.is_none(), "the stopped camera's last picture stays on screen");
+    }
+
+    #[test]
+    fn the_camera_picture_goes_with_the_screen_picture() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let interval = ms(200);
+        // The first goes at once.
+        assert_eq!(camera_picture_now(None, t, false, interval), Some(t + interval));
+        // With a new screen picture, though not due: its own clock then waits 1.5 intervals.
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(20), true, interval), Some(t + ms(320)));
+        // Without one, on its own clock.
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(120), false, interval), None);
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(197), false, interval), Some(t + ms(400)));
+        // Its own clock came due just before a screen picture: from then on it goes with the
+        // screen's every time, and its own clock never comes due between them.
+        let mut due = camera_picture_now(Some(t), t, false, interval).unwrap();
+        let mut now = t + ms(10);
+        for _ in 0..10 {
+            due = camera_picture_now(Some(due), now, true, interval).expect("left for a pass of its own");
+            assert!(due > now + interval, "its own clock comes due before the next screen picture");
+            now += interval;
+        }
     }
 
     #[test]
