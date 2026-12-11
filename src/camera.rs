@@ -189,6 +189,9 @@ pub struct CameraShared {
     /// for it since it last said: one wake-up per preview picture, not per camera picture.
     preview_due: Mutex<Option<Instant>>,
     woken: AtomicBool,
+    /// Half the time between two preview pictures, in nanoseconds (0 until the window says):
+    /// without a recording, camera pictures closer together than that are not needed.
+    picture_gap: AtomicU64,
     /// The camera is open: stopping its thread takes a moment. Before (on Linux, while the user
     /// is asked for access) it could take any time.
     opened: AtomicBool,
@@ -226,6 +229,7 @@ impl Camera {
             hidden: AtomicBool::new(false),
             preview_due: Mutex::new(None),
             woken: AtomicBool::new(false),
+            picture_gap: AtomicU64::new(0),
             opened: AtomicBool::new(opened),
             stop: AtomicBool::new(false),
         });
@@ -265,6 +269,21 @@ impl CameraShared {
     pub fn want_picture_at(&self, due: Option<Instant>) {
         *self.preview_due.lock().unwrap() = due;
         self.woken.store(false, Ordering::Relaxed);
+    }
+
+    /// Called by the window: it shows a camera picture every `interval` at most.
+    pub fn set_preview_interval(&self, interval: Duration) {
+        self.picture_gap.store(u64::try_from((interval / 2).as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
+
+    /// How far apart the camera's pictures need to be at least: two for each preview picture,
+    /// so that a new one is always ready, or all of them while recording.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) fn picture_gap(&self) -> Duration {
+        if self.sink.lock().unwrap().is_some() {
+            return Duration::ZERO;
+        }
+        Duration::from_nanos(self.picture_gap.load(Ordering::Relaxed))
     }
 
     /// The camera stopped by itself; `error` says why.
@@ -347,6 +366,24 @@ mod tests {
         while !done() && start.elapsed() < Duration::from_secs(1) {
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn without_a_recording_camera_pictures_are_needed_twice_per_preview_picture() {
+        let camera = Camera::start_with(|shared, _| {
+            while !shared.stopped() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(())
+        }, true, None);
+        let shared = &camera.shared;
+        assert_eq!(shared.picture_gap(), Duration::ZERO, "before the window says, all of them");
+        shared.set_preview_interval(Duration::from_millis(200));
+        assert_eq!(shared.picture_gap(), Duration::from_millis(100));
+        *shared.sink.lock().unwrap() = Some(Box::new(|_| {}));
+        assert_eq!(shared.picture_gap(), Duration::ZERO, "while recording, all of them");
+        *shared.sink.lock().unwrap() = None;
+        assert_eq!(shared.picture_gap(), Duration::from_millis(100));
     }
 
     #[test]

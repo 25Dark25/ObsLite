@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux, recording with the webcam when frames are drawn on the CPU (no VA-API), the frame
   with the webcam on top is made again only when the screen or the webcam changed, in the memory
   of the last one, instead of a new 8 MB copy for every frame (60 a second at 1080p60).
+- On Linux, when not recording, the webcam's pictures are converted only as often as the preview
+  can use them (two for each preview picture: 10 a second at the default 5 fps) instead of all
+  the camera sends (up to 30); the others are dropped before they are converted. While recording,
+  all of them still are.
 
 ### Fixed
 
