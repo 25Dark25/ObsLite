@@ -1,6 +1,8 @@
 //! Chinese (Traditional).
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("General", "一般"),
+    ("Audio", "音訊"),
     ("Could not save the settings: {}", "無法儲存設定：{}"),
     ("Could not read the settings: {}. The defaults are used until Obs Lite restarts.", "無法讀取設定：{}。在重新啟動 Obs Lite 之前使用預設設定。"),
     ("Check for updates…", "檢查更新…"),
