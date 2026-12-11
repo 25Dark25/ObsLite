@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Linux, rebinding global hotkeys discards errors from the previous portal request. An old
+  failure no longer disables push-to-talk after the replacement binding succeeds.
 - Settings no longer saves a hotkey containing the Windows/Super key as a different hotkey
   without that modifier. It keeps waiting for a supported combination instead.
 
