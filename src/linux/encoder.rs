@@ -90,8 +90,9 @@ struct Inner {
     latest: Mutex<Option<Picture>>,
     /// The newest whole frame, a VA-API surface, if frames come on the GPU (`SOURCE_COPIES`).
     source: Mutex<Option<gst::Sample>>,
-    /// The webcam picture, already scaled, and where it goes.
-    overlay: Mutex<Option<(Vec<u8>, PixelRect)>>,
+    /// The webcam picture, already scaled, and where it goes. Each is a new one, never drawn on
+    /// again, so that the producer can tell it from the last.
+    overlay: Mutex<Option<(Arc<Vec<u8>>, PixelRect)>>,
     red_first: bool,
     ready: AtomicBool,
     clock: Arc<Clock>,
@@ -458,7 +459,7 @@ impl Encoder {
         if self.inner.red_first {
             swap_red_blue(&mut pixels);
         }
-        *self.inner.overlay.lock().unwrap() = Some((pixels, rect));
+        *self.inner.overlay.lock().unwrap() = Some((Arc::new(pixels), rect));
     }
 
     /// Interleaved 16-bit stereo PCM from the mixer.
@@ -526,6 +527,7 @@ impl Drop for Encoder {
 fn produce_frames(inner: &Inner) {
     let fps = inner.fps;
     let mut n = 0u64;
+    let mut composed = None;
     let frame_ns = 1_000_000_000 / fps;
     while !inner.stop.load(Ordering::Acquire) {
         let now = inner.clock.elapsed();
@@ -547,16 +549,18 @@ fn produce_frames(inner: &Inner) {
             continue;
         }
         let Some(picture) = inner.latest.lock().unwrap().clone() else { continue };
-        // The same picture goes out as long as nothing new is captured, shared, not copied; only
-        // a webcam on top needs a picture of its own.
-        let mut buffer = match (picture, inner.overlay.lock().unwrap().as_ref()) {
+        let overlay = inner.overlay.lock().unwrap().clone();
+        // The same picture goes out as long as nothing new is captured, shared, not copied; so
+        // does one with the webcam on top, as long as neither changes.
+        let mut buffer = match (picture, overlay) {
             (Picture::Surface(surface), _) => surface.copy(),
-            (Picture::Memory(picture), Some((pixels, rect))) => {
-                let mut composed = picture.as_ref().clone();
-                paste(&mut composed, inner.input.0, *rect, pixels);
-                gst::Buffer::from_mut_slice(composed)
+            (Picture::Memory(picture), Some(overlay)) => {
+                gst::Buffer::from_slice(Shared(compose(&mut composed, &picture, &overlay, inner.input.0)))
             }
-            (Picture::Memory(picture), None) => gst::Buffer::from_slice(Shared(picture)),
+            (Picture::Memory(picture), None) => {
+                composed = None;
+                gst::Buffer::from_slice(Shared(picture))
+            }
         };
         if inner.output.lock().unwrap().take_keyframe_request() {
             inner.h264.send_event(gst_video::UpstreamForceKeyUnitEvent::builder().all_headers(true).build());
@@ -844,6 +848,40 @@ pub(super) fn swap_red_blue(pixels: &mut [u8]) {
     for px in pixels.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
+}
+
+/// A picture with the webcam's on top, and the two it was made of.
+struct Composed {
+    picture: Arc<Vec<u8>>,
+    overlay: Arc<Vec<u8>>,
+    rect: PixelRect,
+    pixels: Arc<Vec<u8>>,
+}
+
+/// `picture` (`width` pixels wide) with the webcam's `overlay` on top: the one in `cache` if it was
+/// made of the same two, else made again, in the cache's memory once the encoder no longer holds
+/// it. Holding them, the cache keeps them from being drawn on again, so the same ones are the same
+/// pictures.
+fn compose(cache: &mut Option<Composed>, picture: &Arc<Vec<u8>>, (overlay, rect): &(Arc<Vec<u8>>, PixelRect), width: u32) -> Arc<Vec<u8>> {
+    if let Some(c) = cache
+        && Arc::ptr_eq(&c.picture, picture)
+        && Arc::ptr_eq(&c.overlay, overlay)
+        && c.rect == *rect
+    {
+        return c.pixels.clone();
+    }
+    let reused = cache.take().and_then(|c| Arc::try_unwrap(c.pixels).ok()).filter(|p| p.len() == picture.len());
+    let mut pixels = match reused {
+        Some(mut pixels) => {
+            pixels.copy_from_slice(picture);
+            pixels
+        }
+        None => picture.as_ref().clone(),
+    };
+    paste(&mut pixels, width, *rect, overlay);
+    let pixels = Arc::new(pixels);
+    *cache = Some(Composed { picture: picture.clone(), overlay: overlay.clone(), rect: *rect, pixels: pixels.clone() });
+    pixels
 }
 
 /// Draws `pixels` (packed, `rect` sized) onto a `width`-pixel-wide picture.
@@ -1280,6 +1318,42 @@ fn start_writing(pipeline: &gst::Pipeline, path: &Path) -> Result<std::fs::File,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_composed_picture_is_made_again_only_when_the_screen_or_the_webcam_changed() {
+        // A 4x2 picture and a 2x1 webcam picture at (1, 1).
+        let screen = || Arc::new(vec![1u8; 4 * 2 * 4]);
+        let webcam = |v: u8| (Arc::new(vec![v; 2 * 4]), (1, 1, 2, 1));
+        let expected = |v: u8| {
+            let mut p = vec![1u8; 4 * 2 * 4];
+            p[(4 + 1) * 4..(4 + 3) * 4].fill(v);
+            p
+        };
+        let mut cache = None;
+        let (picture, overlay) = (screen(), webcam(9));
+        let first = compose(&mut cache, &picture, &overlay, 4);
+        assert_eq!(*first, expected(9));
+        // Nothing changed: the same one, not made again.
+        assert!(Arc::ptr_eq(&first, &compose(&mut cache, &picture, &overlay, 4)));
+        // A new webcam picture, a new screen picture, the webcam moved: made again.
+        let overlay = webcam(7);
+        let second = compose(&mut cache, &picture, &overlay, 4);
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(*second, expected(7));
+        let picture = screen();
+        let third = compose(&mut cache, &picture, &overlay, 4);
+        assert!(!Arc::ptr_eq(&second, &third));
+        let moved = (overlay.0.clone(), (0, 0, 2, 1));
+        let fourth = compose(&mut cache, &picture, &moved, 4);
+        assert_eq!(fourth[..8], [7; 8]);
+        assert_eq!(fourth[(4 + 1) * 4..(4 + 3) * 4], [1; 8], "the webcam left where it was");
+        // Once the encoder let go of the last, its memory is drawn on again.
+        let address = fourth.as_ptr();
+        drop(fourth);
+        let fifth = compose(&mut cache, &picture, &webcam(5), 4);
+        assert_eq!(fifth.as_ptr(), address);
+        assert_eq!(*fifth, expected(5));
+    }
 
     #[test]
     fn a_region_is_copied_and_what_is_missing_is_black() {
