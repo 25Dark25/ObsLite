@@ -14,17 +14,22 @@ use crate::i18n::{Language, tr};
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Quality {
     Low,
+    /// Added after the first three: an older Obs Lite reads it as the default, Medium.
+    LowMedium,
     Medium,
+    MediumHigh,
     High,
 }
 
 impl Quality {
-    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+    pub const ALL: [Self; 5] = [Self::Low, Self::LowMedium, Self::Medium, Self::MediumHigh, Self::High];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Low => tr!("Calidad estándar, tamaño de archivo pequeño", "Standard Quality, Small File Size"),
+            Self::LowMedium => tr!("Buena calidad, tamaño de archivo pequeño-medio", "Good Quality, Small-Medium File Size"),
             Self::Medium => tr!("Alta calidad, tamaño de archivo medio", "High Quality, Medium File Size"),
+            Self::MediumHigh => tr!("Calidad muy alta, tamaño de archivo medio-grande", "Very High Quality, Medium-Large File Size"),
             Self::High => tr!("Calidad indistinguible, tamaño de archivo grande", "Indistinguishable Quality, Large File Size"),
         }
     }
@@ -33,7 +38,9 @@ impl Quality {
     pub fn bitrate(self, width: u32, height: u32, fps: u32) -> u32 {
         let reference = match self {
             Self::Low => 6_000_000.0,
+            Self::LowMedium => 9_000_000.0,
             Self::Medium => 12_000_000.0,
+            Self::MediumHigh => 18_000_000.0,
             Self::High => 24_000_000.0,
         };
         let pixel_rate = width as f64 * height as f64 * fps as f64 / (1920.0 * 1080.0 * 60.0);
@@ -719,6 +726,17 @@ mod tests {
         assert_eq!(Quality::Medium.bitrate(1920, 1080, 30), 6_000_000);
         assert_eq!(Quality::High.bitrate(3840, 2160, 60), 80_000_000); // clamped
         assert_eq!(Quality::Low.bitrate(640, 360, 30), 1_500_000); // clamped
+        let rates: Vec<u32> = Quality::ALL.iter().map(|q| q.bitrate(1920, 1080, 60)).collect();
+        assert_eq!(rates, [6_000_000, 9_000_000, 12_000_000, 18_000_000, 24_000_000], "the presets are not in order of size");
+    }
+
+    #[test]
+    fn a_quality_this_version_does_not_know_falls_back_to_medium() {
+        // What an older Obs Lite does with LowMedium or MediumHigh, seen from here.
+        let c = Config::parse(r#"{"fps": 30, "quality": "Lowest"}"#).expect("one unknown value drops the settings");
+        assert_eq!((c.fps, c.quality), (30, Quality::Medium));
+        let c = Config::parse(r#"{"quality": "MediumHigh"}"#).unwrap();
+        assert_eq!(c.quality, Quality::MediumHigh);
     }
 
     #[test]
