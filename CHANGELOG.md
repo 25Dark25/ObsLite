@@ -59,6 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the window instead of one each. On a moving screen with the webcam on, the window is redrawn 5
   times a second instead of 10 (preview at 5 fps), and Obs Lite used 10.0 % of one core instead
   of 12.2 %. On a still screen the webcam's picture keeps its own clock, as before.
+- On Linux, when not recording, the webcam's pictures are converted only as often as the preview
+  can use them (two for each preview picture: 10 a second at the default 5 fps) instead of all
+  the camera sends (up to 30); the others are dropped before they are converted. While recording,
+  all of them still are.
 
 ### Fixed
 

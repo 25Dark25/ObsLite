@@ -2477,6 +2477,7 @@ impl eframe::App for App {
         }
         if let Some(camera) = &self.camera {
             camera.shared.hidden.store(no_preview, Ordering::Relaxed);
+            camera.shared.set_preview_interval(preview_interval(self.config.preview_fps));
             // The camera wakes the window when its next picture is due, once per pass.
             camera.shared.want_picture_at((self.camera_texture.is_some()).then_some(self.camera_due));
         }
