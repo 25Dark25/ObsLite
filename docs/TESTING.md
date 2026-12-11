@@ -135,6 +135,7 @@ cargo test --locked
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
 | `camera::resize_keeps_flat_colour_and_identity` | The webcam scaling. |
 | `camera::the_webcam_goes_anywhere_and_stays_inside_the_picture` | The webcam overlay at any place and size stays inside the picture, and where it is drawn gives back its place. |
+| `camera::the_window_is_woken_at_the_preview_rate_not_the_cameras` | Several camera pictures before the window draws again wake it once, for one preview interval later, and every picture is still kept. |
 | `camera::a_camera_saved_in_a_corner_stays_there` | Settings from before free placement (a corner and a size) give the same place; out-of-range values are brought back. |
 | `app::dragging_the_webcam_moves_or_resizes_it` | Dragging the webcam moves it by as much; dragging its corner resizes it from its top left, keeping its aspect. |
 | `app::a_source_is_changed_by_right_clicking_it` | Right-clicking a row in Sources opens that source's options and no other: the webcam's *Remove Camera* removes it; the display's menu has *Select Region…*. |
@@ -181,6 +182,7 @@ cargo test --locked
 | `app::a_key_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt, Left Ctrl or Caps Lock pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
 | `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
+| `app::the_camera_picture_is_put_on_screen_at_the_preview_rate` | The first camera picture is shown at once, in the right colours; a newer one waits while the window is drawn again within half a preview interval and is shown after it; a camera that stopped loses its picture at once. |
 | `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
 | `capture::a_late_frame_does_not_push_the_preview_clock_back` | A frame that comes after a preview picture was due makes the picture, and the next one is due one preview interval after the one that was due, not after the late frame, so late frames do not lower the preview rate. |
 | `capture::a_preview_resuming_after_a_stall_does_not_try_to_catch_up` | After frames stopped for longer than a preview interval, the next frame starts a new schedule instead of making several pictures to catch up. |
@@ -1318,3 +1320,18 @@ Not verified for this release: Windows 10, a 60 Hz screen and other graphics car
 screen or other display scales, Linux outside CI (two shortcuts for one action through a desktop's
 portal, the preview at 30 a second; the Flatpak is built and validated there), and *Update now*
 from 0.9.8 to 0.9.9 (only possible once 0.9.9 is published).
+
+2026-12-11, the camera's picture in the preview at the preview's rate, Windows 11, the same PC,
+release builds, a portable copy with Display Capture, the Integrated Camera (bottom right, 30 %)
+and the preview at 5 fps, window open, not recording:
+
+| Check | Result |
+|---|---|
+| Desktop audio and microphone off, so the meters do not draw the window, 20–40 s each, 7 runs each alternating with `main` | CPU in % of one core: `main` 13.8 / 13.0 / 11.6 / 12.7 / 11.3 / 12.0 (12.4), this change 10.3 / 9.4 / 11.0 / 9.5 / 10.1 / 10.2 (10.1); one pair dropped, where the copy of the build failed and both ran `main`. Private memory 120–128 MB for both |
+| The same with music playing through desktop audio (the meters draw the window 15 times a second), 20 s, 3 runs each | `main` 15.5 / 14.4 / 15.9 %, this change 16.8 / 15.2 / 14.6 %: the same within the noise |
+| For comparison, `main` with music playing | Without the camera 10.0 %; with the camera and the preview off 11.3 % |
+| The camera in the preview, enlarged | The same picture and colours as `main` |
+| Executable | 8,342,528 bytes (`main`: 8,342,016) |
+| Automated tests and clippy | 195 passed (four ignored) on Windows; clippy clean |
+
+Not verified: Linux and macOS (the same shared code), and a camera at other rates than 30 a second.

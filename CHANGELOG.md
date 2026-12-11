@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the recording is shown as without Stretch, except on Linux with a GPU, where it stays
   stretched. The widened frame is at most 3840x2160, which hardware encoders take at 60 fps.
 
+### Changed
+
+- The webcam's picture in the preview is updated at the preview's rate (5 a second by default,
+  Settings › Video), like the screen's, instead of at the camera's 30 a second, and is made with
+  one copy fewer. With the webcam on and no sound playing, the window open uses about a fifth less
+  CPU (12.4 % to 10.1 % of one core in a test). Recordings still get every camera picture.
+
 ### Fixed
 
 - On Windows, starting Obs Lite again while it runs (for example minimized to the tray, with no

@@ -165,6 +165,9 @@ pub struct CameraShared {
     pub sink: Mutex<Option<Sink>>,
     /// Set while the window is not shown: pictures are kept but do not wake it.
     pub hidden: AtomicBool,
+    /// Microseconds between two preview pictures: the window is woken no more often for the
+    /// camera's. Until the window says, at once.
+    preview_interval: AtomicU64,
     /// The camera is open: stopping its thread takes a moment. Before (on Linux, while the user
     /// is asked for access) it could take any time.
     opened: AtomicBool,
@@ -200,6 +203,7 @@ impl Camera {
             error: Mutex::new(None),
             sink: Mutex::new(None),
             hidden: AtomicBool::new(false),
+            preview_interval: AtomicU64::new(0),
             opened: AtomicBool::new(opened),
             stop: AtomicBool::new(false),
         });
@@ -235,6 +239,10 @@ impl CameraShared {
         self.opened.store(true, Ordering::Relaxed);
     }
 
+    pub fn set_preview_interval(&self, interval: Duration) {
+        self.preview_interval.store(interval.as_micros() as u64, Ordering::Relaxed);
+    }
+
     /// The camera stopped by itself; `error` says why.
     pub fn ended(&self) -> bool {
         self.error.lock().unwrap().is_some()
@@ -257,7 +265,10 @@ impl CameraShared {
         *self.latest.lock().unwrap() = Some(Arc::new(frame));
         self.seq.fetch_add(1, Ordering::Relaxed);
         if let Some(ctx) = repaint.filter(|_| !self.hidden.load(Ordering::Relaxed)) {
-            crate::capture::repaint_for_picture(ctx);
+            // One wake-up per preview interval, not per picture: egui keeps the soonest repaint
+            // asked for, so the pictures that come before it add none.
+            let interval = Duration::from_micros(self.preview_interval.load(Ordering::Relaxed));
+            ctx.request_repaint_after(interval.max(Duration::from_millis(1)));
         }
     }
 }
@@ -380,6 +391,33 @@ mod tests {
             assert_eq!(woken.load(Ordering::Relaxed) > 0, !hidden, "hidden: {hidden}");
             assert!(camera.shared.latest.lock().unwrap().is_some(), "kept for when the window shows");
         }
+    }
+
+    #[test]
+    fn the_window_is_woken_at_the_preview_rate_not_the_cameras() {
+        let camera = Camera::start_with(
+            |shared, _| {
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            },
+            true,
+            None,
+        );
+        camera.shared.set_preview_interval(Duration::from_millis(200));
+        let ctx = eframe::egui::Context::default();
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        ctx.set_request_repaint_callback({
+            let delays = delays.clone();
+            move |info| delays.lock().unwrap().push(info.delay)
+        });
+        // A camera at 30 a second, before the window draws again.
+        for _ in 0..6 {
+            camera.shared.deliver(picture(), Some(&ctx));
+        }
+        assert_eq!(*delays.lock().unwrap(), [Duration::from_millis(200)], "woken for every camera picture");
+        assert_eq!(camera.shared.seq.load(Ordering::Relaxed), 6, "pictures are still all kept");
     }
 
     #[test]

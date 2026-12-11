@@ -225,6 +225,8 @@ pub struct App {
     camera: Option<Camera>,
     camera_texture: Option<TextureHandle>,
     camera_seq: Option<u64>,
+    /// When the camera's picture was last put on screen: no more often than the preview's.
+    camera_shown: Instant,
     /// The settings as last saved, and when they were last compared with them.
     saved_settings: String,
     settings_checked: Instant,
@@ -320,6 +322,7 @@ impl App {
             camera: None,
             camera_texture: None,
             camera_seq: None,
+            camera_shown: Instant::now(),
             saved_settings: serde_json::to_string(&config).unwrap_or_default(),
             settings_checked: Instant::now(),
             settings_error: None,
@@ -1292,14 +1295,21 @@ impl App {
         if self.camera_seq == Some(seq) {
             return;
         }
-        self.camera_seq = Some(seq);
         let Some(frame) = camera.shared.latest.lock().unwrap().clone() else {
             // The camera stopped: its last picture goes.
+            self.camera_seq = Some(seq);
             self.camera_texture = None;
             return;
         };
-        let rgba: Vec<u8> = frame.bgra.as_chunks::<4>().0.iter().flat_map(|&[b, g, r, a]| [r, g, b, a]).collect();
-        let image = egui::ColorImage::from_rgba_unmultiplied([frame.width as usize, frame.height as usize], &rgba);
+        // At the preview's rate, like the screen's picture, not the camera's 30 a second: the
+        // window is drawn for other reasons too (sound in the meters, the mouse). Half an interval
+        // is enough, so as not to miss the repaint the screen's next picture brings.
+        if self.camera_texture.is_some() && self.camera_shown.elapsed() < preview_interval(self.config.preview_fps) / 2 {
+            return;
+        }
+        self.camera_seq = Some(seq);
+        self.camera_shown = Instant::now();
+        let image = camera_image(&frame);
         match &mut self.camera_texture {
             Some(t) => t.set(image, TextureOptions::LINEAR),
             None => self.camera_texture = Some(ctx.load_texture("camera", image, TextureOptions::LINEAR)),
@@ -2448,6 +2458,7 @@ impl eframe::App for App {
         }
         if let Some(camera) = &self.camera {
             camera.shared.hidden.store(no_preview, Ordering::Relaxed);
+            camera.shared.set_preview_interval(preview_interval(self.config.preview_fps));
         }
         // Shown again without a picture, as when the source was changed with the preview off: a
         // still source sends no new frame, so its capture starts again, which sends one.
@@ -2567,6 +2578,17 @@ fn repaint_interval(active: bool, meters: &[f32]) -> Duration {
     } else {
         Duration::from_secs(1)
     }
+}
+
+/// A camera picture as egui draws it, made in one go.
+fn camera_image(frame: &CameraFrame) -> egui::ColorImage {
+    let pixels = frame.bgra.as_chunks::<4>().0.iter().map(|&[b, g, r, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).collect();
+    egui::ColorImage::new([frame.width as usize, frame.height as usize], pixels)
+}
+
+/// The time between two preview pictures.
+fn preview_interval(fps: u32) -> Duration {
+    Duration::from_secs(1) / fps.max(1)
 }
 
 /// A file in `dir` named after the current time (after `prefix`): never one that exists or was
@@ -3385,6 +3407,7 @@ mod tests {
             camera: None,
             camera_texture: None,
             camera_seq: None,
+            camera_shown: Instant::now(),
             saved_settings: String::new(),
             settings_checked: Instant::now(),
             settings_error: None,
@@ -3720,6 +3743,45 @@ mod tests {
         app.settings = None;
         app.sync_hotkeys();
         assert!(app.hotkeys_bound);
+    }
+
+    #[test]
+    fn the_camera_picture_is_put_on_screen_at_the_preview_rate() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        assert_eq!(app.config.preview_fps, 5);
+        let camera = Camera::start_with(
+            |shared, _| {
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            },
+            true,
+            None,
+        );
+        let shared = camera.shared.clone();
+        app.camera = Some(camera);
+        let picture = || CameraFrame { width: 2, height: 2, bgra: [10, 20, 30, 255].repeat(4) };
+        shared.deliver(picture(), None);
+        app.update_camera_texture(&ctx);
+        assert_eq!(app.camera_seq, Some(1), "the first picture is not shown at once");
+        assert!(app.camera_texture.is_some(), "no camera picture");
+        let image = camera_image(&picture());
+        assert_eq!((image.resolution(), image.pixels()[3]), ([2, 2], Color32::from_rgb(30, 20, 10)), "BGRA read as another order");
+        // The window drawn again at once (the mouse, the meters): the next picture waits.
+        shared.deliver(picture(), None);
+        app.update_camera_texture(&ctx);
+        assert_eq!(app.camera_seq, Some(1), "camera pictures put on screen faster than the preview's");
+        // Half a preview interval later it goes.
+        app.camera_shown -= Duration::from_millis(100);
+        app.update_camera_texture(&ctx);
+        assert_eq!(app.camera_seq, Some(2), "the newer picture never shows");
+        // A camera that stopped loses its picture at once.
+        shared.deliver(picture(), None);
+        *shared.latest.lock().unwrap() = None;
+        app.update_camera_texture(&ctx);
+        assert!(app.camera_texture.is_none(), "the stopped camera's last picture stays on screen");
     }
 
     #[test]
