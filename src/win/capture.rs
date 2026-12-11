@@ -629,10 +629,10 @@ impl Sink {
         let width = shared.preview_width.load(Ordering::Relaxed);
         if let Some((rgba, size)) = preview_pixels(device, context, texture, desc, width, &mut self.staging)? {
             let mut preview = shared.preview.lock().unwrap();
-            replace_preview(&mut preview, rgba, size);
+            let changed = crate::capture::set_preview(&mut preview, rgba, size);
             shared.preview_stale.store(false, Ordering::Release);
             drop(preview);
-            if let Some(ctx) = &shared.repaint {
+            if changed && let Some(ctx) = &shared.repaint {
                 crate::capture::repaint_for_picture(ctx);
             }
         }
@@ -683,11 +683,6 @@ fn preview_pixels(
     Ok(Some((rgba, [pw, ph])))
 }
 
-fn replace_preview(preview: &mut Option<PreviewFrame>, rgba: Vec<u8>, size: [usize; 2]) {
-    let seq = preview.as_ref().map_or(0, |p| p.seq + 1);
-    *preview = Some(PreviewFrame { size, rgba, seq });
-}
-
 /// One readback at a time, including when switching capture sessions.
 static REFRESHING_PREVIEW: AtomicBool = AtomicBool::new(false);
 
@@ -705,7 +700,7 @@ fn refresh_preview(shared: &Shared) {
         if shared.preview_hidden.load(Ordering::Acquire) {
             shared.preview_stale.store(true, Ordering::Release);
         } else if preview.as_ref().map(|p| p.seq) == previous_seq {
-            replace_preview(&mut preview, rgba, size);
+            crate::capture::set_preview(&mut preview, rgba, size);
         }
     }
 }

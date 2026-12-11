@@ -186,6 +186,7 @@ cargo test --locked
 | `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
 | `app::the_camera_picture_is_put_on_screen_at_the_preview_rate` | The first camera picture is shown at once, in the right colours, and the next is due a preview interval later; a newer one waits while the window is drawn before then and is shown once due; a camera that stopped loses its picture at once. |
 | `app::the_camera_picture_keeps_the_preview_rate_on_its_own_clock` | The next camera picture is due one preview interval after the one that was due, whether it was shown a little early or late, and after a long gap one interval from then, without catching up. |
+| `capture::a_preview_picture_that_repeats_the_last_one_is_not_shown_again` | A preview picture the same as the one stored, at the same size, is not stored again and asks for no window pass (drawing the window would bring another such picture); a changed pixel or another size is a new picture. |
 | `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
 | `capture::a_late_frame_does_not_push_the_preview_clock_back` | A frame that comes after a preview picture was due makes the picture, and the next one is due one preview interval after the one that was due, not after the late frame, so late frames do not lower the preview rate. |
 | `capture::a_preview_resuming_after_a_stall_does_not_try_to_catch_up` | After frames stopped for longer than a preview interval, the next frame starts a new schedule instead of making several pictures to catch up. |
@@ -1341,6 +1342,29 @@ and the preview at 5 fps, window open, not recording. In this dark room the came
 Not verified: a camera that sends 30 pictures a second (in good light; it saves more there, as
 `main` puts every one on screen), Linux and macOS (the same shared code).
 
+2026-12-11, a preview picture that repeats the last one is not shown again, Windows 11, the same
+PC, release builds, a portable copy with Display Capture, desktop audio and microphone off (so the
+meters do not draw the window), window open and kept on top of a still grey window that covers the
+rest of the screen:
+
+| Check | Result |
+|---|---|
+| Pictures and window passes a second, from a build that logs them, preview at 5 fps | `main`: 5 desktop frames a second, all 5 the same as the picture before, and 5 window passes a second. With Obs Lite under the grey window too: 0 frames and 1 pass a second. So each pass of our own window (hidden from capture) made the desktop present a frame, which made the next picture and the next pass |
+| CPU, 15 s, 3 runs each alternating with `main`, preview at 5 fps | In % of one core: `main` 3.02 / 3.96 / 3.96 (3.65), this change 0.10 / 0.62 / 0.73 (0.48) |
+| The same at 30 fps | `main` 23.65 / 23.23 / 22.40 (23.1), this change 2.71 / 1.67 / 3.33 (2.57) |
+| The preview with the grey window changing between red and blue every 2 s, Obs Lite not hidden from capture, 4 screenshots 1 s apart | The preview follows each change |
+| Self-test 6 s with `preview`, 2 runs each alternating with `main` | 258 and 324 frames encoded, 22 and 27 preview pictures, 0 lagged (`main` 325 and 325, 27 and 28, 0 lagged); the counts follow what moved on the screen |
+| Unit test | A picture the same as the last one, at the same size, is not stored again and asks for no pass; a changed pixel or another size is a new picture |
+| Executable | 8,346,112 bytes (`main`: 8,345,600) |
+| Automated tests and clippy | 198 passed (four ignored) on Windows; clippy clean |
+
+The window also forgets the number of the picture it shows when a recording starts: the recording's
+capture counts its pictures from 0 again, and with pictures no longer counted on a still screen,
+the preview's last one could have the same number as the recording's first, which would not have
+been shown until the screen changed.
+
+Not verified: Linux and macOS (the same shared code; on Linux the window is not hidden from
+capture, so it shows itself and keeps changing while in view), and a second screen.
 2026-12-11, a faster webcam scaling, Windows 11, the same PC, release builds. While recording,
 every webcam picture is scaled to the webcam's place in the recording; the self-test's `webcam`
 mode now does the same with a 1280×720 picture 30 times a second (it used to place one ready-made
