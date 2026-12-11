@@ -85,6 +85,8 @@ cargo test --locked
 | `app::a_silent_idle_window_repaints_rarely` | A silent, idle window draws once a second; moving meters at 15 fps; while recording, the window wakes 20 ms after the timer's next whole second, and again soon after when the recording is a little behind it. |
 | `app::a_missing_tray_keeps_the_minimized_window_on_the_taskbar` / `app::turning_off_minimize_to_tray_restores_a_hidden_taskbar_button` | With simulated minimized-window input: if no tray icon could be created, the taskbar button stays; turning the option off restores a hidden button even while minimized. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
+| `app::exit_waits_for_a_slow_recording_save` | Closing during a save that takes eleven seconds waits for its result instead of dropping the receiver at ten seconds and exiting while the recording is still being finalized. |
+| `app::exit_handles_a_failed_or_disconnected_recording_save` | A finalization error or a saving thread that drops its sender lets exit finish without reporting a completed recording. |
 | `i18n::every_language_variant_is_recognized` | Each Windows language id picks its language (every Spanish variant is Spanish; zh-TW and zh-HK are Traditional Chinese, zh-CN and zh-SG Simplified; Portuguese from Brazil or Portugal is Brazilian Portuguese), and English for any other. |
 | `i18n::every_locale_is_recognized` | The same for POSIX locales (`es_ES.UTF-8`, `zh_TW`, `es`…), as read on Linux. |
 | `i18n::every_table_translates_every_text_with_the_same_holes` | Each translation table has every text of every `tr!` in the source, with the same `{}` holes, and nothing that is no longer used. |

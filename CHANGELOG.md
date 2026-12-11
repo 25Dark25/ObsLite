@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Closing Obs Lite while a recording is being saved waits for the save to finish, even if it
+  takes more than ten seconds, instead of exiting while the MP4 is still being written.
 - On Windows, starting Obs Lite again while it runs (for example minimized to the tray, with no
   taskbar button) brings back the open window instead of starting a second Obs Lite, which used
   twice the resources, could not use the hotkeys and saved its settings over the first one's. A
