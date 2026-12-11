@@ -1328,7 +1328,9 @@ impl App {
             if self.texture_seq == Some(frame.seq) && self.texture.is_some() {
                 return;
             }
-            (frame.seq, egui::ColorImage::from_rgba_unmultiplied(frame.size, &frame.rgba))
+            // Preview pictures are opaque, so as premultiplied they are the same pixels, without
+            // egui's per-pixel look at the alpha.
+            (frame.seq, egui::ColorImage::from_rgba_premultiplied(frame.size, &frame.rgba))
         };
         self.texture_seq = Some(seq);
         match &mut self.texture {

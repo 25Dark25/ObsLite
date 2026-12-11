@@ -1414,3 +1414,14 @@ instead of 250 ms, unless something else wakes the window first; hotkeys and the
 once, as before.
 
 Not verified: Linux (the same shared code).
+2026-12-11, the preview picture handed to egui as premultiplied, Windows 11, the same PC, release
+builds:
+
+| Check | Result |
+|---|---|
+| An 871×489 opaque picture made into an egui image, 100 runs, release build | 0.39 ms with `from_rgba_unmultiplied` (a look at each pixel's alpha), 0.26 ms with `from_rgba_premultiplied`; the same pixels |
+| Preview at 30 fps, window on top of a window changing colour every 15 ms, process CPU cycles 15 s, 3 runs each alternating with `main` | Millions a second: `main` 625.1 / 644.6 / 670.9 (646.9), this change 604.9 / 655.9 / 652.3 (637.7), within the noise; about 4 ms of CPU a second less at 30 fps by the timing above |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+Replacing the texture's pixels (`set_partial`) instead of making it again for each picture was also
+tried, and left out: no difference in these runs.
