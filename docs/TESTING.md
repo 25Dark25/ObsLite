@@ -1488,7 +1488,7 @@ window changing colour every 15 ms; still screen: the same window in one colour:
 | An earlier try (a camera picture with the screen's only if the last went half an interval before) | Some runs stayed at 10: when the webcam's own clock came due just before each screen picture, the two never met. Now every new screen picture takes the webcam's |
 | CPU of the process, moving screen, 15 s, 3 runs each alternating with `main` | Millions of cycles a second: `main` 333.4 / 358.0 / 345.6, this change 297.9 / 308.5 / 307.0. One core: `main` 11.6 / 11.9 / 13.2 %, this change 9.8 / 10.1 / 10.2 % |
 | Private memory at the end of the same runs | `main` 119-122 MB, this change 122-127 MB (the camera's pictures vary; nothing more is kept) |
-| Automated tests and clippy | 201 passed (five ignored) on Windows; clippy clean |
+| Automated tests and clippy | 202 passed (five ignored) on Windows; clippy clean |
 
 The webcam sent fewer pictures in the dark room than in the lit one above, so these runs used less
 CPU than those. Not verified: Linux, which uses the same code in the window.
