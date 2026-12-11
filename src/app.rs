@@ -2468,15 +2468,25 @@ impl eframe::App for App {
         let hidden = preview_hidden(ctx.input(|i| i.viewport().visible()), self.last_drawn.elapsed());
         // A disabled preview makes no pictures either, except while a region is being picked on it.
         let no_preview = hidden || (!self.config.preview && !self.picking_region);
+        // Hidden whole by another window, the window is drawn but nothing of the preview shows:
+        // the capture looks at each picture due, the camera and the refresh here at each pass (a
+        // new screen picture, or within a second).
+        #[cfg(windows)]
+        let covered = self.native_window.is_some_and(crate::platform::capture::covered);
+        #[cfg(not(windows))]
+        let covered = false;
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
             session.shared.preview_hidden.store(no_preview, Ordering::Release);
             #[cfg(windows)]
-            if !no_preview && (self.texture.is_some() || self.active_session().is_some()) {
-                session.refresh_preview_if_needed();
+            {
+                session.shared.window.store(self.native_window.unwrap_or(0), Ordering::Relaxed);
+                if !no_preview && !covered && (self.texture.is_some() || self.active_session().is_some()) {
+                    session.refresh_preview_if_needed();
+                }
             }
         }
         if let Some(camera) = &self.camera {
-            camera.shared.hidden.store(no_preview, Ordering::Relaxed);
+            camera.shared.hidden.store(no_preview || covered, Ordering::Relaxed);
             // The camera wakes the window when its next picture is due, once per pass.
             camera.shared.want_picture_at((self.camera_texture.is_some()).then_some(self.camera_due));
         }
