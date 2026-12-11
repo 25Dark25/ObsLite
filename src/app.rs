@@ -2468,11 +2468,19 @@ impl eframe::App for App {
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
             session.shared.preview_hidden.store(no_preview, Ordering::Release);
             #[cfg(windows)]
-            if !no_preview && (self.texture.is_some() || self.active_session().is_some()) {
-                session.refresh_preview_if_needed();
+            {
+                // The capture looks whether another window hides this one whole.
+                session.shared.window.store(self.native_window.unwrap_or(0), Ordering::Relaxed);
+                if !no_preview && (self.texture.is_some() || self.active_session().is_some()) {
+                    session.refresh_preview_if_needed();
+                }
             }
         }
         if let Some(camera) = &self.camera {
+            // Hidden whole by another window, it wakes the window for no picture either. It
+            // shows again at the next pass: a new screen picture, or within a second.
+            #[cfg(windows)]
+            let no_preview = no_preview || self.native_window.is_some_and(crate::platform::capture::covered);
             camera.shared.hidden.store(no_preview, Ordering::Relaxed);
             // The camera wakes the window when its next picture is due, once per pass.
             camera.shared.want_picture_at((self.camera_texture.is_some()).then_some(self.camera_due));

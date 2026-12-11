@@ -2,7 +2,7 @@
 //! for a window that fills its screen while Windows Graphics Capture sends nothing.
 
 use std::error::Error;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -18,17 +18,18 @@ use windows_capture::settings::{
 use windows::System::DispatcherQueueController;
 use windows::Win32::Foundation::{CloseHandle, E_INVALIDARG, HWND, LPARAM, RECT, TRUE, WPARAM};
 use windows::Win32::Graphics::Dxgi::DXGI_ERROR_UNSUPPORTED;
-use windows::Win32::System::Threading::{GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumChildWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetMessageW, GetWindow, GetWindowLongPtrW,
     GetWindowRect, IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, PostThreadMessageW,
-    SetTimer, TranslateMessage, WM_QUIT, WM_TIMER, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    GetWindowThreadProcessId, SetTimer, TranslateMessage, WM_QUIT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT,
 };
 use windows_capture::d3d11::create_d3d_device;
 use windows_future::AsyncActionCompletedHandler;
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, RGN_ERROR, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
     D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
@@ -144,6 +145,8 @@ pub struct Shared {
     /// Set while the window is not shown (minimized, or covered where the system says so):
     /// nothing would draw the preview, so no preview pictures are made.
     pub preview_hidden: AtomicBool,
+    /// The window's handle (0: none), to tell when another window hides it whole (`covered`).
+    pub window: AtomicIsize,
     /// A frame was saved while the preview was hidden.
     preview_stale: AtomicBool,
     pub frames: AtomicU64,
@@ -168,6 +171,7 @@ impl Shared {
             preview: Mutex::new(None),
             preview_width: AtomicUsize::new(PREVIEW_DEFAULT_WIDTH),
             preview_hidden: AtomicBool::new(false),
+            window: AtomicIsize::new(0),
             preview_stale: AtomicBool::new(false),
             frames: AtomicU64::new(0),
             clock: Arc::new(Clock::new()),
@@ -530,6 +534,56 @@ fn owned_by(other: HWND, window: HWND) -> bool {
     false
 }
 
+/// Whether another program's window hides all of `window` (0: none), as a game or a maximized
+/// browser over it. Strict, so that a preview in sight is never taken for hidden: only one
+/// window covering it whole counts, and never one that may show what is behind it (layered,
+/// drawn by composition, cut to a shape) or a tool window.
+pub fn covered(window: isize) -> bool {
+    covered_but_for(window, unsafe { GetCurrentProcessId() })
+}
+
+/// `covered`, leaving out the windows of `process` (ours: its own menus and dialogs).
+fn covered_but_for(window: isize, process: u32) -> bool {
+    let window = HWND(window as *mut _);
+    if window.is_invalid() || !shown(window) {
+        return false;
+    }
+    let Some(ours) = frame_bounds(window) else { return false };
+    let mut above = unsafe { GetWindow(window, GW_HWNDPREV) };
+    while let Ok(other) = above {
+        if solid(other, process)
+            && frame_bounds(other).is_some_and(|r| r.left <= ours.left && r.top <= ours.top && r.right >= ours.right && r.bottom >= ours.bottom)
+        {
+            return true;
+        }
+        above = unsafe { GetWindow(other, GW_HWNDPREV) };
+    }
+    false
+}
+
+/// Where a window shows, without the invisible borders it is resized by.
+fn frame_bounds(window: HWND) -> Option<RECT> {
+    let mut rect = RECT::default();
+    unsafe { DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut rect).cast(), size_of::<RECT>() as u32) }.ok()?;
+    Some(rect)
+}
+
+/// A shown window of another process than `process` that nothing can be seen through.
+fn solid(window: HWND, process: u32) -> bool {
+    if !shown(window) {
+        return false;
+    }
+    let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+    let see_through = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_NOREDIRECTIONBITMAP.0 | WS_EX_TOOLWINDOW.0;
+    if style & see_through != 0 {
+        return false;
+    }
+    let mut owner = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut owner)) };
+    let mut shape = RECT::default();
+    owner != process && unsafe { GetWindowRgnBox(window, &mut shape) } == RGN_ERROR
+}
+
 /// A window that clicks go through, as overlays drawn over games are.
 fn click_through(window: HWND) -> bool {
     let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
@@ -599,7 +653,13 @@ impl Sink {
             && let Some(next) = crate::capture::next_preview_deadline(Instant::now(), self.next_preview, interval, self.flags.fps)
         {
             self.next_preview = Some(next);
-            let _ = self.update_preview(device, context, texture, desc);
+            // Not made while another window hides the whole window: looked at whenever one is
+            // due, so pictures come again with the first due once it shows.
+            if covered(shared.window.load(Ordering::Relaxed)) {
+                shared.preview_stale.store(true, Ordering::Release);
+            } else {
+                let _ = self.update_preview(device, context, texture, desc);
+            }
         } else if hidden {
             // Nothing draws the preview meanwhile: its copy is not kept.
             self.staging = None;
@@ -1037,6 +1097,79 @@ mod tests {
         // A frame whose app is not shown (suspended) has nothing to capture.
         assert_eq!(app_process(10, "ApplicationFrameHost.exe".into(), &children[..1]), None);
         assert_eq!(app_process(30, "spotify.exe".into(), &[]), Some((30, "spotify.exe".into())));
+    }
+
+    #[test]
+    fn a_window_is_covered_only_by_one_solid_window_over_all_of_it() {
+        // Skipped where no window can show on top (a session with no desktop). Small windows
+        // flash in a corner of the screen for a moment.
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow,
+            WINDOW_EX_STYLE, WS_EX_TOPMOST, WS_POPUP, HWND_TOPMOST,
+        };
+        use windows::core::w;
+        unsafe {
+            let popup = |ex: WINDOW_EX_STYLE, x, y, w, h| {
+                let window = CreateWindowExW(WS_EX_TOPMOST | ex, w!("STATIC"), w!("covered test"), WS_POPUP, x, y, w, h, None, None, None, None).ok()?;
+                let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+                Some(window)
+            };
+            let Some(ours) = popup(WINDOW_EX_STYLE(0), 100, 100, 200, 150) else {
+                return eprintln!("skipped, no window can be made here");
+            };
+            let ours_id = ours.0 as isize;
+            // The test's windows are all of this process: as another program's.
+            let covered = || covered_but_for(ours_id, 0);
+            if covered() {
+                let _ = DestroyWindow(ours);
+                return eprintln!("skipped, another window stays on top here");
+            }
+            let check = |ex: WINDOW_EX_STYLE, x, y, w, h| {
+                let other = popup(ex, x, y, w, h).unwrap();
+                let result = covered();
+                let _ = DestroyWindow(other);
+                result
+            };
+            let whole = check(WINDOW_EX_STYLE(0), 80, 80, 300, 250);
+            let exactly = check(WINDOW_EX_STYLE(0), 100, 100, 200, 150);
+            let part = check(WINDOW_EX_STYLE(0), 80, 80, 300, 100);
+            let layered = check(WS_EX_LAYERED, 80, 80, 300, 250);
+            let tool = check(WS_EX_TOOLWINDOW, 80, 80, 300, 250);
+            let own = {
+                let other = popup(WINDOW_EX_STYLE(0), 80, 80, 300, 250).unwrap();
+                let result = covered_but_for(ours_id, GetCurrentProcessId());
+                let _ = DestroyWindow(other);
+                result
+            };
+            // Two windows covering half each: strict, so not covered.
+            let halves = {
+                let left = popup(WINDOW_EX_STYLE(0), 80, 80, 130, 250).unwrap();
+                let right = popup(WINDOW_EX_STYLE(0), 200, 80, 130, 250).unwrap();
+                let result = covered();
+                let _ = (DestroyWindow(left), DestroyWindow(right));
+                result
+            };
+            // A window under it covers nothing.
+            let below = {
+                let other = popup(WINDOW_EX_STYLE(0), 80, 80, 300, 250).unwrap();
+                let _ = SetWindowPos(ours, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                let result = covered();
+                let _ = DestroyWindow(other);
+                result
+            };
+            let _ = DestroyWindow(ours);
+            let closed = covered();
+            assert!(whole, "a window over all of it");
+            assert!(exactly, "a window over exactly it");
+            assert!(!part, "a window over part of it");
+            assert!(!layered, "a layered window, which may be seen through");
+            assert!(!tool, "a tool window");
+            assert!(!own, "a window of the same program");
+            assert!(!halves, "two windows over half of it each");
+            assert!(!below, "a window under it");
+            assert!(!closed, "a closed window");
+            assert!(!covered_but_for(0, 0), "no window");
+        }
     }
 
     #[test]
