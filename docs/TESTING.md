@@ -1364,3 +1364,15 @@ been shown until the screen changed.
 
 Not verified: Linux and macOS (the same shared code; on Linux the window is not hidden from
 capture, so it shows itself and keeps changing while in view), and a second screen.
+
+2026-12-11, the webcam's last picture buffer reused for the next one on Windows, Windows 11, the
+same PC, release builds, a portable copy with the Integrated Camera (about 10 pictures a second in
+that light), preview at 5 fps, window open, not recording, 20 s, 3 runs each alternating with
+`main`:
+
+| Check | Result |
+|---|---|
+| CPU cycles of the `camera` thread, millions a second | `main` 144.8 / 147.0 / 148.0 (146.6), this change 138.6 / 133.4 / 141.4 (137.8), 6 % less. The whole process: `main` 240.1 / 246.3 / 253.8, this change 241.0 / 243.7 / 251.9, the same within the noise |
+| Private memory at the end | `main` 114.5 / 114.9 / 115.0 MB, this change 123.0 / 118.2 / 123.5 MB, about 7 MB more |
+| Unit test `a_replaced_picture_gives_its_pixels_back_once_nothing_holds_them` | A replaced picture's pixels come back only when nothing else holds them |
+| Automated tests and clippy | 199 passed (four ignored) on Windows; clippy clean |

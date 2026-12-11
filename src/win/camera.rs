@@ -126,6 +126,8 @@ fn capture_loop(device: &str, shared: &CameraShared, repaint: Option<&eframe::eg
         rgb.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
         reader.SetCurrentMediaType(stream, None, &rgb)?;
         let (mut width, mut height, mut stride) = picture_format(&reader, stream)?;
+        // The last picture's pixels, given back once nothing shows them, to copy the next into.
+        let mut spare = Vec::new();
 
         while !shared.stopped() {
             let mut flags = 0u32;
@@ -142,7 +144,9 @@ fn capture_loop(device: &str, shared: &CameraShared, repaint: Option<&eframe::eg
             // Never read past the picture: a sample that is not the size expected is skipped.
             let needed = width as usize * 4 * height as usize;
             let buffer = sample.ConvertToContiguousBuffer()?;
-            let mut bgra = Vec::with_capacity(width as usize * height as usize * 4);
+            let mut bgra = std::mem::take(&mut spare);
+            bgra.clear();
+            bgra.reserve(needed);
             // Rows are `pitch` bytes apart starting from the top row; negative for bottom-up images.
             let mut copy = |top: *const u8, pitch: isize| {
                 for y in 0..height as isize {
@@ -174,7 +178,7 @@ fn capture_loop(device: &str, shared: &CameraShared, repaint: Option<&eframe::eg
                     continue;
                 }
             }
-            shared.deliver(CameraFrame { width, height, bgra }, repaint);
+            spare = shared.deliver(CameraFrame { width, height, bgra }, repaint).unwrap_or_default();
         }
         // Releases the camera (its light goes off).
         let _ = source.Shutdown();
