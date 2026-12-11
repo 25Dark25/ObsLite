@@ -814,8 +814,10 @@ impl App {
             self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
             return false;
         };
-        // One capture session at a time: the recording session also feeds the preview.
+        // One capture session at a time: the recording session also feeds the preview. Its
+        // pictures are counted from 0 again, so the one on screen is not taken for its first.
         self.preview = None;
+        self.texture_seq = None;
         // A menu left open (the session started from a hotkey) would still change the sources.
         egui::Popup::close_all(ctx);
 
