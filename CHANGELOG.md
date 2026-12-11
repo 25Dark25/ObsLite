@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picture again, and the thread that makes frames sleeps until the next one is due instead of
   waking every few milliseconds. On a still screen at 1080p60, Obs Lite used about 15 % fewer CPU
   cycles (about 2.5 % of one core less); the recording is the same.
+- On Windows, the microphone is read when Windows says a packet is ready, instead of being looked
+  at every 5 ms: its thread uses half the CPU, and its packets reach the mixer more evenly (at
+  most about 11 ms apart instead of 15).
 
 ### Fixed
 

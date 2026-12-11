@@ -1443,3 +1443,17 @@ The encoder's thread used somewhat more cycles on the still screen with this cha
 a whole used less. Not verified: NVIDIA and AMD encoders (they get the same surface for several
 frames in a row, as Quick Sync did here, and only read it) and the software encoder outside its
 unit test.
+2026-12-11, the microphone read when Windows signals a packet, Windows 11, the same PC, release
+builds, a portable copy with the laptop's microphone on (desktop audio off), Display Capture,
+preview at 5 fps, window open:
+
+| Check | Result |
+|---|---|
+| CPU cycles of each thread (`QueryThreadCycleTime`), 20 s, 3 runs each alternating with `main` | `audio-Microphone`, millions a second: `main` 21.8 / 21.0 / 16.9 (19.9), this change 10.4 / 11.2 / 10.0 (10.5). The whole process: `main` 135.0 / 131.4 / 119.2, this change 112.7 / 114.5 / 110.3 |
+| Packets handed to the mixer, from builds that log the longest wait between two in each second, 20 s, 2 runs each alternating | Both 100–101 a second. Longest wait in a second, median and worst: `main` 13.4 and 14.1 ms, 15.3 and 15.6 ms; this change 10.4 and 11.1 ms, 10.4 and 10.7 ms. The mixer keeps a 10 ms cushion, so packets that come more evenly are less likely to have sound cut |
+| Recording 10 s with the hotkey, microphone on | 13.8 s file, 1920×1080, stereo audio at about 190 kbit/s |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+Desktop sound is still looked for (every 5 ms, every 10 ms in silence): a loopback stream sends
+nothing while nothing plays. Not verified: other microphones and USB audio interfaces (a driver that
+never signals is still read every 10 ms).
