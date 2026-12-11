@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 10.5 % instead of 13.7 % of one core in a test with no sound playing, and 14.2 % instead of
   16.2 % with music, with a camera sending 10 pictures a second. Recordings still get every camera
   picture.
+- On Windows, while recording, a frame due when nothing on the screen or the webcam changed since
+  the last one reuses that frame's conversion for the encoder instead of converting the same
+  picture again, and the thread that makes frames sleeps until the next one is due instead of
+  waking every few milliseconds. On a still screen at 1080p60, Obs Lite used about 15 % fewer CPU
+  cycles (about 2.5 % of one core less); the recording is the same.
 
 ### Fixed
 
