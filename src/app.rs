@@ -2051,6 +2051,16 @@ impl App {
         });
     }
 
+    /// The recording's length while the timer is counting it: recording, started and not paused.
+    fn timer(&self) -> Option<Duration> {
+        let (Some(session), RecState::Active { recording: Some(_), .. }) = (self.active_session(), &self.rec) else { return None };
+        if !session.shared.encoder_ready.load(Ordering::Acquire) {
+            return None;
+        }
+        let outputs = session.shared.outputs.lock().unwrap();
+        (!outputs.file_paused()).then(|| outputs.recorded())
+    }
+
     fn recording_indicator(&self, ui: &mut egui::Ui) {
         if self.is_replaying() {
             ui.label(RichText::new(tr!("Búfer de repetición activo", "Replay buffer active")).small().color(PRIMARY_LIGHT));
@@ -2479,7 +2489,7 @@ impl eframe::App for App {
             self.meter_peak_db = [[-60.0; 2]; 3];
             self.meter_peak_hold = [[0.0; 2]; 3];
         }
-        ctx.request_repaint_after(repaint_interval(self.active_session().is_some(), &self.meters));
+        ctx.request_repaint_after(repaint_interval(self.timer(), &self.meters));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -2571,19 +2581,23 @@ fn preview_hidden(visible: Option<bool>, since_drawn: Duration) -> bool {
     visible == Some(false) || since_drawn > Duration::from_secs(3)
 }
 
-/// How soon to draw again. Meters move at 15 fps while there is sound; the recording timer
-/// counts whole seconds, so a quarter of a second keeps it on time; a silent, idle window only
-/// needs the CPU figure, once a second (an input that starts to make sound wakes it at once, and
-/// the preview and camera wake it for new pictures).
-fn repaint_interval(active: bool, meters: &[f32]) -> Duration {
+/// How soon to draw again. Meters move at 15 fps while there is sound. The recording timer, at
+/// `timer` and counting, shows whole seconds: the window wakes just after the next one begins (if
+/// the recording is a little behind then, it wakes again just after, so no second is skipped).
+/// Otherwise only the CPU figure changes, once a second (an input that starts to make sound wakes
+/// it at once, hotkeys and the tray wake it, and the preview and camera wake it for new pictures).
+fn repaint_interval(timer: Option<Duration>, meters: &[f32]) -> Duration {
     if meters.iter().any(|m| *m > METER_FLOOR) {
         Duration::from_millis(66)
-    } else if active {
-        Duration::from_millis(250)
+    } else if let Some(timer) = timer {
+        Duration::from_secs(1) - Duration::from_nanos(timer.subsec_nanos().into()) + TIMER_LATE
     } else {
         Duration::from_secs(1)
     }
 }
+
+/// How long after the timer's next second the window wakes, so that the recording has reached it.
+const TIMER_LATE: Duration = Duration::from_millis(20);
 
 /// A camera picture as egui draws it, made in one go.
 fn camera_image(frame: &CameraFrame) -> egui::ColorImage {
@@ -4622,11 +4636,15 @@ mod tests {
     #[test]
     fn a_silent_idle_window_repaints_rarely() {
         let fast = Duration::from_millis(66);
-        assert_eq!(repaint_interval(false, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
-        assert_eq!(repaint_interval(false, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
-        assert_eq!(repaint_interval(false, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
-        assert_eq!(repaint_interval(true, &[0.0; 3]), Duration::from_millis(250), "the recording timer counts whole seconds");
-        assert_eq!(repaint_interval(true, &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
+        let ms = Duration::from_millis;
+        assert_eq!(repaint_interval(None, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
+        assert_eq!(repaint_interval(None, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
+        assert_eq!(repaint_interval(None, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
+        // The recording timer: just after its next whole second.
+        assert_eq!(repaint_interval(Some(ms(5_250)), &[0.0; 3]), ms(770));
+        assert_eq!(repaint_interval(Some(ms(5_000)), &[0.0; 3]), ms(1_020));
+        assert_eq!(repaint_interval(Some(ms(4_995)), &[0.0; 3]), ms(25), "the recording a little behind");
+        assert_eq!(repaint_interval(Some(ms(5_250)), &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
     }
 
     #[test]

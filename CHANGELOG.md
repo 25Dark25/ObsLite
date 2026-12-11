@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux, each webcam picture is copied row by row into a buffer of its size instead of byte by
   byte: about four times faster (0.7 ms instead of 3.1 for a 1280x720 picture, timed on Windows
   with the same code), for every picture the camera sends.
+- While recording, the window wakes just after the timer's next second instead of every quarter
+  of a second, so it draws about once a second instead of four times when nothing else changes.
+  The timer also shows each new second sooner (within about 30 ms instead of up to 250 ms).
 
 ### Fixed
 
