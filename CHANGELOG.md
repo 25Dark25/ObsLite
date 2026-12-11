@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 10.5 % instead of 13.7 % of one core in a test with no sound playing, and 14.2 % instead of
   16.2 % with music, with a camera sending 10 pictures a second. Recordings still get every camera
   picture.
+- On Windows, the microphone is read when Windows says a packet is ready, instead of being looked
+  at every 5 ms: its thread uses half the CPU, and its packets reach the mixer more evenly (at
+  most about 11 ms apart instead of 15).
 
 ### Fixed
 
