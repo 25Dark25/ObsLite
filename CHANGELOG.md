@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, the microphone is read when Windows says a packet is ready, instead of being looked
   at every 5 ms: its thread uses half the CPU, and its packets reach the mixer more evenly (at
   most about 11 ms apart instead of 15).
+- On Windows, the webcam's pictures are turned into RGB by Media Foundation's advanced converter
+  instead of the simple one, with the colours they had. With a 720p webcam at 30 fps and the
+  window open, Obs Lite used 11 % of one core instead of 19 %, and about 10 MB more memory.
 
 ### Fixed
 
