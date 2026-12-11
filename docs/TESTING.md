@@ -1500,7 +1500,7 @@ not recording: tested by CI only, no Linux PC at hand.
 |---|---|
 | Unit test `the_gate_lets_through_pictures_at_least_its_gap_apart` | A camera at 30 fps: all 30 a second with no gap, 10 with a 100 ms gap (preview at 5 fps), all 30 again once recording |
 | Unit test `without_a_recording_camera_pictures_are_needed_twice_per_preview_picture` | Half the preview's interval apart, none apart while recording or before the window says |
-| Windows tests and clippy | 205 passed (five ignored); clippy clean. Windows does not use the gap |
+| Windows tests and clippy | 203 passed (five ignored); clippy clean. Windows does not use the gap |
 | CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |
 
 Not verified: a real webcam on Linux, and its CPU use.
