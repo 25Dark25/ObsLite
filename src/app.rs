@@ -225,7 +225,8 @@ pub struct App {
     camera: Option<Camera>,
     camera_texture: Option<TextureHandle>,
     camera_seq: Option<u64>,
-    /// When the camera's next picture is due on screen: at the preview's rate, on its own clock.
+    /// When the camera's next picture is due on screen: with the screen's next picture, or at
+    /// the preview's rate on its own clock while the screen sends none.
     camera_due: Instant,
     /// The settings as last saved, and when they were last compared with them.
     saved_settings: String,
@@ -1287,7 +1288,8 @@ impl App {
         self.cpu.update();
     }
 
-    fn update_camera_texture(&mut self, ctx: &egui::Context) {
+    /// `with_screen`: a new picture of the screen goes on screen in this pass.
+    fn update_camera_texture(&mut self, ctx: &egui::Context, with_screen: bool) {
         let Some(camera) = &self.camera else { return };
         // Not drawn while the preview is disabled; it catches up when enabled again.
         if !self.config.preview && !self.picking_region {
@@ -1306,10 +1308,9 @@ impl App {
         // At the preview's rate, like the screen's picture, not the camera's 30 a second, however
         // often the window is drawn for other reasons (sound in the meters, the mouse).
         let now = Instant::now();
-        if self.camera_texture.is_some() && now + CAMERA_EARLY < self.camera_due {
-            return;
-        }
-        self.camera_due = next_camera_due(self.camera_due, now, preview_interval(self.config.preview_fps));
+        let due = self.camera_texture.is_some().then_some(self.camera_due);
+        let Some(due) = camera_picture_now(due, now, with_screen, preview_interval(self.config.preview_fps)) else { return };
+        self.camera_due = due;
         // Told now, not at the next pass: `logic` ran before this, with the due time just passed.
         camera.shared.want_picture_at(Some(self.camera_due));
         self.camera_seq = Some(seq);
@@ -1320,21 +1321,25 @@ impl App {
         }
     }
 
-    fn update_texture(&mut self, ctx: &egui::Context) {
-        let Some(session) = self.active_session().or(self.preview.as_ref()) else { return };
+    /// Whether a new picture of the screen went on screen.
+    fn update_texture(&mut self, ctx: &egui::Context) -> bool {
+        let Some(session) = self.active_session().or(self.preview.as_ref()) else { return false };
         let (seq, image) = {
             let guard = session.shared.preview.lock().unwrap();
-            let Some(frame) = guard.as_ref() else { return };
+            let Some(frame) = guard.as_ref() else { return false };
             if self.texture_seq == Some(frame.seq) && self.texture.is_some() {
-                return;
+                return false;
             }
-            (frame.seq, egui::ColorImage::from_rgba_unmultiplied(frame.size, &frame.rgba))
+            // Preview pictures are opaque, so as premultiplied they are the same pixels, without
+            // egui's per-pixel look at the alpha.
+            (frame.seq, egui::ColorImage::from_rgba_premultiplied(frame.size, &frame.rgba))
         };
         self.texture_seq = Some(seq);
         match &mut self.texture {
             Some(t) => t.set(image, TextureOptions::LINEAR),
             None => self.texture = Some(ctx.load_texture("preview", image, TextureOptions::LINEAR)),
         }
+        true
     }
 
     fn open_settings(&mut self) {
@@ -2051,6 +2056,16 @@ impl App {
         });
     }
 
+    /// The recording's length while the timer is counting it: recording, started and not paused.
+    fn timer(&self) -> Option<Duration> {
+        let (Some(session), RecState::Active { recording: Some(_), .. }) = (self.active_session(), &self.rec) else { return None };
+        if !session.shared.encoder_ready.load(Ordering::Acquire) {
+            return None;
+        }
+        let outputs = session.shared.outputs.lock().unwrap();
+        (!outputs.file_paused()).then(|| outputs.recorded())
+    }
+
     fn recording_indicator(&self, ui: &mut egui::Ui) {
         if self.is_replaying() {
             ui.label(RichText::new(tr!("Búfer de repetición activo", "Replay buffer active")).small().color(PRIMARY_LIGHT));
@@ -2453,15 +2468,26 @@ impl eframe::App for App {
         let hidden = preview_hidden(ctx.input(|i| i.viewport().visible()), self.last_drawn.elapsed());
         // A disabled preview makes no pictures either, except while a region is being picked on it.
         let no_preview = hidden || (!self.config.preview && !self.picking_region);
+        // Hidden whole by another window, the window is drawn but nothing of the preview shows:
+        // the capture looks at each picture due, the camera and the refresh here at each pass (a
+        // new screen picture, or within a second).
+        #[cfg(windows)]
+        let covered = self.native_window.is_some_and(crate::platform::capture::covered);
+        #[cfg(not(windows))]
+        let covered = false;
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
             session.shared.preview_hidden.store(no_preview, Ordering::Release);
             #[cfg(windows)]
-            if !no_preview && (self.texture.is_some() || self.active_session().is_some()) {
-                session.refresh_preview_if_needed();
+            {
+                session.shared.window.store(self.native_window.unwrap_or(0), Ordering::Relaxed);
+                if !no_preview && !covered && (self.texture.is_some() || self.active_session().is_some()) {
+                    session.refresh_preview_if_needed();
+                }
             }
         }
         if let Some(camera) = &self.camera {
-            camera.shared.hidden.store(no_preview, Ordering::Relaxed);
+            camera.shared.hidden.store(no_preview || covered, Ordering::Relaxed);
+            camera.shared.set_preview_interval(preview_interval(self.config.preview_fps));
             // The camera wakes the window when its next picture is due, once per pass.
             camera.shared.want_picture_at((self.camera_texture.is_some()).then_some(self.camera_due));
         }
@@ -2479,14 +2505,14 @@ impl eframe::App for App {
             self.meter_peak_db = [[-60.0; 2]; 3];
             self.meter_peak_hold = [[0.0; 2]; 3];
         }
-        ctx.request_repaint_after(repaint_interval(self.active_session().is_some(), &self.meters));
+        ctx.request_repaint_after(repaint_interval(self.timer(), &self.meters));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.last_drawn = Instant::now();
         let ctx = ui.ctx().clone();
-        self.update_texture(&ctx);
-        self.update_camera_texture(&ctx);
+        let with_screen = self.update_texture(&ctx);
+        self.update_camera_texture(&ctx, with_screen);
         // No lines between the parts of the window: the docks stand out by being lighter.
         let bar = egui::Frame::new().fill(GREY8).inner_margin(Margin::symmetric(8, 3));
         egui::Panel::top("menu").frame(bar).show_separator_line(false).show(ui, |ui| self.menu_bar(ui, frame));
@@ -2571,19 +2597,23 @@ fn preview_hidden(visible: Option<bool>, since_drawn: Duration) -> bool {
     visible == Some(false) || since_drawn > Duration::from_secs(3)
 }
 
-/// How soon to draw again. Meters move at 15 fps while there is sound; the recording timer
-/// counts whole seconds, so a quarter of a second keeps it on time; a silent, idle window only
-/// needs the CPU figure, once a second (an input that starts to make sound wakes it at once, and
-/// the preview and camera wake it for new pictures).
-fn repaint_interval(active: bool, meters: &[f32]) -> Duration {
+/// How soon to draw again. Meters move at 15 fps while there is sound. The recording timer, at
+/// `timer` and counting, shows whole seconds: the window wakes just after the next one begins (if
+/// the recording is a little behind then, it wakes again just after, so no second is skipped).
+/// Otherwise only the CPU figure changes, once a second (an input that starts to make sound wakes
+/// it at once, hotkeys and the tray wake it, and the preview and camera wake it for new pictures).
+fn repaint_interval(timer: Option<Duration>, meters: &[f32]) -> Duration {
     if meters.iter().any(|m| *m > METER_FLOOR) {
         Duration::from_millis(66)
-    } else if active {
-        Duration::from_millis(250)
+    } else if let Some(timer) = timer {
+        Duration::from_secs(1) - Duration::from_nanos(timer.subsec_nanos().into()) + TIMER_LATE
     } else {
         Duration::from_secs(1)
     }
 }
+
+/// How long after the timer's next second the window wakes, so that the recording has reached it.
+const TIMER_LATE: Duration = Duration::from_millis(20);
 
 /// A camera picture as egui draws it, made in one go.
 fn camera_image(frame: &CameraFrame) -> egui::ColorImage {
@@ -2593,6 +2623,19 @@ fn camera_image(frame: &CameraFrame) -> egui::ColorImage {
 
 /// How early a camera picture may go on screen: the window is woken for it at about the time due.
 const CAMERA_EARLY: Duration = Duration::from_millis(4);
+
+/// When the camera's next picture is due if one goes on screen `now`, or `None` if it waits
+/// until `due` (`None`: none is on screen yet). A camera picture goes with each new picture of the
+/// screen, which come at most at the preview's rate: the two share one pass of the window instead
+/// of one each. Its own clock then waits half an interval more than one, so that it only comes due
+/// while the screen sends no pictures (a still screen sends none).
+fn camera_picture_now(due: Option<Instant>, now: Instant, with_screen: bool, interval: Duration) -> Option<Instant> {
+    let Some(due) = due else { return Some(now + interval) };
+    if with_screen {
+        return Some(now + interval + interval / 2);
+    }
+    (now + CAMERA_EARLY >= due).then(|| next_camera_due(due, now, interval))
+}
 
 /// When the camera's picture after one shown `now` is due, one `interval` after the one that was
 /// `due`, so that a late one does not lower the rate; after more than an interval late it starts
@@ -3779,7 +3822,7 @@ mod tests {
         app.camera = Some(camera);
         let picture = || CameraFrame { width: 2, height: 2, bgra: [10, 20, 30, 255].repeat(4) };
         shared.deliver(picture(), None);
-        app.update_camera_texture(&ctx);
+        app.update_camera_texture(&ctx, false);
         assert_eq!(app.camera_seq, Some(1), "the first picture is not shown at once");
         assert!(app.camera_texture.is_some(), "no camera picture");
         let image = camera_image(&picture());
@@ -3789,17 +3832,40 @@ mod tests {
         assert!(due > Instant::now() + Duration::from_millis(150), "the next picture is not due a preview interval later");
         app.camera_due = Instant::now() + Duration::from_secs(60);
         shared.deliver(picture(), None);
-        app.update_camera_texture(&ctx);
+        app.update_camera_texture(&ctx, false);
         assert_eq!(app.camera_seq, Some(1), "camera pictures put on screen faster than the preview's");
         // Once due it goes.
         app.camera_due = Instant::now();
-        app.update_camera_texture(&ctx);
+        app.update_camera_texture(&ctx, false);
         assert_eq!(app.camera_seq, Some(2), "the newer picture never shows");
         // A camera that stopped loses its picture at once.
         shared.deliver(picture(), None);
         *shared.latest.lock().unwrap() = None;
-        app.update_camera_texture(&ctx);
+        app.update_camera_texture(&ctx, false);
         assert!(app.camera_texture.is_none(), "the stopped camera's last picture stays on screen");
+    }
+
+    #[test]
+    fn the_camera_picture_goes_with_the_screen_picture() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let interval = ms(200);
+        // The first goes at once.
+        assert_eq!(camera_picture_now(None, t, false, interval), Some(t + interval));
+        // With a new screen picture, though not due: its own clock then waits 1.5 intervals.
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(20), true, interval), Some(t + ms(320)));
+        // Without one, on its own clock.
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(120), false, interval), None);
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(197), false, interval), Some(t + ms(400)));
+        // Its own clock came due just before a screen picture: from then on it goes with the
+        // screen's every time, and its own clock never comes due between them.
+        let mut due = camera_picture_now(Some(t), t, false, interval).unwrap();
+        let mut now = t + ms(10);
+        for _ in 0..10 {
+            due = camera_picture_now(Some(due), now, true, interval).expect("left for a pass of its own");
+            assert!(due > now + interval, "its own clock comes due before the next screen picture");
+            now += interval;
+        }
     }
 
     #[test]
@@ -4622,11 +4688,15 @@ mod tests {
     #[test]
     fn a_silent_idle_window_repaints_rarely() {
         let fast = Duration::from_millis(66);
-        assert_eq!(repaint_interval(false, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
-        assert_eq!(repaint_interval(false, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
-        assert_eq!(repaint_interval(false, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
-        assert_eq!(repaint_interval(true, &[0.0; 3]), Duration::from_millis(250), "the recording timer counts whole seconds");
-        assert_eq!(repaint_interval(true, &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
+        let ms = Duration::from_millis;
+        assert_eq!(repaint_interval(None, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
+        assert_eq!(repaint_interval(None, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
+        assert_eq!(repaint_interval(None, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
+        // The recording timer: just after its next whole second.
+        assert_eq!(repaint_interval(Some(ms(5_250)), &[0.0; 3]), ms(770));
+        assert_eq!(repaint_interval(Some(ms(5_000)), &[0.0; 3]), ms(1_020));
+        assert_eq!(repaint_interval(Some(ms(4_995)), &[0.0; 3]), ms(25), "the recording a little behind");
+        assert_eq!(repaint_interval(Some(ms(5_250)), &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
     }
 
     #[test]

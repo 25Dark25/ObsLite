@@ -35,6 +35,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a still screen the window kept drawing itself at the preview's rate. With the window in view and
   nothing else moving, Obs Lite now uses about 0.5 % of one core instead of 3.6 % with the
   preview at 5 fps, and about 2.6 % instead of 23 % at 30 fps.
+- The webcam's picture is scaled to its place in the recording about three times faster, with the
+  same result: at 1080p with the webcam at its default size, 1.05 ms a picture instead of 3.4,
+  about 6 % of one core less while recording with a webcam sending 30 pictures a second.
+- On Linux, each webcam picture is copied row by row into a buffer of its size instead of byte by
+  byte: about four times faster (0.7 ms instead of 3.1 for a 1280x720 picture, timed on Windows
+  with the same code), for every picture the camera sends.
+- While recording, the window wakes just after the timer's next second instead of every quarter
+  of a second, so it draws about once a second instead of four times when nothing else changes.
+  The timer also shows each new second sooner (within about 30 ms instead of up to 250 ms).
+- On Windows, while recording, a frame due when nothing on the screen or the webcam changed since
+  the last one reuses that frame's conversion for the encoder instead of converting the same
+  picture again, and the thread that makes frames sleeps until the next one is due instead of
+  waking every few milliseconds. On a still screen at 1080p60, Obs Lite used about 15 % fewer CPU
+  cycles (about 2.5 % of one core less); the recording is the same.
+- On Windows, the microphone is read when Windows says a packet is ready, instead of being looked
+  at every 5 ms: its thread uses half the CPU, and its packets reach the mixer more evenly (at
+  most about 11 ms apart instead of 15).
+- On Windows, the webcam's pictures are turned into RGB by Media Foundation's advanced converter
+  instead of the simple one, with the colours they had. With a 720p webcam at 30 fps and the
+  window open, Obs Lite used 11 % of one core instead of 19 %, and about 10 MB more memory.
+- The webcam's picture in the preview goes on screen with the screen's picture, in one redraw of
+  the window instead of one each. On a moving screen with the webcam on, the window is redrawn 5
+  times a second instead of 10 (preview at 5 fps), and Obs Lite used 10.0 % of one core instead
+  of 12.2 %. On a still screen the webcam's picture keeps its own clock, as before.
+- On Windows, no preview pictures are made while another program's window hides the whole Obs
+  Lite window, as a game or a maximized browser over it: as when it is minimized. On a moving
+  screen with the window covered, Obs Lite used 37 million CPU cycles a second instead of 128
+  (about 1.2 % of one core instead of 4.2 %). Only one window over all of it counts, and never
+  one that can be seen through, so the preview never stops while any of it is in sight; it goes
+  on with the next picture once the window shows.
+- On Linux, recording with the webcam when frames are drawn on the CPU (no VA-API), the frame
+  with the webcam on top is made again only when the screen or the webcam changed, in the memory
+  of the last one, instead of a new 8 MB copy for every frame (60 a second at 1080p60).
+- On Linux, when not recording, the webcam's pictures are converted only as often as the preview
+  can use them (two for each preview picture: 10 a second at the default 5 fps) instead of all
+  the camera sends (up to 30); the others are dropped before they are converted. While recording,
+  all of them still are.
 
 ### Fixed
 

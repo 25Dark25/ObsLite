@@ -26,6 +26,7 @@ cargo test --locked
 | `media::audio_waiting_for_the_first_keyframe_reports_a_write_failure` | A write failure in audio buffered before the first keyframe fails the recording immediately and is reported at stop even if later writes recover; the partial file is still finalized. |
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
 | `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
+| `win::encoder::a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` | Windows only: when the canvas has not changed, the frame producer queues the last conversion's slot again; a new conversion never takes a slot that is still queued or that the encoder may still be reading, and the queue keeps its limit, also when the encoder falls behind. |
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
@@ -81,7 +82,7 @@ cargo test --locked
 | `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Obs Lite). |
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
-| `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, 4 times a second while recording with silent meters (the timer counts whole seconds), and at 15 fps while a meter moves, recording or not. |
+| `app::a_silent_idle_window_repaints_rarely` | A silent, idle window draws once a second; moving meters at 15 fps; while recording, the window wakes 20 ms after the timer's next whole second, and again soon after when the recording is a little behind it. |
 | `app::a_missing_tray_keeps_the_minimized_window_on_the_taskbar` / `app::turning_off_minimize_to_tray_restores_a_hidden_taskbar_button` | With simulated minimized-window input: if no tray icon could be created, the taskbar button stays; turning the option off restores a hidden button even while minimized. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
 | `i18n::every_language_variant_is_recognized` | Each Windows language id picks its language (every Spanish variant is Spanish; zh-TW and zh-HK are Traditional Chinese, zh-CN and zh-SG Simplified; Portuguese from Brazil or Portugal is Brazilian Portuguese), and English for any other. |
@@ -135,6 +136,7 @@ cargo test --locked
 | `audio::an_unexpected_clean_audio_exit_is_reported_for_retry` / `audio::stopping_an_audio_input_does_not_report_a_failure` | A capture ending without being stopped reports an input error even on success (Linux EOS), allowing the existing retry path to reopen it; a requested stop is quiet, including a teardown error. |
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
 | `camera::resize_keeps_flat_colour_and_identity` | The webcam scaling. |
+| `camera::resize_gives_the_same_bytes_as_the_reference` | The webcam scaling gives the same bytes as it did when written one channel at a time (kept in the test as the reference): down and up, odd sizes, 1 pixel wide or high, and every value from 0 to 255 at many weights, so its own rounding matches `round`. `camera::resize_speed` (ignored, run by hand) times both. |
 | `camera::the_webcam_goes_anywhere_and_stays_inside_the_picture` | The webcam overlay at any place and size stays inside the picture, and where it is drawn gives back its place. |
 | `camera::the_window_is_woken_at_the_preview_rate_not_the_cameras` | Several camera pictures before the window draws again wake it once, for when the window wants the next one, and every picture is still kept; after the window drew again, the next picture wakes it again. |
 | `camera::a_camera_saved_in_a_corner_stays_there` | Settings from before free placement (a corner and a size) give the same place; out-of-range values are brought back. |
@@ -1364,6 +1366,172 @@ been shown until the screen changed.
 
 Not verified: Linux and macOS (the same shared code; on Linux the window is not hidden from
 capture, so it shows itself and keeps changing while in view), and a second screen.
+2026-12-11, a faster webcam scaling, Windows 11, the same PC, release builds. While recording,
+every webcam picture is scaled to the webcam's place in the recording; the self-test's `webcam`
+mode now does the same with a 1280×720 picture 30 times a second (it used to place one ready-made
+picture once, so earlier webcam figures leave this cost out):
+
+| Check | Result |
+|---|---|
+| `camera::resize_speed`, 1280×720 scaled to the default place at 1080p (576×324), at 4K (1152×648), and to 1920×1080 | 1.05, 4.7 and 12.9 ms a picture, against 3.4, 14.3 and 39.5 ms before |
+| Self-test 20 s 1080p60 with `webcam`, a still grey window over the screen, 3 runs each alternating with the same self-test and the old scaling | CPU seconds: old 4.88 / 5.33 / 5.17 (5.13), this change 3.33 / 4.67 / 3.31 (3.77), about 6 % of one core less; 1099, 1099, 1099 and 1099, 1077, 1099 frames encoded, 0 lagged |
+| The pictures | The same bytes as before (unit test), so recordings and screenshots with the webcam are unchanged |
+| Executable | 8,347,648 bytes (old scaling: 8,348,160) |
+| Automated tests and clippy | 198 passed (five ignored) on Windows; clippy clean |
+
+Not verified: a real webcam (the scaling does not depend on what it sends), Linux (the same shared
+code, also used there to fit a small webcam to the compositor's minimum size).
+2026-12-11, the Linux webcam picture copied row by row. Linux cannot be run on this PC, so the
+packing (plain Rust) was timed on Windows in a temporary test, and correctness is left to the
+existing Linux tests in CI:
+
+| Check | Result |
+|---|---|
+| A 1280×720 picture, rows 5120 and 5184 bytes apart, 50 runs each, release build | Byte by byte (before): 3.07 ms a picture both ways; row by row: 0.72 and 0.73 ms. The same bytes |
+| `linux::camera::row_padding_is_dropped` (CI) | Padded rows are packed, short buffers are rejected, as before |
+
+The same change was tried for the Windows copy and left out: there the compiler already turns the
+byte-by-byte copy into fast code (0.68 ms a picture), and copying rows then setting the fourth bytes
+took 0.85 ms. Keeping last picture's buffer to copy into would bring it to 0.22 ms, but keeps
+another picture (3.7 MB at 1280×720) in memory all the time.
+
+Not verified: a run on Linux (its allocator grows a buffer differently, so the saving there may be
+smaller).
+2026-12-11, the window woken for the recording timer's next second, Windows 11, the same PC,
+release builds with the change that shows a preview picture only when it differs (without it, the
+preview's own passes hide this one), a portable copy with Display Capture, desktop audio and
+microphone off, preview at 5 fps, window open on top of a still grey window, recording 1080p60
+started and stopped with the hotkey:
+
+| Check | Result |
+|---|---|
+| Window passes and the timer, from a build that logs each pass, 18 s of recording | 1.22 passes a second (before: at least 4, one every 250 ms). Seconds 0 to 18 all shown, none skipped; each first shown 16–33 ms after it began |
+| CPU cycles of the process while recording, 15 s, 3 runs each alternating | Millions a second: before 442.5 / 390.0 / 504.2 (445.6), this change 452.0 / 322.3 / 361.0 (378.4). The runs vary more than the passes saved; the change is in the passes above |
+| Executable | 8,346,112 bytes, the same |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+A failed recording (a full disk, an encoder error) is now noticed up to about 1 s after it happens
+instead of 250 ms, unless something else wakes the window first; hotkeys and the tray wake it at
+once, as before.
+
+Not verified: Linux (the same shared code).
+2026-12-11, the preview picture handed to egui as premultiplied, Windows 11, the same PC, release
+builds:
+
+| Check | Result |
+|---|---|
+| An 871×489 opaque picture made into an egui image, 100 runs, release build | 0.39 ms with `from_rgba_unmultiplied` (a look at each pixel's alpha), 0.26 ms with `from_rgba_premultiplied`; the same pixels |
+| Preview at 30 fps, window on top of a window changing colour every 15 ms, process CPU cycles 15 s, 3 runs each alternating with `main` | Millions a second: `main` 625.1 / 644.6 / 670.9 (646.9), this change 604.9 / 655.9 / 652.3 (637.7), within the noise; about 4 ms of CPU a second less at 30 fps by the timing above |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+Replacing the texture's pixels (`set_partial`) instead of making it again for each picture was also
+tried, and left out: no difference in these runs.
+2026-12-11, a frame due on an unchanged canvas reuses the last conversion, Windows 11, the same PC,
+release builds, self-tests of 1080p60 with Quick Sync. CPU cycles of each thread from
+`QueryThreadCycleTime`, over 13 s of each run, 3 runs each alternating with `main`:
+
+| Check | Result |
+|---|---|
+| Screen covered by a still grey window, 20 s, millions of cycles a second | `video-frames` (the frame producer): `main` 117.9 / 106.8 / 111.5, this change 4.7 / 6.0 / 5.9. `video-encoder`: `main` 137.1 / 122.3 / 128.4, this change 153.2 / 173.8 / 165.0. The whole process: `main` 454.3 / 391.2 / 402.0 (415.8), this change 330.3 / 369.8 / 366.6 (355.6), about 15 % less. 1097–1098 frames encoded, 0 lagged, in all |
+| A window changing colour every 15 ms over the screen, 20 s | `video-frames`: `main` 114.5 / 118.0 / 108.8, this change 89.7 / 87.3 / 100.1 (it now sleeps straight to the next frame). The whole process: `main` 521.6 / 505.1 / 475.8 (500.8), this change 496.7 / 476.9 / 546.7 (506.8), the same within the noise. 1095–1098 frames encoded, 0 lagged |
+| A window switching between red and blue every 2 s, 12 s self-test, every frame of the file decoded with Media Foundation and its centre read, 3 runs of this change and 3 of `main` | The colour changes every 2.0 s in the file, as on the screen, with no frame left over from the other colour and no gap over 20 ms between frames, the same as `main`; 616–619 frames each |
+| Unit test | See `a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` above |
+| Executable | 8,346,112 bytes (`main`: 8,345,600) |
+| Automated tests and clippy | 198 passed (four ignored) on Windows; clippy clean |
+
+The encoder's thread used somewhat more cycles on the still screen with this change; the process as
+a whole used less. Not verified: NVIDIA and AMD encoders (they get the same surface for several
+frames in a row, as Quick Sync did here, and only read it) and the software encoder outside its
+unit test.
+2026-12-11, the microphone read when Windows signals a packet, Windows 11, the same PC, release
+builds, a portable copy with the laptop's microphone on (desktop audio off), Display Capture,
+preview at 5 fps, window open:
+
+| Check | Result |
+|---|---|
+| CPU cycles of each thread (`QueryThreadCycleTime`), 20 s, 3 runs each alternating with `main` | `audio-Microphone`, millions a second: `main` 21.8 / 21.0 / 16.9 (19.9), this change 10.4 / 11.2 / 10.0 (10.5). The whole process: `main` 135.0 / 131.4 / 119.2, this change 112.7 / 114.5 / 110.3 |
+| Packets handed to the mixer, from builds that log the longest wait between two in each second, 20 s, 2 runs each alternating | Both 100–101 a second. Longest wait in a second, median and worst: `main` 13.4 and 14.1 ms, 15.3 and 15.6 ms; this change 10.4 and 11.1 ms, 10.4 and 10.7 ms. The mixer keeps a 10 ms cushion, so packets that come more evenly are less likely to have sound cut |
+| Recording 10 s with the hotkey, microphone on | 13.8 s file, 1920×1080, stereo audio at about 190 kbit/s |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+Desktop sound is still looked for (every 5 ms, every 10 ms in silence): a loopback stream sends
+nothing while nothing plays. Not verified: other microphones and USB audio interfaces (a driver that
+never signals is still read every 10 ms).
+
+2026-12-11, the webcam converted by Media Foundation's advanced converter, Windows 11, the same PC,
+release builds, a portable copy with the laptop's webcam (1280×720 NV12 at 30 fps; it says BT.601,
+full range 0-255, BT.709 primaries) at the bottom right, Display Capture, preview at 5 fps, window
+open and covered by a still window, not recording:
+
+| Check | Result |
+|---|---|
+| CPU of the process (`QueryProcessCycleTime`), 15 s, 3 runs each alternating with `main` | Millions of cycles a second: `main` 584.5 / 568.0 / 570.0, this change 357.5 / 327.2 / 337.7. One core: `main` 19.0 / 19.8 / 18.8 %, this change 11.0 / 10.8 / 11.4 % |
+| Private memory at the end of the same runs | `main` 123.5 / 118.8 / 114.8 MB, this change 126.7 / 129.8 / 130.0 MB |
+| Colours of one flat NV12 picture, described as this webcam describes it, through both converters | The simple converter always takes BT.601 with 16-235. The advanced one takes its formula from the primaries (BT.709 here) and honours full range: (100, 90, 200) came out as RGB (213, 73, 30) instead of (211, 54, 20). Told BT.601, SMPTE 170M primaries and 16-235, it gives the simple one's colours within 2 levels (now a unit test) |
+| Mean colour of the webcam's pictures (frames 30-39), a room lit by a white screen, alternating | Simple converter B G R 56.8 64.4 56.2; advanced with the change 59.1 65.0 56.2 and 56.7 65.1 59.8; advanced without it 63.1 70.8 63.3 and 71.2 71.4 57.8 (the camera's own exposure moves a few levels between runs) |
+| A picture from each converter through the camera's capture code, looked at | Upright and alike in colour and brightness |
+| The camera's mode | Still its native NV12 1280×720 at 30 fps. Changing the camera's own media type instead made it pick MJPG, so the change is made on the converter |
+| Automated tests and clippy | 201 passed (five ignored) on Windows; clippy clean |
+
+Not verified: cameras that send YUY2 or MJPG at the mode chosen, or RGB (left as it was), and a
+camera changing its picture size mid-stream (the colours are set again then; if that fails the
+pictures still come, only a little lighter).
+
+2026-12-11, the webcam's picture put on screen with the screen's, Windows 11, the same PC, release
+builds before the advanced converter (above), a portable copy with the laptop's webcam at the bottom
+right, Display Capture, preview at 5 fps, window open and covered, not recording. Moving screen: a
+window changing colour every 15 ms; still screen: the same window in one colour:
+
+| Check | Result |
+|---|---|
+| Passes of the window a second, from builds that count them, 15 s | Moving screen: `main` 10 (2 runs), this change 5 (3 runs). Still screen: 5 in both (the webcam's own clock) |
+| An earlier try (a camera picture with the screen's only if the last went half an interval before) | Some runs stayed at 10: when the webcam's own clock came due just before each screen picture, the two never met. Now every new screen picture takes the webcam's |
+| CPU of the process, moving screen, 15 s, 3 runs each alternating with `main` | Millions of cycles a second: `main` 333.4 / 358.0 / 345.6, this change 297.9 / 308.5 / 307.0. One core: `main` 11.6 / 11.9 / 13.2 %, this change 9.8 / 10.1 / 10.2 % |
+| Private memory at the end of the same runs | `main` 119-122 MB, this change 122-127 MB (the camera's pictures vary; nothing more is kept) |
+| Automated tests and clippy | 202 passed (five ignored) on Windows; clippy clean |
+
+The webcam sent fewer pictures in the dark room than in the lit one above, so these runs used less
+CPU than those. Not verified: Linux, which uses the same code in the window.
+
+2026-12-11, no preview pictures while another window hides the whole window, Windows 11, the same
+PC, release builds, a portable copy with no webcam and no audio, Display Capture, preview at 5 fps.
+The screen was covered by a topmost window changing colour every 15 ms, the Obs Lite window under it
+(covered), then put above it (shown), then put back under it:
+
+| Check | Result |
+|---|---|
+| CPU of the process (`QueryProcessCycleTime`), 12 s per phase, millions of cycles a second | Covered: `main` 126.3 / 130.4, this change 36.5 / 37.5. Shown: `main` 131.0 / 131.4, this change 142.3 / 134.5. Covered again: `main` 127.9 / 130.8, this change 35.4 / 38.1 |
+| Passes of the window a second, from builds that count them | Covered: `main` 5, this change 1 (the CPU figure). Shown: 5 in both, from the first second after it was put above. A first version went on at 2 a second once covered again: the window's refresh of a stale preview made a picture at each pass. It no longer refreshes while covered |
+| Recording 10 s with the hotkey while covered | 13.3 s file, 1920×1080 |
+| Unit test with real windows | Covered by one window over all of it or over exactly it; not by one over part of it, two over half each, a layered window, a tool window, a window of the same program, a window under it, or when closed |
+| Automated tests and clippy | 203 passed (five ignored) on Windows; clippy clean |
+
+Not covered on purpose (the preview keeps going): windows that can be seen through (layered,
+click-through, drawn by composition as many Store apps and the Alt+Tab view), tool windows, windows
+cut to a shape, and several windows that cover it only together. A still screen made no picture
+while covered, so the one shown when the window comes back may be up to a second old (the window's
+next pass refreshes it). Not verified: games in exclusive full screen over the window, and other
+setups of several screens.
+2026-12-11, Linux, the frame with the webcam on top made again only when the screen or the webcam
+changed (CPU path): tested by CI only, no Linux PC at hand.
+
+| Check | Result |
+|---|---|
+| Unit test `a_composed_picture_is_made_again_only_when_the_screen_or_the_webcam_changed` | The same frame while neither changes; made again for a new webcam picture, a new screen picture or the webcam moved, with the right pixels; in the last one's memory once nothing else holds it |
+| CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |
+
+Not verified: a real recording with a webcam on Linux, and its CPU use.
+2026-12-11, Linux, the webcam's pictures converted only as often as the preview can use them when
+not recording: tested by CI only, no Linux PC at hand.
+
+| Check | Result |
+|---|---|
+| Unit test `the_gate_lets_through_pictures_at_least_its_gap_apart` | A camera at 30 fps: all 30 a second with no gap, 10 with a 100 ms gap (preview at 5 fps), all 30 again once recording |
+| Unit test `without_a_recording_camera_pictures_are_needed_twice_per_preview_picture` | Half the preview's interval apart, none apart while recording or before the window says |
+| Windows tests and clippy | 204 passed (five ignored); clippy clean. Windows does not use the gap |
+| CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |
+
+Not verified: a real webcam on Linux, and its CPU use.
 
 2026-12-11, the webcam's last picture buffer reused for the next one on Windows, Windows 11, the
 same PC, release builds, a portable copy with the Integrated Camera (about 10 pictures a second in
