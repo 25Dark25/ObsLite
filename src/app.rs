@@ -3211,8 +3211,9 @@ impl KeyWait {
     fn frame(&mut self, events: &[egui::Event], alone: bool, super_down: bool) -> Option<Option<String>> {
         // egui's modifier flags omit Super on Windows/Linux. It may have been held before
         // the wait, or pressed and released in this pass: never save a key without it. Keep
-        // reading the releases while refusing a combination, so the next one still works.
-        let super_used = super_down || events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::SuperLeft | egui::Key::SuperRight, .. }));
+        // reading the releases while refusing a combination, so the next one still works. On a
+        // Mac, Super is Cmd, which the flags do have.
+        let super_used = !cfg!(target_os = "macos") && (super_down || events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::SuperLeft | egui::Key::SuperRight, .. })));
         let place = |key: &egui::Key, physical_key: &Option<egui::Key>| physical_key.unwrap_or(*key);
         for (i, event) in events.iter().enumerate() {
             let Some(end) = self.event(event, alone) else { continue };
@@ -4381,6 +4382,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn a_hotkey_with_super_is_not_saved_without_that_modifier() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         for super_key in [egui::Key::SuperLeft, egui::Key::SuperRight] {
