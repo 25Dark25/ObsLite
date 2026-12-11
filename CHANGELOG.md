@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 10.5 % instead of 13.7 % of one core in a test with no sound playing, and 14.2 % instead of
   16.2 % with music, with a camera sending 10 pictures a second. Recordings still get every camera
   picture.
+- The webcam's picture is scaled to its place in the recording about three times faster, with the
+  same result: at 1080p with the webcam at its default size, 1.05 ms a picture instead of 3.4,
+  about 6 % of one core less while recording with a webcam sending 30 pictures a second.
 
 ### Fixed
 
