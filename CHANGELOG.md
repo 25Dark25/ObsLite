@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, the webcam's pictures are turned into RGB by Media Foundation's advanced converter
   instead of the simple one, with the colours they had. With a 720p webcam at 30 fps and the
   window open, Obs Lite used 11 % of one core instead of 19 %, and about 10 MB more memory.
+- On Windows, each webcam picture is copied into the memory of the one before once nothing shows
+  it any more, instead of a new buffer for each. The camera's thread uses less than half the CPU
+  (40 million cycles a second instead of 94 with a 720p webcam), and Obs Lite as a whole 18 % less.
 - The webcam's picture in the preview goes on screen with the screen's picture, in one redraw of
   the window instead of one each. On a moving screen with the webcam on, the window is redrawn 5
   times a second instead of 10 (preview at 5 fps), and Obs Lite used 10.0 % of one core instead

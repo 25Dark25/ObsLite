@@ -300,12 +300,14 @@ impl CameraShared {
         }
     }
 
-    /// A captured picture: to the recording (if any), then to the preview.
-    pub(crate) fn deliver(&self, frame: CameraFrame, repaint: Option<&eframe::egui::Context>) {
+    /// A captured picture: to the recording (if any), then to the preview. Gives back the pixels
+    /// of the picture it replaces when nothing else holds them any more, for the next picture to
+    /// be copied into: a new buffer of a picture's size for each one cost as much as the copy.
+    pub(crate) fn deliver(&self, frame: CameraFrame, repaint: Option<&eframe::egui::Context>) -> Option<Vec<u8>> {
         if let Some(sink) = self.sink.lock().unwrap().as_ref() {
             sink(&frame);
         }
-        *self.latest.lock().unwrap() = Some(Arc::new(frame));
+        let replaced = self.latest.lock().unwrap().replace(Arc::new(frame));
         self.seq.fetch_add(1, Ordering::Relaxed);
         if let Some(ctx) = repaint.filter(|_| !self.hidden.load(Ordering::Relaxed))
             && !self.woken.swap(true, Ordering::Relaxed)
@@ -315,6 +317,7 @@ impl CameraShared {
             // At least 1 ms: egui answers an immediate request with two repaints.
             ctx.request_repaint_after(wait.max(Duration::from_millis(1)));
         }
+        replaced.and_then(|old| Arc::try_unwrap(old).ok()).map(|old| old.bgra)
     }
 }
 
@@ -424,6 +427,27 @@ mod tests {
         assert!(removed.elapsed() < CLOSE_WAIT + Duration::from_millis(500), "the window froze for {:?}", removed.elapsed());
         assert!(shared.sink.lock().unwrap().is_none(), "its pictures would still go into the recording");
         drop(release);
+    }
+
+    #[test]
+    fn a_replaced_picture_gives_its_pixels_back_once_nothing_holds_them() {
+        let camera = Camera::start_with(
+            |shared, _| {
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            },
+            true,
+            None,
+        );
+        let shared = &camera.shared;
+        assert_eq!(shared.deliver(picture(), None), None, "nothing replaced");
+        assert_eq!(shared.deliver(picture(), None), Some(vec![9; 16]), "the first picture's pixels");
+        // The window still holds the newest picture: its pixels stay with it.
+        let shown = shared.latest.lock().unwrap().clone();
+        assert_eq!(shared.deliver(picture(), None), None);
+        assert_eq!(shown.map(|p| p.bgra.len()), Some(16));
     }
 
     #[test]

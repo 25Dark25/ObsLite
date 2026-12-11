@@ -1542,3 +1542,19 @@ not recording: tested by CI only, no Linux PC at hand.
 | CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |
 
 Not verified: a real webcam on Linux, and its CPU use.
+
+2026-12-12, the webcam's last picture buffer reused for the next one on Windows, Windows 11, the
+same PC, release builds with the advanced converter (above), a portable copy with the laptop's
+webcam (1280×720) at the bottom right, Display Capture, preview at 5 fps, window open above a
+window changing colour every 15 ms, not recording, 20 s, 3 runs each alternating with `main`:
+
+| Check | Result |
+|---|---|
+| CPU cycles of the `camera` thread, millions a second | `main` 90.8 / 94.8 / 96.4, this change 39.7 / 39.6 / 40.2, 58 % less. The whole process: `main` 281.0 / 305.5 / 311.4, this change 232.2 / 256.0 / 243.9 |
+| Private memory at the end | `main` 137.4 / 134.0 / 133.5 MB, this change 136.7 / 136.9 / 137.1 MB |
+| Unit test `a_replaced_picture_gives_its_pixels_back_once_nothing_holds_them` | A replaced picture's pixels come back only when nothing else holds them |
+| Automated tests and clippy | 214 passed (five ignored) on Windows; clippy clean |
+
+A first measurement on 2026-12-11, with the simple converter, gave 6 % less in the camera thread
+and about 7 MB more memory: with the advanced converter, a new buffer for each picture was most of
+the thread's work.
