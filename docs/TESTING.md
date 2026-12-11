@@ -1493,6 +1493,25 @@ window changing colour every 15 ms; still screen: the same window in one colour:
 The webcam sent fewer pictures in the dark room than in the lit one above, so these runs used less
 CPU than those. Not verified: Linux, which uses the same code in the window.
 
+2026-12-11, no preview pictures while another window hides the whole window, Windows 11, the same
+PC, release builds, a portable copy with no webcam and no audio, Display Capture, preview at 5 fps.
+The screen was covered by a topmost window changing colour every 15 ms, the Obs Lite window under it
+(covered), then put above it (shown), then put back under it:
+
+| Check | Result |
+|---|---|
+| CPU of the process (`QueryProcessCycleTime`), 12 s per phase, millions of cycles a second | Covered: `main` 126.3 / 130.4, this change 36.5 / 37.5. Shown: `main` 131.0 / 131.4, this change 142.3 / 134.5. Covered again: `main` 127.9 / 130.8, this change 35.4 / 38.1 |
+| Passes of the window a second, from builds that count them | Covered: `main` 5, this change 1 (the CPU figure). Shown: 5 in both, from the first second after it was put above. A first version went on at 2 a second once covered again: the window's refresh of a stale preview made a picture at each pass. It no longer refreshes while covered |
+| Recording 10 s with the hotkey while covered | 13.3 s file, 1920×1080 |
+| Unit test with real windows | Covered by one window over all of it or over exactly it; not by one over part of it, two over half each, a layered window, a tool window, a window of the same program, a window under it, or when closed |
+| Automated tests and clippy | 203 passed (five ignored) on Windows; clippy clean |
+
+Not covered on purpose (the preview keeps going): windows that can be seen through (layered,
+click-through, drawn by composition as many Store apps and the Alt+Tab view), tool windows, windows
+cut to a shape, and several windows that cover it only together. A still screen made no picture
+while covered, so the one shown when the window comes back may be up to a second old (the window's
+next pass refreshes it). Not verified: games in exclusive full screen over the window, and other
+setups of several screens.
 2026-12-11, Linux, the frame with the webcam on top made again only when the screen or the webcam
 changed (CPU path): tested by CI only, no Linux PC at hand.
 
