@@ -1533,14 +1533,18 @@ not recording: tested by CI only, no Linux PC at hand.
 
 Not verified: a real webcam on Linux, and its CPU use.
 
-2026-12-11, the webcam's last picture buffer reused for the next one on Windows, Windows 11, the
-same PC, release builds, a portable copy with the Integrated Camera (about 10 pictures a second in
-that light), preview at 5 fps, window open, not recording, 20 s, 3 runs each alternating with
-`main`:
+2026-12-12, the webcam's last picture buffer reused for the next one on Windows, Windows 11, the
+same PC, release builds with the advanced converter (above), a portable copy with the laptop's
+webcam (1280×720) at the bottom right, Display Capture, preview at 5 fps, window open above a
+window changing colour every 15 ms, not recording, 20 s, 3 runs each alternating with `main`:
 
 | Check | Result |
 |---|---|
-| CPU cycles of the `camera` thread, millions a second | `main` 144.8 / 147.0 / 148.0 (146.6), this change 138.6 / 133.4 / 141.4 (137.8), 6 % less. The whole process: `main` 240.1 / 246.3 / 253.8, this change 241.0 / 243.7 / 251.9, the same within the noise |
-| Private memory at the end | `main` 114.5 / 114.9 / 115.0 MB, this change 123.0 / 118.2 / 123.5 MB, about 7 MB more |
+| CPU cycles of the `camera` thread, millions a second | `main` 90.8 / 94.8 / 96.4, this change 39.7 / 39.6 / 40.2, 58 % less. The whole process: `main` 281.0 / 305.5 / 311.4, this change 232.2 / 256.0 / 243.9 |
+| Private memory at the end | `main` 137.4 / 134.0 / 133.5 MB, this change 136.7 / 136.9 / 137.1 MB |
 | Unit test `a_replaced_picture_gives_its_pixels_back_once_nothing_holds_them` | A replaced picture's pixels come back only when nothing else holds them |
-| Automated tests and clippy | 199 passed (four ignored) on Windows; clippy clean |
+| Automated tests and clippy | 205 passed (five ignored) on Windows; clippy clean |
+
+A first measurement on 2026-12-11, with the simple converter, gave 6 % less in the camera thread
+and about 7 MB more memory: with the advanced converter, a new buffer for each picture was most of
+the thread's work.
