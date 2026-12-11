@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a still screen the window kept drawing itself at the preview's rate. With the window in view and
   nothing else moving, Obs Lite now uses about 0.5 % of one core instead of 3.6 % with the
   preview at 5 fps, and about 2.6 % instead of 23 % at 30 fps.
+- The webcam's picture is scaled to its place in the recording about three times faster, with the
+  same result: at 1080p with the webcam at its default size, 1.05 ms a picture instead of 3.4,
+  about 6 % of one core less while recording with a webcam sending 30 pictures a second.
 
 ### Fixed
 

@@ -135,6 +135,7 @@ cargo test --locked
 | `audio::an_unexpected_clean_audio_exit_is_reported_for_retry` / `audio::stopping_an_audio_input_does_not_report_a_failure` | A capture ending without being stopped reports an input error even on success (Linux EOS), allowing the existing retry path to reopen it; a requested stop is quiet, including a teardown error. |
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
 | `camera::resize_keeps_flat_colour_and_identity` | The webcam scaling. |
+| `camera::resize_gives_the_same_bytes_as_the_reference` | The webcam scaling gives the same bytes as it did when written one channel at a time (kept in the test as the reference): down and up, odd sizes, 1 pixel wide or high, and every value from 0 to 255 at many weights, so its own rounding matches `round`. `camera::resize_speed` (ignored, run by hand) times both. |
 | `camera::the_webcam_goes_anywhere_and_stays_inside_the_picture` | The webcam overlay at any place and size stays inside the picture, and where it is drawn gives back its place. |
 | `camera::the_window_is_woken_at_the_preview_rate_not_the_cameras` | Several camera pictures before the window draws again wake it once, for when the window wants the next one, and every picture is still kept; after the window drew again, the next picture wakes it again. |
 | `camera::a_camera_saved_in_a_corner_stays_there` | Settings from before free placement (a corner and a size) give the same place; out-of-range values are brought back. |
@@ -1364,3 +1365,18 @@ been shown until the screen changed.
 
 Not verified: Linux and macOS (the same shared code; on Linux the window is not hidden from
 capture, so it shows itself and keeps changing while in view), and a second screen.
+2026-12-11, a faster webcam scaling, Windows 11, the same PC, release builds. While recording,
+every webcam picture is scaled to the webcam's place in the recording; the self-test's `webcam`
+mode now does the same with a 1280×720 picture 30 times a second (it used to place one ready-made
+picture once, so earlier webcam figures leave this cost out):
+
+| Check | Result |
+|---|---|
+| `camera::resize_speed`, 1280×720 scaled to the default place at 1080p (576×324), at 4K (1152×648), and to 1920×1080 | 1.05, 4.7 and 12.9 ms a picture, against 3.4, 14.3 and 39.5 ms before |
+| Self-test 20 s 1080p60 with `webcam`, a still grey window over the screen, 3 runs each alternating with the same self-test and the old scaling | CPU seconds: old 4.88 / 5.33 / 5.17 (5.13), this change 3.33 / 4.67 / 3.31 (3.77), about 6 % of one core less; 1099, 1099, 1099 and 1099, 1077, 1099 frames encoded, 0 lagged |
+| The pictures | The same bytes as before (unit test), so recordings and screenshots with the webcam are unchanged |
+| Executable | 8,347,648 bytes (old scaling: 8,348,160) |
+| Automated tests and clippy | 198 passed (five ignored) on Windows; clippy clean |
+
+Not verified: a real webcam (the scaling does not depend on what it sends), Linux (the same shared
+code, also used there to fit a small webcam to the compositor's minimum size).
