@@ -26,6 +26,7 @@ cargo test --locked
 | `media::audio_waiting_for_the_first_keyframe_reports_a_write_failure` | A write failure in audio buffered before the first keyframe fails the recording immediately and is reported at stop even if later writes recover; the partial file is still finalized. |
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
 | `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
+| `win::encoder::a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` | Windows only: when the canvas has not changed, the frame producer queues the last conversion's slot again; a new conversion never takes a slot that is still queued or that the encoder may still be reading, and the queue keeps its limit, also when the encoder falls behind. |
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
@@ -81,7 +82,7 @@ cargo test --locked
 | `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Obs Lite). |
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
-| `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, 4 times a second while recording with silent meters (the timer counts whole seconds), and at 15 fps while a meter moves, recording or not. |
+| `app::a_silent_idle_window_repaints_rarely` | A silent, idle window draws once a second; moving meters at 15 fps; while recording, the window wakes 20 ms after the timer's next whole second, and again soon after when the recording is a little behind it. |
 | `app::a_missing_tray_keeps_the_minimized_window_on_the_taskbar` / `app::turning_off_minimize_to_tray_restores_a_hidden_taskbar_button` | With simulated minimized-window input: if no tray icon could be created, the taskbar button stays; turning the option off restores a hidden button even while minimized. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
 | `i18n::every_language_variant_is_recognized` | Each Windows language id picks its language (every Spanish variant is Spanish; zh-TW and zh-HK are Traditional Chinese, zh-CN and zh-SG Simplified; Portuguese from Brazil or Portugal is Brazilian Portuguese), and English for any other. |
@@ -1396,3 +1397,63 @@ another picture (3.7 MB at 1280×720) in memory all the time.
 
 Not verified: a run on Linux (its allocator grows a buffer differently, so the saving there may be
 smaller).
+2026-12-11, the window woken for the recording timer's next second, Windows 11, the same PC,
+release builds with the change that shows a preview picture only when it differs (without it, the
+preview's own passes hide this one), a portable copy with Display Capture, desktop audio and
+microphone off, preview at 5 fps, window open on top of a still grey window, recording 1080p60
+started and stopped with the hotkey:
+
+| Check | Result |
+|---|---|
+| Window passes and the timer, from a build that logs each pass, 18 s of recording | 1.22 passes a second (before: at least 4, one every 250 ms). Seconds 0 to 18 all shown, none skipped; each first shown 16–33 ms after it began |
+| CPU cycles of the process while recording, 15 s, 3 runs each alternating | Millions a second: before 442.5 / 390.0 / 504.2 (445.6), this change 452.0 / 322.3 / 361.0 (378.4). The runs vary more than the passes saved; the change is in the passes above |
+| Executable | 8,346,112 bytes, the same |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+A failed recording (a full disk, an encoder error) is now noticed up to about 1 s after it happens
+instead of 250 ms, unless something else wakes the window first; hotkeys and the tray wake it at
+once, as before.
+
+Not verified: Linux (the same shared code).
+2026-12-11, the preview picture handed to egui as premultiplied, Windows 11, the same PC, release
+builds:
+
+| Check | Result |
+|---|---|
+| An 871×489 opaque picture made into an egui image, 100 runs, release build | 0.39 ms with `from_rgba_unmultiplied` (a look at each pixel's alpha), 0.26 ms with `from_rgba_premultiplied`; the same pixels |
+| Preview at 30 fps, window on top of a window changing colour every 15 ms, process CPU cycles 15 s, 3 runs each alternating with `main` | Millions a second: `main` 625.1 / 644.6 / 670.9 (646.9), this change 604.9 / 655.9 / 652.3 (637.7), within the noise; about 4 ms of CPU a second less at 30 fps by the timing above |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+Replacing the texture's pixels (`set_partial`) instead of making it again for each picture was also
+tried, and left out: no difference in these runs.
+2026-12-11, a frame due on an unchanged canvas reuses the last conversion, Windows 11, the same PC,
+release builds, self-tests of 1080p60 with Quick Sync. CPU cycles of each thread from
+`QueryThreadCycleTime`, over 13 s of each run, 3 runs each alternating with `main`:
+
+| Check | Result |
+|---|---|
+| Screen covered by a still grey window, 20 s, millions of cycles a second | `video-frames` (the frame producer): `main` 117.9 / 106.8 / 111.5, this change 4.7 / 6.0 / 5.9. `video-encoder`: `main` 137.1 / 122.3 / 128.4, this change 153.2 / 173.8 / 165.0. The whole process: `main` 454.3 / 391.2 / 402.0 (415.8), this change 330.3 / 369.8 / 366.6 (355.6), about 15 % less. 1097–1098 frames encoded, 0 lagged, in all |
+| A window changing colour every 15 ms over the screen, 20 s | `video-frames`: `main` 114.5 / 118.0 / 108.8, this change 89.7 / 87.3 / 100.1 (it now sleeps straight to the next frame). The whole process: `main` 521.6 / 505.1 / 475.8 (500.8), this change 496.7 / 476.9 / 546.7 (506.8), the same within the noise. 1095–1098 frames encoded, 0 lagged |
+| A window switching between red and blue every 2 s, 12 s self-test, every frame of the file decoded with Media Foundation and its centre read, 3 runs of this change and 3 of `main` | The colour changes every 2.0 s in the file, as on the screen, with no frame left over from the other colour and no gap over 20 ms between frames, the same as `main`; 616–619 frames each |
+| Unit test | See `a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` above |
+| Executable | 8,346,112 bytes (`main`: 8,345,600) |
+| Automated tests and clippy | 198 passed (four ignored) on Windows; clippy clean |
+
+The encoder's thread used somewhat more cycles on the still screen with this change; the process as
+a whole used less. Not verified: NVIDIA and AMD encoders (they get the same surface for several
+frames in a row, as Quick Sync did here, and only read it) and the software encoder outside its
+unit test.
+2026-12-11, the microphone read when Windows signals a packet, Windows 11, the same PC, release
+builds, a portable copy with the laptop's microphone on (desktop audio off), Display Capture,
+preview at 5 fps, window open:
+
+| Check | Result |
+|---|---|
+| CPU cycles of each thread (`QueryThreadCycleTime`), 20 s, 3 runs each alternating with `main` | `audio-Microphone`, millions a second: `main` 21.8 / 21.0 / 16.9 (19.9), this change 10.4 / 11.2 / 10.0 (10.5). The whole process: `main` 135.0 / 131.4 / 119.2, this change 112.7 / 114.5 / 110.3 |
+| Packets handed to the mixer, from builds that log the longest wait between two in each second, 20 s, 2 runs each alternating | Both 100–101 a second. Longest wait in a second, median and worst: `main` 13.4 and 14.1 ms, 15.3 and 15.6 ms; this change 10.4 and 11.1 ms, 10.4 and 10.7 ms. The mixer keeps a 10 ms cushion, so packets that come more evenly are less likely to have sound cut |
+| Recording 10 s with the hotkey, microphone on | 13.8 s file, 1920×1080, stereo audio at about 190 kbit/s |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+Desktop sound is still looked for (every 5 ms, every 10 ms in silence): a loopback stream sends
+nothing while nothing plays. Not verified: other microphones and USB audio interfaces (a driver that
+never signals is still read every 10 ms).

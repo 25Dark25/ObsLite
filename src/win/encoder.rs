@@ -99,6 +99,9 @@ struct Canvas {
     converted: Com<ID3D11Query>,
     /// Set once the first frame has been drawn.
     ready: AtomicBool,
+    /// Counts what is drawn on the canvas (a frame, the webcam), under `lock`: a frame due when
+    /// it has not changed since the last conversion is that conversion again.
+    drawn: AtomicU64,
     /// Keeps each group of GPU commands (a frame with its overlay, or a conversion) together.
     lock: Mutex<()>,
 }
@@ -187,12 +190,15 @@ impl Canvas {
     /// Converts the canvas into NV12 frame `slot` and waits until the GPU has done it: the
     /// hardware encoder reads the frame on another GPU engine, without waiting for this
     /// context, so handing it over earlier showed up as half-drawn frames. A GPU that cannot
-    /// convert fails the recording: its frames would be empty (green).
-    fn snapshot(&self, slot: usize) -> windows::core::Result<()> {
+    /// convert fails the recording: its frames would be empty (green). Returns `drawn` as it was
+    /// converted.
+    fn snapshot(&self, slot: usize) -> windows::core::Result<u64> {
         let ctx = &self.context.0;
+        let drawn;
         unsafe {
             {
                 let _gpu = self.lock.lock().unwrap();
+                drawn = self.drawn.load(Ordering::Relaxed);
                 self.converter.0.convert(slot)?;
                 ctx.End(&self.converted.0);
                 ctx.Flush();
@@ -206,7 +212,7 @@ impl Canvas {
                 thread::sleep(Duration::from_millis(1));
             }
         }
-        Ok(())
+        Ok(drawn)
     }
 }
 
@@ -380,6 +386,7 @@ impl Encoder {
             }
             ctx.Flush();
         }
+        canvas.drawn.fetch_add(1, Ordering::Release);
         canvas.ready.store(true, Ordering::Release);
     }
 
@@ -416,6 +423,7 @@ impl Encoder {
         if let Some(overlay) = self.overlay_texture.lock().unwrap().take() {
             overlay.restore_under(&canvas.context.0, &canvas.texture.0);
             unsafe { canvas.context.0.Flush() };
+            canvas.drawn.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -428,6 +436,7 @@ impl Encoder {
         let ready = canvas.ready.load(Ordering::Acquire);
         let mut overlay = self.overlay_texture.lock().unwrap();
         draw_overlay(&self.device.0, &canvas.context.0, &canvas.texture.0, ready, &mut overlay, rect, pixels);
+        canvas.drawn.fetch_add(1, Ordering::Release);
     }
 
     pub fn name(&self) -> &str {
@@ -550,19 +559,29 @@ fn create_canvas(device: &ID3D11Device, (w, h): (u32, u32), output: (u32, u32)) 
         converter: Com(converter),
         converted: Com(converted.expect("CreateQuery returned no query")),
         ready: AtomicBool::new(false),
+        drawn: AtomicU64::new(0),
         lock: Mutex::new(()),
     })
 }
 
-/// The video thread: every 1/fps of recording time, converts the canvas into the queue.
+/// The video thread: every 1/fps of recording time, converts the canvas into the queue. A
+/// canvas nothing was drawn on since the last conversion (a still screen sends no frames) is
+/// queued again from that conversion's slot: the same picture, without converting it again.
 fn produce_frames(inner: &Inner) {
     let fps = inner.fps;
     let mut n = 0u64;
+    // `drawn` at the last conversion, and its slot.
+    let mut last: Option<(u64, usize)> = None;
     while !inner.stop.load(Ordering::Acquire) {
         let now = inner.clock.elapsed();
         let due = Duration::from_nanos(n * 1_000_000_000 / fps);
-        if !inner.started.load(Ordering::Acquire) || !inner.canvas.ready.load(Ordering::Acquire) || now < due {
-            thread::sleep(due.saturating_sub(now).clamp(Duration::from_millis(1), Duration::from_millis(5)));
+        if !inner.started.load(Ordering::Acquire) || !inner.canvas.ready.load(Ordering::Acquire) {
+            thread::sleep(Duration::from_millis(1));
+            continue;
+        }
+        if now < due {
+            // Straight to the frame due, but at most 100 ms at a time, so a stop is seen soon.
+            thread::sleep((due - now).min(Duration::from_millis(100)));
             continue;
         }
         // Descheduled for more than a frame: skip ahead rather than drift from real time.
@@ -571,13 +590,24 @@ fn produce_frames(inner: &Inner) {
             inner.lagged.fetch_add(current - n, Ordering::Relaxed);
             n = current;
         }
-        let (slot, dropped) = inner.queue.lock().unwrap().free_slot();
-        inner.lagged.fetch_add(dropped, Ordering::Relaxed);
-        if let Err(e) = inner.canvas.snapshot(slot) {
-            let what = tr!("la GPU no pudo convertir la imagen", "the GPU could not convert the picture");
-            inner.output.lock().unwrap().record_error(format!("{what}: {e}"));
-            break;
-        }
+        let unchanged = last.filter(|&(drawn, _)| drawn == inner.canvas.drawn.load(Ordering::Acquire));
+        let slot = if let Some((_, slot)) = unchanged {
+            let dropped = inner.queue.lock().unwrap().make_room();
+            inner.lagged.fetch_add(dropped, Ordering::Relaxed);
+            slot
+        } else {
+            let (slot, dropped) = inner.queue.lock().unwrap().free_slot();
+            inner.lagged.fetch_add(dropped, Ordering::Relaxed);
+            match inner.canvas.snapshot(slot) {
+                Ok(drawn) => last = Some((drawn, slot)),
+                Err(e) => {
+                    let what = tr!("la GPU no pudo convertir la imagen", "the GPU could not convert the picture");
+                    inner.output.lock().unwrap().record_error(format!("{what}: {e}"));
+                    break;
+                }
+            }
+            slot
+        };
         inner.queue.lock().unwrap().frames.push_back((n, slot));
         inner.queued.notify_one();
         n += 1;
@@ -600,11 +630,7 @@ impl FrameQueue {
     /// is that far behind; also how many were dropped. At most `FRAME_TEXTURES - IN_FLIGHT - 1`
     /// frames stay queued, so with the in-flight ones a slot is always free.
     fn free_slot(&mut self) -> (usize, u64) {
-        let mut dropped = 0;
-        while self.frames.len() >= FRAME_TEXTURES - IN_FLIGHT {
-            self.frames.pop_front();
-            dropped += 1;
-        }
+        let dropped = self.make_room();
         loop {
             let slot = self.next;
             self.next = (slot + 1) % FRAME_TEXTURES;
@@ -612,6 +638,16 @@ impl FrameQueue {
                 return (slot, dropped);
             }
         }
+    }
+
+    /// Drops the oldest queued frames while there are too many to queue one more; how many.
+    fn make_room(&mut self) -> u64 {
+        let mut dropped = 0;
+        while self.frames.len() >= FRAME_TEXTURES - IN_FLIGHT {
+            self.frames.pop_front();
+            dropped += 1;
+        }
+        dropped
     }
 
     /// The oldest queued frame, for the encoder.
@@ -816,6 +852,39 @@ mod tests {
             let in_flight = &taken[taken.len().saturating_sub(IN_FLIGHT)..];
             assert!(!in_flight.contains(&slot), "frame {n}: slot {slot} is still being read");
             queue.frames.push_back((n, slot));
+            for _ in 0..if n / 20 % 2 == 0 { 0 } else { 1 + n % 2 } {
+                if let Some((_, s)) = queue.take() {
+                    taken.push(s);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten() {
+        // As the frame producer does: the canvas changes every 7th frame, and in between the
+        // last conversion's slot is queued again. The encoder falls behind now and then.
+        let mut queue = FrameQueue::default();
+        let mut taken: Vec<usize> = Vec::new();
+        let mut last = None;
+        for n in 0..2000u64 {
+            let slot = match last {
+                Some(slot) if n % 7 != 0 => {
+                    queue.make_room();
+                    slot
+                }
+                _ => {
+                    let (slot, _) = queue.free_slot();
+                    // A new conversion: nothing may still use the slot it overwrites.
+                    assert!(!queue.frames.iter().any(|&(_, s)| s == slot), "frame {n}: slot {slot} is queued");
+                    let in_flight = &taken[taken.len().saturating_sub(IN_FLIGHT)..];
+                    assert!(!in_flight.contains(&slot), "frame {n}: slot {slot} is still being read");
+                    last = Some(slot);
+                    slot
+                }
+            };
+            queue.frames.push_back((n, slot));
+            assert!(queue.frames.len() < FRAME_TEXTURES - IN_FLIGHT + 1, "frame {n}: the queue keeps its limit");
             for _ in 0..if n / 20 % 2 == 0 { 0 } else { 1 + n % 2 } {
                 if let Some((_, s)) = queue.take() {
                     taken.push(s);

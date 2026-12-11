@@ -41,6 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux, each webcam picture is copied row by row into a buffer of its size instead of byte by
   byte: about four times faster (0.7 ms instead of 3.1 for a 1280x720 picture, timed on Windows
   with the same code), for every picture the camera sends.
+- While recording, the window wakes just after the timer's next second instead of every quarter
+  of a second, so it draws about once a second instead of four times when nothing else changes.
+  The timer also shows each new second sooner (within about 30 ms instead of up to 250 ms).
+- On Windows, while recording, a frame due when nothing on the screen or the webcam changed since
+  the last one reuses that frame's conversion for the encoder instead of converting the same
+  picture again, and the thread that makes frames sleeps until the next one is due instead of
+  waking every few milliseconds. On a still screen at 1080p60, Obs Lite used about 15 % fewer CPU
+  cycles (about 2.5 % of one core less); the recording is the same.
+- On Windows, the microphone is read when Windows says a packet is ready, instead of being looked
+  at every 5 ms: its thread uses half the CPU, and its packets reach the mixer more evenly (at
+  most about 11 ms apart instead of 15).
 
 ### Fixed
 
