@@ -57,7 +57,8 @@ cargo test --locked
 | `audio::a_mix_within_full_scale_is_untouched` | The limiter leaves a mix that fits exactly as it is. |
 | `audio::drops_oldest_samples_beyond_latency_bound` | A backed-up input drops its oldest samples instead of drifting. |
 | `config::stretch_to_16_by_9_widens_only_narrower_sources` | Stretch to 16:9 widens any source narrower than 16:9 to the 16:9 frame at its height (including 4:3 and odd sizes), leaves a 16:9 or wider source alone (also a 5120x2880 one), and scales a portrait frame or one wider than 3840 but narrower than 16:9 (4096x2560) down to 3840x2160, the tallest 16:9 frame within the 36864 macroblocks H.264 level 5.1/5.2 allows; off, the frame is the source, never widened. |
-| `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits. |
+| `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits, and the five are listed from smallest to largest. |
+| `config::a_quality_this_version_does_not_know_falls_back_to_medium` | A quality preset this version does not know (as an older version sees the newer presets) falls back to Medium without dropping the other settings. |
 | `config::resolution_scales_down_only_and_keeps_aspect` | Output scaling never upscales and keeps even dimensions and aspect ratio. |
 | `config::missing_fields_fall_back_to_defaults` | An old or partial `settings.json` still loads. |
 | `config::second_hotkeys_are_kept_and_left_out_while_there_are_none` | Second hotkeys are saved and read back, and left out of `settings.json` while there are none; a file from before them, with only some hotkeys, keeps the defaults of the others and has no second ones; a second one without a first (a hand edit) becomes the first when the file is read, except on Linux; second ones that cannot be read (`null`, a number for a combination, a text) are lost without the first ones. |

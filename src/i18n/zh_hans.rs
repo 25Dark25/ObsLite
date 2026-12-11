@@ -172,7 +172,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("the camera stopped sending pictures", "摄像头不再发送画面"),
     ("the audio input stopped sending sound", "音频输入不再发送声音"),
     ("Standard Quality, Small File Size", "标准质量，文件较小"),
+    ("Good Quality, Small-Medium File Size", "较好质量，文件偏小"),
     ("High Quality, Medium File Size", "高质量，文件中等"),
+    ("Very High Quality, Medium-Large File Size", "很高质量，文件偏大"),
     ("Indistinguishable Quality, Large File Size", "几乎无损的质量，文件较大"),
     ("Native", "原始"),
     (
