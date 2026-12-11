@@ -1457,3 +1457,22 @@ preview at 5 fps, window open:
 Desktop sound is still looked for (every 5 ms, every 10 ms in silence): a loopback stream sends
 nothing while nothing plays. Not verified: other microphones and USB audio interfaces (a driver that
 never signals is still read every 10 ms).
+
+2026-12-11, the webcam converted by Media Foundation's advanced converter, Windows 11, the same PC,
+release builds, a portable copy with the laptop's webcam (1280×720 NV12 at 30 fps; it says BT.601,
+full range 0-255, BT.709 primaries) at the bottom right, Display Capture, preview at 5 fps, window
+open and covered by a still window, not recording:
+
+| Check | Result |
+|---|---|
+| CPU of the process (`QueryProcessCycleTime`), 15 s, 3 runs each alternating with `main` | Millions of cycles a second: `main` 584.5 / 568.0 / 570.0, this change 357.5 / 327.2 / 337.7. One core: `main` 19.0 / 19.8 / 18.8 %, this change 11.0 / 10.8 / 11.4 % |
+| Private memory at the end of the same runs | `main` 123.5 / 118.8 / 114.8 MB, this change 126.7 / 129.8 / 130.0 MB |
+| Colours of one flat NV12 picture, described as this webcam describes it, through both converters | The simple converter always takes BT.601 with 16-235. The advanced one takes its formula from the primaries (BT.709 here) and honours full range: (100, 90, 200) came out as RGB (213, 73, 30) instead of (211, 54, 20). Told BT.601, SMPTE 170M primaries and 16-235, it gives the simple one's colours within 2 levels (now a unit test) |
+| Mean colour of the webcam's pictures (frames 30-39), a room lit by a white screen, alternating | Simple converter B G R 56.8 64.4 56.2; advanced with the change 59.1 65.0 56.2 and 56.7 65.1 59.8; advanced without it 63.1 70.8 63.3 and 71.2 71.4 57.8 (the camera's own exposure moves a few levels between runs) |
+| A picture from each converter through the camera's capture code, looked at | Upright and alike in colour and brightness |
+| The camera's mode | Still its native NV12 1280×720 at 30 fps. Changing the camera's own media type instead made it pick MJPG, so the change is made on the converter |
+| Automated tests and clippy | 201 passed (five ignored) on Windows; clippy clean |
+
+Not verified: cameras that send YUY2 or MJPG at the mode chosen, or RGB (left as it was), and a
+camera changing its picture size mid-stream (the colours are set again then; if that fails the
+pictures still come, only a little lighter).
