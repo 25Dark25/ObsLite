@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A long status message or saved-file path no longer pushes the timer and CPU reading beyond
+  the window's edge. The message uses the space left after the indicators and update link.
 - On Windows, starting Obs Lite again while it runs (for example minimized to the tray, with no
   taskbar button) brings back the open window instead of starting a second Obs Lite, which used
   twice the resources, could not use the hotkeys and saved its settings over the first one's. A

@@ -2029,18 +2029,8 @@ impl App {
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        // Reserve the indicators first: a long message must not push them out of the window.
         ui.horizontal(|ui| {
-            if let Some(status) = &self.status {
-                let color = if status.error { RED } else { TEXT_MUTED };
-                let label = ui.add(
-                    egui::Label::new(RichText::new(&status.text).small().color(color)).truncate().sense(Sense::click()),
-                );
-                if let Some(file) = &status.file
-                    && label.on_hover_text(tr!("Mostrar en la carpeta", "Show in folder")).clicked()
-                {
-                    crate::platform::sys::show_in_folder(file);
-                }
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 self.recording_indicator(ui);
@@ -2052,6 +2042,19 @@ impl App {
                         self.update_dialog = true;
                     }
                 }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if let Some(status) = &self.status {
+                        let color = if status.error { RED } else { TEXT_MUTED };
+                        let label = ui.add(
+                            egui::Label::new(RichText::new(&status.text).small().color(color)).truncate().sense(Sense::click()),
+                        );
+                        if let Some(file) = &status.file
+                            && label.on_hover_text(tr!("Mostrar en la carpeta", "Show in folder")).clicked()
+                        {
+                            crate::platform::sys::show_in_folder(file);
+                        }
+                    }
+                });
             });
         });
     }
@@ -4195,6 +4198,56 @@ mod tests {
                 }
             }
             assert!(widths.iter().all(|&w| w == widths[0]), "{language:?}: {widths:?}");
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_long_status_keeps_the_timer_and_cpu_inside_the_window() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            for width in [900.0, 1180.0] {
+                for update in [false, true] {
+                    let mut app = test_app();
+                    app.status = Some(failed("A long save error or recording path ".repeat(30)));
+                    app.cpu.percent = 12.3;
+                    if update {
+                        app.update = Some(Release { version: "10.10.10".into(), installer: None });
+                    }
+                    let ctx = egui::Context::default();
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 620.0))),
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| {
+                        egui::Panel::bottom("status")
+                            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 4)))
+                            .show(ui, |ui| app.status_bar(ui));
+                    });
+                    output.textures_delta.clear(); // No renderer in this test.
+                    let mut pending: Vec<_> = output.shapes.into_iter().map(|s| s.shape).collect();
+                    let mut timer = None;
+                    let mut cpu = None;
+                    while let Some(shape) = pending.pop() {
+                        match shape {
+                            egui::Shape::Vec(inner) => pending.extend(inner),
+                            egui::Shape::Text(t) => {
+                                let rect = t.galley.rect.translate(t.pos.to_vec2());
+                                assert!(rect.left() >= 10.0 && rect.right() <= width - 10.0 && rect.top() >= 580.0 && rect.bottom() <= 616.0,
+                                    "{language:?}, width {width}, update {update}: {} at {rect:?}", t.galley.text());
+                                match t.galley.text() {
+                                    "00:00:00" => timer = Some(rect),
+                                    "CPU: 12.3%" => cpu = Some(rect),
+                                    _ => {}
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    assert!(!timer.expect("timer drawn").intersects(cpu.expect("CPU drawn")));
+                }
+            }
         }
         i18n::set(Language::Spanish);
     }
