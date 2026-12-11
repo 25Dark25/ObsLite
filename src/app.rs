@@ -225,9 +225,8 @@ pub struct App {
     camera: Option<Camera>,
     camera_texture: Option<TextureHandle>,
     camera_seq: Option<u64>,
-    /// When the camera's picture on screen was put there, and when the next is due: at the
-    /// preview's rate, with the screen's pictures or on its own clock.
-    camera_shown: Instant,
+    /// When the camera's next picture is due on screen: with the screen's next picture, or at
+    /// the preview's rate on its own clock while the screen sends none.
     camera_due: Instant,
     /// The settings as last saved, and when they were last compared with them.
     saved_settings: String,
@@ -324,7 +323,6 @@ impl App {
             camera: None,
             camera_texture: None,
             camera_seq: None,
-            camera_shown: Instant::now(),
             camera_due: Instant::now(),
             saved_settings: serde_json::to_string(&config).unwrap_or_default(),
             settings_checked: Instant::now(),
@@ -1310,9 +1308,9 @@ impl App {
         // At the preview's rate, like the screen's picture, not the camera's 30 a second, however
         // often the window is drawn for other reasons (sound in the meters, the mouse).
         let now = Instant::now();
-        let last = self.camera_texture.is_some().then_some((self.camera_shown, self.camera_due));
-        let Some(due) = camera_picture_now(last, now, with_screen, preview_interval(self.config.preview_fps)) else { return };
-        (self.camera_shown, self.camera_due) = (now, due);
+        let due = self.camera_texture.is_some().then_some(self.camera_due);
+        let Some(due) = camera_picture_now(due, now, with_screen, preview_interval(self.config.preview_fps)) else { return };
+        self.camera_due = due;
         // Told now, not at the next pass: `logic` ran before this, with the due time just passed.
         camera.shared.want_picture_at(Some(self.camera_due));
         self.camera_seq = Some(seq);
@@ -2615,14 +2613,14 @@ fn camera_image(frame: &CameraFrame) -> egui::ColorImage {
 /// How early a camera picture may go on screen: the window is woken for it at about the time due.
 const CAMERA_EARLY: Duration = Duration::from_millis(4);
 
-/// When the camera's next picture is due if one goes on screen `now`, or `None` if it waits.
-/// `last`: when the one on screen was put there and when the next is due. A camera picture goes
-/// with each new screen picture, if the last went at least half an interval before: the two then
-/// share one pass of the window instead of one each. Its own clock then waits half an interval
-/// more, for a screen that stays still.
-fn camera_picture_now(last: Option<(Instant, Instant)>, now: Instant, with_screen: bool, interval: Duration) -> Option<Instant> {
-    let Some((shown, due)) = last else { return Some(now + interval) };
-    if with_screen && now >= shown + interval / 2 {
+/// When the camera's next picture is due if one goes on screen `now`, or `None` if it waits
+/// until `due` (`None`: none is on screen yet). A camera picture goes with each new picture of the
+/// screen, which come at most at the preview's rate: the two share one pass of the window instead
+/// of one each. Its own clock then waits half an interval more than one, so that it only comes due
+/// while the screen sends no pictures (a still screen sends none).
+fn camera_picture_now(due: Option<Instant>, now: Instant, with_screen: bool, interval: Duration) -> Option<Instant> {
+    let Some(due) = due else { return Some(now + interval) };
+    if with_screen {
         return Some(now + interval + interval / 2);
     }
     (now + CAMERA_EARLY >= due).then(|| next_camera_due(due, now, interval))
@@ -3456,7 +3454,6 @@ mod tests {
             camera: None,
             camera_texture: None,
             camera_seq: None,
-            camera_shown: Instant::now(),
             camera_due: Instant::now(),
             saved_settings: String::new(),
             settings_checked: Instant::now(),
@@ -3844,22 +3841,18 @@ mod tests {
         let interval = ms(200);
         // The first goes at once.
         assert_eq!(camera_picture_now(None, t, false, interval), Some(t + interval));
-        // With a new screen picture, if the last went half an interval ago or more, though not
-        // due: its own clock then waits for 1.5 intervals.
-        assert_eq!(camera_picture_now(Some((t, t + ms(200))), t + ms(120), true, interval), Some(t + ms(420)));
-        assert_eq!(camera_picture_now(Some((t, t + ms(200))), t + ms(100), true, interval), Some(t + ms(400)));
-        // Not twice within half an interval.
-        assert_eq!(camera_picture_now(Some((t, t + ms(200))), t + ms(60), true, interval), None);
+        // With a new screen picture, though not due: its own clock then waits 1.5 intervals.
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(20), true, interval), Some(t + ms(320)));
         // Without one, on its own clock.
-        assert_eq!(camera_picture_now(Some((t, t + ms(200))), t + ms(120), false, interval), None);
-        assert_eq!(camera_picture_now(Some((t, t + ms(200))), t + ms(197), false, interval), Some(t + ms(400)));
-        // A screen picture every interval takes the camera's with it every time, and the camera's
-        // own clock never comes due between them.
-        let (mut last, mut now) = ((t, t + ms(200)), t + ms(150));
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(120), false, interval), None);
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(197), false, interval), Some(t + ms(400)));
+        // Its own clock came due just before a screen picture: from then on it goes with the
+        // screen's every time, and its own clock never comes due between them.
+        let mut due = camera_picture_now(Some(t), t, false, interval).unwrap();
+        let mut now = t + ms(10);
         for _ in 0..10 {
-            let due = camera_picture_now(Some(last), now, true, interval).expect("left for a pass of its own");
+            due = camera_picture_now(Some(due), now, true, interval).expect("left for a pass of its own");
             assert!(due > now + interval, "its own clock comes due before the next screen picture");
-            last = (now, due);
             now += interval;
         }
     }
