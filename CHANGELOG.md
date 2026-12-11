@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 10.5 % instead of 13.7 % of one core in a test with no sound playing, and 14.2 % instead of
   16.2 % with music, with a camera sending 10 pictures a second. Recordings still get every camera
   picture.
+- While recording, the window wakes just after the timer's next second instead of every quarter
+  of a second, so it draws about once a second instead of four times when nothing else changes.
+  The timer also shows each new second sooner (within about 30 ms instead of up to 250 ms).
 
 ### Fixed
 

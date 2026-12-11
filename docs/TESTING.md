@@ -81,7 +81,7 @@ cargo test --locked
 | `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Obs Lite). |
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
-| `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, 4 times a second while recording with silent meters (the timer counts whole seconds), and at 15 fps while a meter moves, recording or not. |
+| `app::a_silent_idle_window_repaints_rarely` | A silent, idle window draws once a second; moving meters at 15 fps; while recording, the window wakes 20 ms after the timer's next whole second, and again soon after when the recording is a little behind it. |
 | `app::a_missing_tray_keeps_the_minimized_window_on_the_taskbar` / `app::turning_off_minimize_to_tray_restores_a_hidden_taskbar_button` | With simulated minimized-window input: if no tray icon could be created, the taskbar button stays; turning the option off restores a hidden button even while minimized. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
 | `i18n::every_language_variant_is_recognized` | Each Windows language id picks its language (every Spanish variant is Spanish; zh-TW and zh-HK are Traditional Chinese, zh-CN and zh-SG Simplified; Portuguese from Brazil or Portugal is Brazilian Portuguese), and English for any other. |
@@ -1339,3 +1339,22 @@ and the preview at 5 fps, window open, not recording. In this dark room the came
 
 Not verified: a camera that sends 30 pictures a second (in good light; it saves more there, as
 `main` puts every one on screen), Linux and macOS (the same shared code).
+
+2026-12-11, the window woken for the recording timer's next second, Windows 11, the same PC,
+release builds with the change that shows a preview picture only when it differs (without it, the
+preview's own passes hide this one), a portable copy with Display Capture, desktop audio and
+microphone off, preview at 5 fps, window open on top of a still grey window, recording 1080p60
+started and stopped with the hotkey:
+
+| Check | Result |
+|---|---|
+| Window passes and the timer, from a build that logs each pass, 18 s of recording | 1.22 passes a second (before: at least 4, one every 250 ms). Seconds 0 to 18 all shown, none skipped; each first shown 16–33 ms after it began |
+| CPU cycles of the process while recording, 15 s, 3 runs each alternating | Millions a second: before 442.5 / 390.0 / 504.2 (445.6), this change 452.0 / 322.3 / 361.0 (378.4). The runs vary more than the passes saved; the change is in the passes above |
+| Executable | 8,346,112 bytes, the same |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+A failed recording (a full disk, an encoder error) is now noticed up to about 1 s after it happens
+instead of 250 ms, unless something else wakes the window first; hotkeys and the tray wake it at
+once, as before.
+
+Not verified: Linux (the same shared code).
