@@ -2568,7 +2568,9 @@ fn finish_on_exit(rec: RecState) -> Option<PathBuf> {
             let (encoder, _) = session.stop();
             encoder?.finish()?.finish().ok()
         }
-        RecState::Saving(rx) => rx.recv_timeout(Duration::from_secs(10)).ok()?.ok(),
+        // The saving thread owns the MP4 until it sends its result. Exiting on a separate
+        // UI deadline could cut it short while the encoder or writer is still finishing.
+        RecState::Saving(rx) => rx.recv().ok()?.ok(),
         RecState::Idle => None,
     }
 }
@@ -3565,6 +3567,31 @@ mod tests {
         assert_eq!(finish_on_exit(RecState::Saving(rx)), Some(PathBuf::from("rec.mp4")));
         assert!(saved.load(Ordering::SeqCst), "exited before the recording was finalized");
         saver.join().unwrap();
+    }
+
+    #[test]
+    fn exit_waits_for_a_slow_recording_save() {
+        let (tx, rx) = mpsc::channel();
+        let saver = thread::spawn(move || {
+            // The MP4 writer on Linux allows up to a minute to finish; the UI used to give up
+            // after ten seconds and let the process exit while it was still writing.
+            thread::sleep(Duration::from_secs(11));
+            tx.send(Ok(PathBuf::from("slow.mp4")))
+        });
+        let finished = finish_on_exit(RecState::Saving(rx));
+        let delivered = saver.join().unwrap();
+        assert_eq!(finished, Some(PathBuf::from("slow.mp4")), "exited before the recording was finalized");
+        assert!(delivered.is_ok(), "exit dropped the saving thread's receiver");
+    }
+
+    #[test]
+    fn exit_handles_a_failed_or_disconnected_recording_save() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Err("could not finalize the MP4".into())).unwrap();
+        assert_eq!(finish_on_exit(RecState::Saving(rx)), None);
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        assert_eq!(finish_on_exit(RecState::Saving(rx)), None);
     }
 
     #[test]

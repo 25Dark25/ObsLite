@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Closing Obs Lite while a recording is being saved waits for the save to finish, even if it
+  takes more than ten seconds, instead of exiting while the MP4 is still being written.
 - If damaged settings cannot be moved to `settings.json.bad`, Obs Lite reports the failure and
   leaves the original file alone instead of saving over its only copy.
 - On Windows, starting Obs Lite again while it runs (for example minimized to the tray, with no
