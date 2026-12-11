@@ -99,6 +99,20 @@ pub struct PreviewFrame {
     pub seq: u64,
 }
 
+/// Puts a new preview picture in `preview`, unless it is the one already there; says whether it
+/// did. Drawing our window makes the desktop present a new frame, even with the window hidden
+/// from capture, so a picture that only repeats the last one would draw the window again, and
+/// that would bring the next one: on a still screen this kept the window drawing at the
+/// preview's rate.
+pub(crate) fn set_preview(preview: &mut Option<PreviewFrame>, rgba: Vec<u8>, size: [usize; 2]) -> bool {
+    if preview.as_ref().is_some_and(|p| p.size == size && p.rgba == rgba) {
+        return false;
+    }
+    let seq = preview.as_ref().map_or(0, |p| p.seq + 1);
+    *preview = Some(PreviewFrame { size, rgba, seq });
+    true
+}
+
 pub struct SessionOptions {
     pub source: SourceId,
     pub fps: u32,
@@ -195,6 +209,23 @@ pub fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_picture_that_repeats_the_last_one_is_not_shown_again() {
+        let mut preview = None;
+        assert!(set_preview(&mut preview, vec![1; 16], [2, 2]));
+        assert_eq!(preview.as_ref().map(|p| p.seq), Some(0));
+        // The same picture again: nothing to draw.
+        assert!(!set_preview(&mut preview, vec![1; 16], [2, 2]));
+        assert_eq!(preview.as_ref().map(|p| p.seq), Some(0));
+        // A changed pixel, or the same pixels at another size, is a new picture.
+        let mut changed = vec![1; 16];
+        changed[5] = 2;
+        assert!(set_preview(&mut preview, changed, [2, 2]));
+        assert!(set_preview(&mut preview, vec![1; 16], [4, 1]));
+        let p = preview.unwrap();
+        assert_eq!((p.seq, p.size), (2, [4, 1]));
+    }
 
     #[test]
     fn a_preview_picture_is_due_half_a_capture_frame_early() {

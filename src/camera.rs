@@ -123,29 +123,49 @@ pub fn overlay_rect(picture: (u32, u32), camera: (u32, u32), place: Place) -> Pi
     (x, y, w, h)
 }
 
-/// Bilinear resize of a packed 4-bytes-per-pixel image.
+/// Bilinear resize of a packed 4-bytes-per-pixel image. It runs for every webcam picture while
+/// recording, so where each output column samples from is worked out once, not per pixel and
+/// channel, and each pixel's 4 channels are read from two source rows taken as slices.
 pub fn resize(src: &[u8], (sw, sh): (u32, u32), (dw, dh): (u32, u32)) -> Vec<u8> {
     let (sw, sh, dw, dh) = (sw as usize, sh as usize, dw as usize, dh as usize);
-    let mut out = Vec::with_capacity(dw * dh * 4);
+    if dw == 0 || dh == 0 {
+        return Vec::new();
+    }
     let fx = sw as f32 / dw as f32;
     let fy = sh as f32 / dh as f32;
-    for y in 0..dh {
+    // For each output column: the byte offsets of its two source pixels in a row, and the
+    // weight of the second.
+    let columns: Vec<(usize, usize, f32)> = (0..dw)
+        .map(|x| {
+            let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (sw - 1) as f32);
+            let x0 = sx as usize;
+            (x0 * 4, (x0 + 1).min(sw - 1) * 4, sx.fract())
+        })
+        .collect();
+    let mut out = vec![0; dw * dh * 4];
+    for (y, row) in out.chunks_exact_mut(dw * 4).enumerate() {
         let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (sh - 1) as f32);
         let (y0, ty) = (sy as usize, sy.fract());
         let y1 = (y0 + 1).min(sh - 1);
-        for x in 0..dw {
-            let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (sw - 1) as f32);
-            let (x0, tx) = (sx as usize, sx.fract());
-            let x1 = (x0 + 1).min(sw - 1);
-            for c in 0..4 {
-                let p = |x: usize, y: usize| src[(y * sw + x) * 4 + c] as f32;
-                let top = p(x0, y0) + (p(x1, y0) - p(x0, y0)) * tx;
-                let bottom = p(x0, y1) + (p(x1, y1) - p(x0, y1)) * tx;
-                out.push((top + (bottom - top) * ty).round() as u8);
+        let (upper, lower) = (&src[y0 * sw * 4..][..sw * 4], &src[y1 * sw * 4..][..sw * 4]);
+        for (pixel, &(x0, x1, tx)) in row.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
+            let (a, b, c, d) = (&upper[x0..x0 + 4], &upper[x1..x1 + 4], &lower[x0..x0 + 4], &lower[x1..x1 + 4]);
+            for i in 0..4 {
+                let top = a[i] as f32 + (b[i] as f32 - a[i] as f32) * tx;
+                let bottom = c[i] as f32 + (d[i] as f32 - c[i] as f32) * tx;
+                pixel[i] = round_byte(top + (bottom - top) * ty);
             }
         }
     }
     out
+}
+
+/// `v.round() as u8` for `v` from 0 to 255, without the call to the C library that `round`
+/// becomes on x86-64: the whole part, plus one when the rest is a half or more. Both steps are
+/// exact, so the result is always the same as `round`'s.
+fn round_byte(v: f32) -> u8 {
+    let whole = v as u8;
+    whole.saturating_add(u8::from(v - whole as f32 >= 0.5))
 }
 
 /// One camera picture, top-down BGRA.
@@ -504,6 +524,73 @@ mod tests {
         // A tall picture: the overlay is limited by the height.
         let (_, _, w, h) = overlay_rect((400, 200), (640, 480), Place { x: 0.0, y: 0.0, width: 0.4 });
         assert!(h <= 200 - 2 * 4 && w <= 160, "{w}×{h}");
+    }
+
+    /// The resize as it was written first, one channel at a time: the reference.
+    fn reference_resize(src: &[u8], (sw, sh): (u32, u32), (dw, dh): (u32, u32)) -> Vec<u8> {
+        let (sw, sh, dw, dh) = (sw as usize, sh as usize, dw as usize, dh as usize);
+        let mut out = Vec::with_capacity(dw * dh * 4);
+        let fx = sw as f32 / dw as f32;
+        let fy = sh as f32 / dh as f32;
+        for y in 0..dh {
+            let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (sh - 1) as f32);
+            let (y0, ty) = (sy as usize, sy.fract());
+            let y1 = (y0 + 1).min(sh - 1);
+            for x in 0..dw {
+                let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (sw - 1) as f32);
+                let (x0, tx) = (sx as usize, sx.fract());
+                let x1 = (x0 + 1).min(sw - 1);
+                for c in 0..4 {
+                    let p = |x: usize, y: usize| src[(y * sw + x) * 4 + c] as f32;
+                    let top = p(x0, y0) + (p(x1, y0) - p(x0, y0)) * tx;
+                    let bottom = p(x0, y1) + (p(x1, y1) - p(x0, y1)) * tx;
+                    out.push((top + (bottom - top) * ty).round() as u8);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn resize_gives_the_same_bytes_as_the_reference() {
+        // Down and up, odd sizes, one pixel wide or high, and the webcam's own sizes.
+        for (src, dst) in [
+            ((1280, 720), (576, 324)),
+            ((1280, 720), (1152, 648)),
+            ((640, 480), (1921, 1081)),
+            ((7, 5), (3, 2)),
+            ((3, 2), (7, 5)),
+            ((1, 1), (4, 4)),
+            ((5, 1), (2, 3)),
+            ((1, 6), (3, 2)),
+            ((2, 2), (2, 2)),
+        ] {
+            let image: Vec<u8> = (0..src.0 as usize * src.1 as usize * 4).map(|i| (i * 7919 % 256) as u8).collect();
+            assert!(resize(&image, src, dst) == reference_resize(&image, src, dst), "{src:?} to {dst:?}");
+        }
+        // Every value from 0 to 255 between two pixels, at many weights, rounds as `round` does.
+        for a in 0..=255u8 {
+            let image = [a, 255 - a, a / 2, 255, 255 - a, a, 128, 0];
+            for w in [2, 3, 5, 9, 17, 100] {
+                assert_eq!(resize(&image, (2, 1), (w, 1)), reference_resize(&image, (2, 1), (w, 1)));
+            }
+        }
+        assert!(resize(&[1, 2, 3, 4], (1, 1), (0, 3)).is_empty());
+    }
+
+    #[test]
+    #[ignore = "timing, run by hand: cargo test --release resize_speed -- --ignored --nocapture"]
+    fn resize_speed() {
+        let image: Vec<u8> = (0..1280 * 720 * 4).map(|i| (i * 7 % 251) as u8).collect();
+        for dst in [(576, 324), (1152, 648), (1920, 1080)] {
+            for (name, f) in [("new", resize as fn(&[u8], (u32, u32), (u32, u32)) -> Vec<u8>), ("reference", reference_resize)] {
+                let start = std::time::Instant::now();
+                for _ in 0..30 {
+                    std::hint::black_box(f(&image, (1280, 720), dst));
+                }
+                println!("1280x720 to {dst:?} {name}: {:.2} ms", start.elapsed().as_secs_f64() * 1e3 / 30.0);
+            }
+        }
     }
 
     #[test]
