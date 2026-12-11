@@ -128,6 +128,8 @@ cargo test --locked
 | `linux::hotkeys::a_late_listener_cannot_take_the_newer_bindings_session` | Linux only: a delayed listener from an old binding cannot take and close the current binding's session; the next current listener can still replace it. No desktop portal is needed. |
 | `linux::hotkeys::a_late_poll_cannot_replace_the_current_listeners_wake_up` | Linux only: an old poll registering after its replacement cannot displace the replacement's wake-up; the next rebind wakes the current listener. No desktop portal is needed. |
 | `capture::bgra_rows_with_padding_become_packed_rgba` | Screenshot read-back handles padded GPU rows. |
+| `capture::a_screenshot_does_not_overwrite_an_existing_file` | A screenshot path taken after naming is refused with an error, preserving the existing file's bytes. |
+| `capture::concurrent_screenshots_cannot_take_the_same_file` | Two simultaneous screenshot saves to one path have exactly one successful writer, whose pixels round-trip through the PNG; the other reports an error. No desktop or device is needed. |
 | `capture::png_round_trips` | Screenshots are valid PNG with the right pixels. |
 | `capture::crop_keeps_only_the_region` | Screenshots are cropped to the region. |
 | `capture::preview_downscale_averages_every_pixel` | The preview averages every source pixel when scaling down, and is an exact copy at full size. |

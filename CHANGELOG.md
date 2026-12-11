@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A screenshot refuses a file name taken by another save after it was chosen, reporting an
+  error instead of overwriting that file. Saves in the same app still get different names.
 - The General and Audio pages in Settings, and the General heading, now use the chosen language
   instead of keeping their English/Spanish names.
 - On Linux, rebinding global hotkeys discards errors from the previous portal request. An old
