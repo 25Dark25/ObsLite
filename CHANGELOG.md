@@ -59,6 +59,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the window instead of one each. On a moving screen with the webcam on, the window is redrawn 5
   times a second instead of 10 (preview at 5 fps), and Obs Lite used 10.0 % of one core instead
   of 12.2 %. On a still screen the webcam's picture keeps its own clock, as before.
+- On Windows, no preview pictures are made while another program's window hides the whole Obs
+  Lite window, as a game or a maximized browser over it: as when it is minimized. On a moving
+  screen with the window covered, Obs Lite used 37 million CPU cycles a second instead of 128
+  (about 1.2 % of one core instead of 4.2 %). Only one window over all of it counts, and never
+  one that can be seen through, so the preview never stops while any of it is in sight; it goes
+  on with the next picture once the window shows.
+- On Linux, recording with the webcam when frames are drawn on the CPU (no VA-API), the frame
+  with the webcam on top is made again only when the screen or the webcam changed, in the memory
+  of the last one, instead of a new 8 MB copy for every frame (60 a second at 1080p60).
 - On Linux, when not recording, the webcam's pictures are converted only as often as the preview
   can use them (two for each preview picture: 10 a second at the default 5 fps) instead of all
   the camera sends (up to 30); the others are dropped before they are converted. While recording,
