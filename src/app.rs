@@ -2029,18 +2029,8 @@ impl App {
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        // Reserve the indicators first: a long message must not push them out of the window.
         ui.horizontal(|ui| {
-            if let Some(status) = &self.status {
-                let color = if status.error { RED } else { TEXT_MUTED };
-                let label = ui.add(
-                    egui::Label::new(RichText::new(&status.text).small().color(color)).truncate().sense(Sense::click()),
-                );
-                if let Some(file) = &status.file
-                    && label.on_hover_text(tr!("Mostrar en la carpeta", "Show in folder")).clicked()
-                {
-                    crate::platform::sys::show_in_folder(file);
-                }
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 self.recording_indicator(ui);
@@ -2052,6 +2042,19 @@ impl App {
                         self.update_dialog = true;
                     }
                 }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if let Some(status) = &self.status {
+                        let color = if status.error { RED } else { TEXT_MUTED };
+                        let label = ui.add(
+                            egui::Label::new(RichText::new(&status.text).small().color(color)).truncate().sense(Sense::click()),
+                        );
+                        if let Some(file) = &status.file
+                            && label.on_hover_text(tr!("Mostrar en la carpeta", "Show in folder")).clicked()
+                        {
+                            crate::platform::sys::show_in_folder(file);
+                        }
+                    }
+                });
             });
         });
     }
@@ -2126,9 +2129,9 @@ impl App {
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(vec2(130.0, body), Layout::top_down(Align::Min), |ui| {
                         for (page, name) in [
-                            (SettingsPage::General, "General"),
+                            (SettingsPage::General, tr!("General", "General")),
                             (SettingsPage::Output, tr!("Salida", "Output")),
-                            (SettingsPage::Audio, "Audio"),
+                            (SettingsPage::Audio, tr!("Audio", "Audio")),
                             (SettingsPage::Video, tr!("Vídeo", "Video")),
                             (SettingsPage::Hotkeys, tr!("Atajos", "Hotkeys")),
                         ] {
@@ -2301,7 +2304,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
     let grid = |id: &str| egui::Grid::new(id).num_columns(2).spacing([16.0, 10.0]);
     match page {
         SettingsPage::General => {
-            group_title(ui, "General");
+            group_title(ui, tr!("General", "General"));
             grid("general").show(ui, |ui| {
                 ui.label(tr!("Idioma", "Language"));
                 let options: Vec<_> = std::iter::once(None).chain(Language::ALL.map(Some)).collect();
@@ -2568,7 +2571,9 @@ fn finish_on_exit(rec: RecState) -> Option<PathBuf> {
             let (encoder, _) = session.stop();
             encoder?.finish()?.finish().ok()
         }
-        RecState::Saving(rx) => rx.recv_timeout(Duration::from_secs(10)).ok()?.ok(),
+        // The saving thread owns the MP4 until it sends its result. Exiting on a separate
+        // UI deadline could cut it short while the encoder or writer is still finishing.
+        RecState::Saving(rx) => rx.recv().ok()?.ok(),
         RecState::Idle => None,
     }
 }
@@ -3199,7 +3204,7 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                     wait = KeyWait { row, ..Default::default() };
                     return None;
                 }
-                wait.frame(&i.events, alone)
+                wait.frame(&i.events, alone, i.key_down(egui::Key::SuperLeft) || i.key_down(egui::Key::SuperRight))
             });
             if pressed.is_some() {
                 ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
@@ -3251,10 +3256,18 @@ impl KeyWait {
     /// What a frame's events end the wait with, if they do. A key alone is not taken when a key
     /// whose press went unseen is let go after it in the same frame: let go after the modifier,
     /// but before Windows could be asked whether it is down.
-    fn frame(&mut self, events: &[egui::Event], alone: bool) -> Option<Option<String>> {
+    fn frame(&mut self, events: &[egui::Event], alone: bool, super_down: bool) -> Option<Option<String>> {
+        // egui's modifier flags omit Super on Windows/Linux. It may have been held before
+        // the wait, or pressed and released in this pass: never save a key without it. Keep
+        // reading the releases while refusing a combination, so the next one still works. On a
+        // Mac, Super is Cmd, which the flags do have.
+        let super_used = !cfg!(target_os = "macos") && (super_down || events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::SuperLeft | egui::Key::SuperRight, .. })));
         let place = |key: &egui::Key, physical_key: &Option<egui::Key>| physical_key.unwrap_or(*key);
         for (i, event) in events.iter().enumerate() {
             let Some(end) = self.event(event, alone) else { continue };
+            if super_used && end.is_some() {
+                continue;
+            }
             let later = &events[i + 1..];
             let pressed_later: Vec<egui::Key> = later
                 .iter()
@@ -3565,6 +3578,31 @@ mod tests {
         assert_eq!(finish_on_exit(RecState::Saving(rx)), Some(PathBuf::from("rec.mp4")));
         assert!(saved.load(Ordering::SeqCst), "exited before the recording was finalized");
         saver.join().unwrap();
+    }
+
+    #[test]
+    fn exit_waits_for_a_slow_recording_save() {
+        let (tx, rx) = mpsc::channel();
+        let saver = thread::spawn(move || {
+            // The MP4 writer on Linux allows up to a minute to finish; the UI used to give up
+            // after ten seconds and let the process exit while it was still writing.
+            thread::sleep(Duration::from_secs(11));
+            tx.send(Ok(PathBuf::from("slow.mp4")))
+        });
+        let finished = finish_on_exit(RecState::Saving(rx));
+        let delivered = saver.join().unwrap();
+        assert_eq!(finished, Some(PathBuf::from("slow.mp4")), "exited before the recording was finalized");
+        assert!(delivered.is_ok(), "exit dropped the saving thread's receiver");
+    }
+
+    #[test]
+    fn exit_handles_a_failed_or_disconnected_recording_save() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Err("could not finalize the MP4".into())).unwrap();
+        assert_eq!(finish_on_exit(RecState::Saving(rx)), None);
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        assert_eq!(finish_on_exit(RecState::Saving(rx)), None);
     }
 
     #[test]
@@ -4159,6 +4197,36 @@ mod tests {
     }
 
     #[test]
+    fn settings_page_names_and_the_general_heading_are_translated() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::Russian);
+        let mut app = test_app();
+        app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::General, capturing: None });
+        let ctx = egui::Context::default();
+        let frame = eframe::Frame::_new_kittest();
+        let mut shapes = Vec::new();
+        for _ in 0..4 {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| app.settings_dialog(ui.ctx(), &frame));
+            output.textures_delta.clear(); // no renderer
+            shapes = output.shapes;
+        }
+        let mut texts = Vec::new();
+        let mut pending: Vec<egui::Shape> = shapes.into_iter().map(|s| s.shape).collect();
+        while let Some(shape) = pending.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => pending.extend(inner),
+                egui::Shape::Text(t) => texts.push(t.galley.text().to_owned()),
+                _ => {}
+            }
+        }
+        i18n::set(Language::Spanish);
+        assert_eq!(texts.iter().filter(|s| *s == "Общие").count(), 2, "the page button and heading: {texts:?}");
+        assert!(texts.iter().any(|s| s == "Аудио"), "the Audio page button: {texts:?}");
+        assert!(!texts.iter().any(|s| s == "General" || s == "Audio"));
+    }
+
+    #[test]
     fn the_settings_dialog_keeps_its_width_on_every_page_in_every_language() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let pages = [SettingsPage::General, SettingsPage::Output, SettingsPage::Audio, SettingsPage::Video, SettingsPage::Hotkeys];
@@ -4195,6 +4263,56 @@ mod tests {
                 }
             }
             assert!(widths.iter().all(|&w| w == widths[0]), "{language:?}: {widths:?}");
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_long_status_keeps_the_timer_and_cpu_inside_the_window() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            for width in [900.0, 1180.0] {
+                for update in [false, true] {
+                    let mut app = test_app();
+                    app.status = Some(failed("A long save error or recording path ".repeat(30)));
+                    app.cpu.percent = 12.3;
+                    if update {
+                        app.update = Some(Release { version: "10.10.10".into(), installer: None });
+                    }
+                    let ctx = egui::Context::default();
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 620.0))),
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| {
+                        egui::Panel::bottom("status")
+                            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 4)))
+                            .show(ui, |ui| app.status_bar(ui));
+                    });
+                    output.textures_delta.clear(); // No renderer in this test.
+                    let mut pending: Vec<_> = output.shapes.into_iter().map(|s| s.shape).collect();
+                    let mut timer = None;
+                    let mut cpu = None;
+                    while let Some(shape) = pending.pop() {
+                        match shape {
+                            egui::Shape::Vec(inner) => pending.extend(inner),
+                            egui::Shape::Text(t) => {
+                                let rect = t.galley.rect.translate(t.pos.to_vec2());
+                                assert!(rect.left() >= 10.0 && rect.right() <= width - 10.0 && rect.top() >= 580.0 && rect.bottom() <= 616.0,
+                                    "{language:?}, width {width}, update {update}: {} at {rect:?}", t.galley.text());
+                                match t.galley.text() {
+                                    "00:00:00" => timer = Some(rect),
+                                    "CPU: 12.3%" => cpu = Some(rect),
+                                    _ => {}
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    assert!(!timer.expect("timer drawn").intersects(cpu.expect("CPU drawn")));
+                }
+            }
         }
         i18n::set(Language::Spanish);
     }
@@ -4437,6 +4555,45 @@ mod tests {
                 assert_eq!(dialog.capturing, Some(row), "still waiting for a combination");
             }
         }
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn a_hotkey_with_super_is_not_saved_without_that_modifier() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for super_key in [egui::Key::SuperLeft, egui::Key::SuperRight] {
+            for held_before in [false, true] {
+                for key in [egui::Key::F9, egui::Key::R] {
+                    let ctx = egui::Context::default();
+                    let mut app = test_app();
+                    app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: None });
+                    let event = |key, pressed, modifiers| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+                    if held_before {
+                        settings_pass(&ctx, &mut app, vec![event(super_key, true, egui::Modifiers::NONE)]);
+                    }
+                    app.settings.as_mut().unwrap().capturing = Some(0);
+                    settings_pass(&ctx, &mut app, Vec::new());
+                    if !held_before {
+                        settings_pass(&ctx, &mut app, vec![event(super_key, true, egui::Modifiers::NONE)]);
+                    }
+                    // egui's modifier flags on Windows/Linux do not include Super.
+                    settings_pass(&ctx, &mut app, vec![event(key, true, egui::Modifiers::CTRL)]);
+                    let dialog = app.settings.as_ref().unwrap();
+                    assert_eq!(dialog.draft.hotkeys.record.as_deref(), Some("Ctrl+Alt+R"), "{super_key:?}, held before: {held_before}, {key:?}");
+                    assert_eq!(dialog.capturing, Some(0));
+                    settings_pass(&ctx, &mut app, vec![event(key, false, egui::Modifiers::CTRL), event(super_key, false, egui::Modifiers::CTRL)]);
+                    settings_pass(&ctx, &mut app, vec![event(key, true, egui::Modifiers::CTRL)]);
+                    let expected = format!("Ctrl+{}", key.name());
+                    assert_eq!(app.settings.as_ref().unwrap().draft.hotkeys.record.as_deref(), Some(expected.as_str()));
+                    assert!(app.settings.as_ref().unwrap().capturing.is_none());
+                }
+            }
+        }
+        // Super and the actual key can be pressed and let go within one window pass.
+        let mut wait = KeyWait::default();
+        let event = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        assert_eq!(wait.frame(&[event(egui::Key::SuperLeft, true), event(egui::Key::F9, true), event(egui::Key::F9, false), event(egui::Key::SuperLeft, false)], false, false), None);
+        assert_eq!(wait.frame(&[event(egui::Key::F9, true)], false, false), Some(Some("F9".into())));
     }
 
     #[test]
