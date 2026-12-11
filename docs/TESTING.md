@@ -136,6 +136,7 @@ cargo test --locked
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
 | `camera::resize_keeps_flat_colour_and_identity` | The webcam scaling. |
 | `camera::the_webcam_goes_anywhere_and_stays_inside_the_picture` | The webcam overlay at any place and size stays inside the picture, and where it is drawn gives back its place. |
+| `camera::the_window_is_woken_at_the_preview_rate_not_the_cameras` | Several camera pictures before the window draws again wake it once, for when the window wants the next one, and every picture is still kept; after the window drew again, the next picture wakes it again. |
 | `camera::a_camera_saved_in_a_corner_stays_there` | Settings from before free placement (a corner and a size) give the same place; out-of-range values are brought back. |
 | `app::dragging_the_webcam_moves_or_resizes_it` | Dragging the webcam moves it by as much; dragging its corner resizes it from its top left, keeping its aspect. |
 | `app::a_source_is_changed_by_right_clicking_it` | Right-clicking a row in Sources opens that source's options and no other: the webcam's *Remove Camera* removes it; the display's menu has *Select Region…*. |
@@ -182,6 +183,8 @@ cargo test --locked
 | `app::a_key_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt, Left Ctrl or Caps Lock pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
 | `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
+| `app::the_camera_picture_is_put_on_screen_at_the_preview_rate` | The first camera picture is shown at once, in the right colours, and the next is due a preview interval later; a newer one waits while the window is drawn before then and is shown once due; a camera that stopped loses its picture at once. |
+| `app::the_camera_picture_keeps_the_preview_rate_on_its_own_clock` | The next camera picture is due one preview interval after the one that was due, whether it was shown a little early or late, and after a long gap one interval from then, without catching up. |
 | `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
 | `capture::a_late_frame_does_not_push_the_preview_clock_back` | A frame that comes after a preview picture was due makes the picture, and the next one is due one preview interval after the one that was due, not after the late frame, so late frames do not lower the preview rate. |
 | `capture::a_preview_resuming_after_a_stall_does_not_try_to_catch_up` | After frames stopped for longer than a preview interval, the next frame starts a new schedule instead of making several pictures to catch up. |
@@ -1319,3 +1322,20 @@ Not verified for this release: Windows 10, a 60 Hz screen and other graphics car
 screen or other display scales, Linux outside CI (two shortcuts for one action through a desktop's
 portal, the preview at 30 a second; the Flatpak is built and validated there), and *Update now*
 from 0.9.8 to 0.9.9 (only possible once 0.9.9 is published).
+
+2026-12-11, the camera's picture in the preview at the preview's rate, Windows 11, the same PC,
+release builds, a portable copy with Display Capture, the Integrated Camera (bottom right, 30 %)
+and the preview at 5 fps, window open, not recording. In this dark room the camera sends about
+10 pictures a second, not 30:
+
+| Check | Result |
+|---|---|
+| Pictures put on screen, from a build that logs them, 15 s | Preview at 5 fps: `main` 9.98 camera pictures a second (each one the camera sends) and 15.1 window passes a second; this change 5.00 a second, 198–203 ms apart, and 10.1 passes. With music playing (the meters draw the window 15 times a second): 5.00 a second, 190–210 ms apart. Preview at 30 fps: 9.99 a second for both, all the camera sends |
+| Desktop audio and microphone off, so the meters do not draw the window, 30 s, 4 runs each alternating with `main` | CPU in % of one core: `main` 14.5 / 12.4 / 14.3 / 13.6 (13.7), this change 9.7 / 10.5 / 11.5 / 10.1 (10.5). Private memory 116–123 MB for both |
+| Music playing through desktop audio, 30 s, 3 runs each | `main` 15.9 / 16.1 / 16.7 % (16.2), this change 14.2 / 14.1 / 14.3 % (14.2) |
+| The camera in the preview, enlarged | The same picture and colours as `main` |
+| Executable | 8,344,064 bytes (`main`: 8,342,016) |
+| Automated tests and clippy | 196 passed (four ignored) on Windows; clippy clean |
+
+Not verified: a camera that sends 30 pictures a second (in good light; it saves more there, as
+`main` puts every one on screen), Linux and macOS (the same shared code).

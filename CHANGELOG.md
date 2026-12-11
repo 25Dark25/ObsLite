@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Quality (9 Mbit/s at 1080p60, between 6 and 12) and Very High Quality (18 Mbit/s, between 12
   and 24). Like the others, they scale with the resolution and frame rate.
 
+### Changed
+
+- The webcam's picture in the preview is updated at the preview's rate (5 a second by default,
+  Settings › Video), like the screen's, instead of with every picture the camera sends (up to 30
+  a second), and is made with one copy fewer. With the webcam on and the window open, Obs Lite
+  used 10.5 % instead of 13.7 % of one core in a test with no sound playing, and 14.2 % instead of
+  16.2 % with music, with a camera sending 10 pictures a second. Recordings still get every camera
+  picture.
+
 ### Fixed
 
 - On Windows, starting Obs Lite again while it runs (for example minimized to the tray, with no

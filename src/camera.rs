@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use crate::i18n::tr;
@@ -165,6 +165,10 @@ pub struct CameraShared {
     pub sink: Mutex<Option<Sink>>,
     /// Set while the window is not shown: pictures are kept but do not wake it.
     pub hidden: AtomicBool,
+    /// When the window next wants a picture (`None`: at once), and whether it was already woken
+    /// for it since it last said: one wake-up per preview picture, not per camera picture.
+    preview_due: Mutex<Option<Instant>>,
+    woken: AtomicBool,
     /// The camera is open: stopping its thread takes a moment. Before (on Linux, while the user
     /// is asked for access) it could take any time.
     opened: AtomicBool,
@@ -200,6 +204,8 @@ impl Camera {
             error: Mutex::new(None),
             sink: Mutex::new(None),
             hidden: AtomicBool::new(false),
+            preview_due: Mutex::new(None),
+            woken: AtomicBool::new(false),
             opened: AtomicBool::new(opened),
             stop: AtomicBool::new(false),
         });
@@ -235,6 +241,12 @@ impl CameraShared {
         self.opened.store(true, Ordering::Relaxed);
     }
 
+    /// Called by the window on every pass: when it wants the next picture (`None`: at once).
+    pub fn want_picture_at(&self, due: Option<Instant>) {
+        *self.preview_due.lock().unwrap() = due;
+        self.woken.store(false, Ordering::Relaxed);
+    }
+
     /// The camera stopped by itself; `error` says why.
     pub fn ended(&self) -> bool {
         self.error.lock().unwrap().is_some()
@@ -256,8 +268,13 @@ impl CameraShared {
         }
         *self.latest.lock().unwrap() = Some(Arc::new(frame));
         self.seq.fetch_add(1, Ordering::Relaxed);
-        if let Some(ctx) = repaint.filter(|_| !self.hidden.load(Ordering::Relaxed)) {
-            crate::capture::repaint_for_picture(ctx);
+        if let Some(ctx) = repaint.filter(|_| !self.hidden.load(Ordering::Relaxed))
+            && !self.woken.swap(true, Ordering::Relaxed)
+        {
+            let due = *self.preview_due.lock().unwrap();
+            let wait = due.map_or(Duration::ZERO, |d| d.saturating_duration_since(Instant::now()));
+            // At least 1 ms: egui answers an immediate request with two repaints.
+            ctx.request_repaint_after(wait.max(Duration::from_millis(1)));
         }
     }
 }
@@ -380,6 +397,41 @@ mod tests {
             assert_eq!(woken.load(Ordering::Relaxed) > 0, !hidden, "hidden: {hidden}");
             assert!(camera.shared.latest.lock().unwrap().is_some(), "kept for when the window shows");
         }
+    }
+
+    #[test]
+    fn the_window_is_woken_at_the_preview_rate_not_the_cameras() {
+        let camera = Camera::start_with(
+            |shared, _| {
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            },
+            true,
+            None,
+        );
+        camera.shared.want_picture_at(Some(Instant::now() + Duration::from_millis(200)));
+        let ctx = eframe::egui::Context::default();
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        ctx.set_request_repaint_callback({
+            let delays = delays.clone();
+            move |info| delays.lock().unwrap().push(info.delay)
+        });
+        // A camera at 30 a second, before the window draws again: woken once, when it is due.
+        for _ in 0..6 {
+            camera.shared.deliver(picture(), Some(&ctx));
+        }
+        let woken = delays.lock().unwrap().clone();
+        assert_eq!(woken.len(), 1, "woken for every camera picture: {woken:?}");
+        assert!(woken[0] > Duration::from_millis(150) && woken[0] <= Duration::from_millis(200), "woken at {:?}", woken[0]);
+        assert_eq!(camera.shared.seq.load(Ordering::Relaxed), 6, "pictures are still all kept");
+        // The window drew again (for another reason) and still wants it then: the next picture
+        // asks again, since that pass may have replaced the wake-up (sooner here, as egui keeps
+        // the soonest one asked for since its last pass).
+        camera.shared.want_picture_at(Some(Instant::now() + Duration::from_millis(100)));
+        camera.shared.deliver(picture(), Some(&ctx));
+        assert_eq!(delays.lock().unwrap().len(), 2, "a wake-up replaced by another pass is lost");
     }
 
     #[test]

@@ -197,7 +197,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   asked; Settings › General turns the start-up check off.
 - Sharp preview at 5 fps (up to 30 in Settings › Video, which uses more CPU; recordings are not
   affected): frames are scaled down to the size the preview is drawn at, averaging every pixel,
-  so text stays legible.
+  so text stays legible. The webcam in the preview follows the same rate; it is recorded at its
+  own.
 
 ## Linux
 
