@@ -244,10 +244,9 @@ impl Handler {
 /// Shows an RGBA preview picture of `size`.
 fn show_preview(shared: &Shared, (w, h): Size, rgba: Vec<u8>) {
     let mut preview = shared.preview.lock().unwrap();
-    let seq = preview.as_ref().map_or(0, |p| p.seq + 1);
-    *preview = Some(PreviewFrame { size: [w as usize, h as usize], rgba, seq });
+    let changed = crate::capture::set_preview(&mut preview, rgba, [w as usize, h as usize]);
     drop(preview);
-    if let Some(ctx) = &shared.repaint {
+    if changed && let Some(ctx) = &shared.repaint {
         crate::capture::repaint_for_picture(ctx);
     }
 }
