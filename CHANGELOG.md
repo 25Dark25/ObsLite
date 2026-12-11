@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A long status message or saved-file path no longer pushes the timer and CPU reading beyond
+  the window's edge. The message uses the space left after the indicators and update link.
 - Closing Obs Lite while a recording is being saved waits for the save to finish, even if it
   takes more than ten seconds, instead of exiting while the MP4 is still being written.
 - If damaged settings cannot be moved to `settings.json.bad`, Obs Lite reports the failure and
