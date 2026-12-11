@@ -65,6 +65,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (about 1.2 % of one core instead of 4.2 %). Only one window over all of it counts, and never
   one that can be seen through, so the preview never stops while any of it is in sight; it goes
   on with the next picture once the window shows.
+- On Linux, recording with the webcam when frames are drawn on the CPU (no VA-API), the frame
+  with the webcam on top is made again only when the screen or the webcam changed, in the memory
+  of the last one, instead of a new 8 MB copy for every frame (60 a second at 1080p60).
 
 ### Fixed
 

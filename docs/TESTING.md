@@ -1512,3 +1512,12 @@ cut to a shape, and several windows that cover it only together. A still screen 
 while covered, so the one shown when the window comes back may be up to a second old (the window's
 next pass refreshes it). Not verified: games in exclusive full screen over the window, and other
 setups of several screens.
+2026-12-11, Linux, the frame with the webcam on top made again only when the screen or the webcam
+changed (CPU path): tested by CI only, no Linux PC at hand.
+
+| Check | Result |
+|---|---|
+| Unit test `a_composed_picture_is_made_again_only_when_the_screen_or_the_webcam_changed` | The same frame while neither changes; made again for a new webcam picture, a new screen picture or the webcam moved, with the right pixels; in the last one's memory once nothing else holds it |
+| CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |
+
+Not verified: a real recording with a webcam on Linux, and its CPU use.
