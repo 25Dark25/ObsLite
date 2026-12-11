@@ -227,6 +227,20 @@ self-test's stand-in picture:
 About 11–13 % is there in every case, before and after, whatever the size: a profile shows
 the audio mixer and the frame producer's thread as the busiest, each well under 5 %.
 
+In the app itself (2026-12-11, same Mac, release build with the second review's fixes): whole
+display at 3420×2224 and 60 fps, the MacBook Air camera on, a YouTube video playing with its sound
+and the preview shown. Sampled once a second for 20 s while recording:
+
+| In the app | CPU (one core) | Memory (`phys_footprint`) | Frame slots missed |
+|---|---|---|---|
+| Whole display, real camera, video playing | 45–57 % | 878–944 MB | 82 of 1943 (4 %), one at a time, in 32 s |
+
+CPU is from `ps`. Memory is `phys_footprint` by `footprint`, the figure in Activity Monitor's
+*Memory* column; the resident size leaves out the GPU surfaces queued for the encoder. Most of it
+is *Malloc Large*: after an earlier recording with the camera, `footprint` put 523 MB there,
+while `heap` counted only 93 MB of live allocations in all. Where the rest comes from is not
+known yet. The file decodes without errors, with a keyframe every 2 s.
+
 | Step | Result |
 |---|---|
 | Self-tests: whole display, 720, region, webcam, Window Capture, and pause + replay + preview + shot | 0 frames dropped; every file and the replay decode without errors; the region is cropped and the stand-in webcam is bottom right; audio now ends within 0.07 s of the video (was 0.15 s short) |

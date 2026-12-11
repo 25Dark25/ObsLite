@@ -80,7 +80,10 @@ pub struct EncoderSettings {
 /// A picture in GPU memory, held while the encoder may still read it.
 #[derive(Clone)]
 struct Picture(CFRetained<CVPixelBuffer>);
-// Pixel buffers may be read from any thread; these are only read once made.
+// Pixel buffers may be read from any thread, and these are only read once made, with one
+// exception: `Composer::compose` sets the clean aperture on ScreenCaptureKit's own buffer and
+// removes it again after the transfer. That happens on the producer thread alone, and the
+// attachment is never read anywhere else (the encoder gets the composed copy).
 unsafe impl Send for Picture {}
 unsafe impl Sync for Picture {}
 
@@ -516,7 +519,7 @@ fn produce_frames(inner: &Inner) {
             n = current;
         }
         // The encoder is falling behind: drop this slot rather than queue without bound.
-        if inner.delivery.in_flight.load(Ordering::Acquire) > QUEUED_FRAMES {
+        if inner.delivery.in_flight.load(Ordering::Acquire) >= QUEUED_FRAMES {
             inner.lagged.fetch_add(1, Ordering::Relaxed);
             n += 1;
             continue;
@@ -524,7 +527,9 @@ fn produce_frames(inner: &Inner) {
         let overlay = inner.overlay.lock().unwrap().clone();
         let whole = (CVPixelBufferGetWidth(&frame.0) as u32 & !1, CVPixelBufferGetHeight(&frame.0) as u32 & !1);
         // The frame itself when it is all that is recorded (the encoder only reads it).
-        let picture = if overlay.is_none() && inner.origin == (0, 0) && whole == inner.input && CVPixelBufferGetWidth(&frame.0) as u32 == whole.0 {
+        let picture = if overlay.is_none() && inner.origin == (0, 0) && whole == inner.input
+            && (CVPixelBufferGetWidth(&frame.0) as u32, CVPixelBufferGetHeight(&frame.0) as u32) == whole
+        {
             frame
         } else {
             let key = (frame_number, overlay.as_ref().map(|(_, _, n)| *n));

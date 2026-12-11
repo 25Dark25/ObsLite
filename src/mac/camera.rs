@@ -43,7 +43,7 @@ pub fn list_devices() -> Vec<CameraDevice> {
 }
 
 /// Whether the app may use the camera, asking the user the first time.
-fn access() -> Result<(), String> {
+fn access(shared: &CameraShared) -> Result<(), String> {
     let video = unsafe { AVMediaTypeVideo }.ok_or("no video media type")?;
     super::media_access(
         video,
@@ -51,6 +51,7 @@ fn access() -> Result<(), String> {
             "Obs Lite no tiene acceso a la cámara: actívalo en Ajustes del Sistema > Privacidad y seguridad > Cámara",
             "Obs Lite has no access to the camera: turn it on in System Settings > Privacy & Security > Camera"
         ),
+        || shared.stopped(),
     )
 }
 
@@ -103,7 +104,7 @@ fn to_frame(buffer: &CFRetained<CVPixelBuffer>) -> Option<CameraFrame> {
 /// Captures from `device` (the first camera if empty) until asked to stop, handing every
 /// picture to `shared`.
 pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
-    let found = access().map(|()| {
+    let found = access(shared).map(|()| {
         let devices = unsafe { discovery().devices() };
         devices.iter().find(|d| device.is_empty() || unsafe { d.uniqueID() }.to_string() == device)
     });

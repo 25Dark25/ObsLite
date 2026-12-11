@@ -157,6 +157,7 @@ fn microphone(device_id: Option<&str>, shared: &InputShared) -> Result<(), Box<d
             "Obs Lite no tiene acceso al micrófono: actívalo en Ajustes del Sistema > Privacidad y seguridad > Micrófono",
             "Obs Lite has no access to the microphone: turn it on in System Settings > Privacy & Security > Microphone"
         ),
+        || shared.stopped(),
     )?;
     let device = match device_id {
         Some(uid) => device_with_uid(uid).ok_or_else(|| tr!("el micrófono no está conectado", "the microphone is not connected").to_owned())?,

@@ -239,13 +239,14 @@ repaired after a crash.
   built-in microphone and camera, regions, pause, the replay buffer, the preview, screenshots and
   recording from the interface.
 - **Not tested yet**: *Application Audio Capture*, global hotkeys, the menu-bar icon's menu, other
-  microphones and cameras, Intel Macs, and macOS 14, 15 and 26. It uses
-  ScreenCaptureKit calls from macOS 14, so it does not run on older versions.
+  microphones and cameras, the message when microphone access is denied, Intel Macs, and macOS
+  14, 15 and 26. It uses ScreenCaptureKit calls from macOS 14, so it does not run on older
+  versions.
 - **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
   Security*); macOS then wants Obs Lite opened again.
 - **Not on macOS yet**: *Stretch to 16:9*, hiding Obs Lite from capture (a capture of the whole
-  display shows Obs Lite; capture a window instead, or minimize it), push-to-talk on a key alone,
-  the update notice, and a signed, notarized release.
+  display shows Obs Lite; capture a window instead, or minimize it), push-to-talk on a key alone
+  and the update notice.
 
 ## Configuration
 

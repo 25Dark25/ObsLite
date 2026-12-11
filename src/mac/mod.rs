@@ -33,8 +33,10 @@ fn attachment(
 }
 
 /// Whether the app may use the camera or the microphone (`media`), asking the user the first
-/// time and waiting for the answer; `denied` is the error when it may not.
-fn media_access(media: &objc2_av_foundation::AVMediaType, denied: &str) -> Result<(), String> {
+/// time and waiting for the answer; `denied` is the error when it may not. The wait ends early,
+/// with that error, once `stopped` says the capture is no longer wanted: the thread that waits
+/// is joined from the UI thread, which would otherwise freeze until the user answers.
+fn media_access(media: &objc2_av_foundation::AVMediaType, denied: &str, stopped: impl Fn() -> bool) -> Result<(), String> {
     use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice};
     match unsafe { AVCaptureDevice::authorizationStatusForMediaType(media) } {
         AVAuthorizationStatus::Authorized => Ok(()),
@@ -48,7 +50,14 @@ fn media_access(media: &objc2_av_foundation::AVMediaType, denied: &str) -> Resul
             });
             unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(media, &block) };
             // The user may take any time to answer.
-            if rx.recv().unwrap_or(false) { Ok(()) } else { Err(denied.to_owned()) }
+            loop {
+                match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                    Ok(true) => return Ok(()),
+                    Ok(false) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(denied.to_owned()),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if stopped() => return Err(denied.to_owned()),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
         }
         _ => Err(denied.to_owned()),
     }

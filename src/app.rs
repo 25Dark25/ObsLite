@@ -202,6 +202,17 @@ impl CameraDrag {
     }
 }
 
+/// The selected window was closed (see `App::follow_window`).
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+struct WindowGone {
+    /// Until when a new window of the same name is looked for.
+    until: Instant,
+    /// When it is looked for next.
+    next: Instant,
+    /// The sources listed when it was first missed: a new window is one not among them.
+    known: Vec<SourceId>,
+}
+
 /// Process CPU usage as a share of all cores, like the OBS status bar.
 struct CpuMeter {
     last: Option<(Instant, u64)>,
@@ -243,9 +254,8 @@ pub struct App {
     last_drawn: Instant,
     texture: Option<TextureHandle>,
     texture_seq: Option<u64>,
-    /// The selected window was closed: until when a new one of the same name is looked for, and
-    /// when next.
-    window_gone: Option<(Instant, Instant)>,
+    /// The selected window was closed: a new one of the same name is looked for.
+    window_gone: Option<WindowGone>,
     /// macOS lists sources in the background: the listing last read, and whether the saved
     /// source is still to be picked once the first listing is there.
     #[cfg(target_os = "macos")]
@@ -506,8 +516,15 @@ impl App {
             }
             None => {
                 self.selected = self.sources.first().map(|s| s.id);
-                // A region belongs to the source it was drawn on.
-                self.config.region = None;
+                // A region belongs to the source it was drawn on; but a listing that failed (no
+                // Screen Recording permission on macOS) says nothing of whether that one is gone.
+                #[cfg(target_os = "macos")]
+                let failed = capture::listing().1.is_some();
+                #[cfg(not(target_os = "macos"))]
+                let failed = false;
+                if !failed {
+                    self.config.region = None;
+                }
             }
         }
     }
@@ -658,7 +675,16 @@ impl App {
     #[cfg(not(target_os = "linux"))]
     fn follow_window(&mut self, ctx: &egui::Context) -> bool {
         // Only a window that was not there before: not another one already open with that name.
-        let known: Vec<SourceId> = self.sources.iter().map(|s| s.id).collect();
+        // Those listed when the window was first missed: by the next try a listing taken in the
+        // background (macOS) may already hold the new window.
+        let now = Instant::now();
+        let sources = &self.sources;
+        let gone = self.window_gone.get_or_insert_with(|| WindowGone {
+            until: now + Duration::from_secs(2),
+            next: now,
+            known: sources.iter().map(|s| s.id).collect(),
+        });
+        let known = std::mem::take(&mut gone.known);
         self.refresh_source_list();
         let label = self.config.source_label.as_deref();
         let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && !known.contains(&s.id) && Some(s.label.as_str()) == label);
@@ -666,10 +692,10 @@ impl App {
             self.selected = Some(new.id);
             return true;
         }
-        let now = Instant::now();
-        let (until, next) = self.window_gone.get_or_insert((now + Duration::from_secs(2), now));
-        if now < *until {
-            *next = now + Duration::from_millis(250);
+        let gone = self.window_gone.as_mut().expect("set above");
+        gone.known = known;
+        if now < gone.until {
+            gone.next = now + Duration::from_millis(250);
             ctx.request_repaint_after(Duration::from_millis(250));
         } else {
             self.window_gone = None;
@@ -1102,7 +1128,6 @@ impl App {
         self.update_check = Some(UpdateCheck { result: rx, manual });
     }
 
-    /// Background bookkeeping; runs even while the window is minimized.
     /// Takes a listing of sources and applications that finished since the last frame. The
     /// first one picks the saved source and starts what needed the lists; a failed one (the
     /// Screen Recording permission) is said in the status bar.
@@ -1130,6 +1155,7 @@ impl App {
         }
     }
 
+    /// Background bookkeeping; runs even while the window is minimized.
     fn poll(&mut self, ctx: &egui::Context) {
         #[cfg(target_os = "macos")]
         self.read_listing(ctx);
@@ -1323,7 +1349,7 @@ impl App {
                 ),
             }
         }
-        if self.window_gone.is_some_and(|(_, next)| Instant::now() >= next) && self.preview.is_none() {
+        if self.window_gone.as_ref().is_some_and(|w| Instant::now() >= w.next) && self.preview.is_none() {
             self.restart_preview(ctx);
         }
         self.camera_ended();
@@ -3904,7 +3930,7 @@ mod tests {
         {
             assert!(app.window_gone.is_some(), "a new window is not looked for");
             let now = Instant::now();
-            app.window_gone = Some((now, now));
+            app.window_gone = Some(WindowGone { until: now, next: now, known: Vec::new() });
             app.restart_preview(&ctx);
         }
         assert!(app.selected.is_none(), "the closed window is still shown as the source");
