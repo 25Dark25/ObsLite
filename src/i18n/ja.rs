@@ -1,6 +1,8 @@
 //! Japanese.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("General", "一般"),
+    ("Audio", "音声"),
     ("Could not save the settings: {}", "設定を保存できませんでした: {}"),
     ("Could not read the settings: {}. The defaults are used until Obs Lite restarts.", "設定を読み込めませんでした: {}。Obs Lite を再起動するまで既定の設定を使います。"),
     ("Check for updates…", "更新を確認…"),

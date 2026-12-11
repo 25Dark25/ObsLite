@@ -78,6 +78,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A screenshot refuses a file name taken by another save after it was chosen, reporting an
+  error instead of overwriting that file. Saves in the same app still get different names.
+- The General and Audio pages in Settings, and the General heading, now use the chosen language
+  instead of keeping their English/Spanish names.
+- On Linux, rebinding global hotkeys discards errors from the previous portal request. An old
+  failure no longer disables push-to-talk after the replacement binding succeeds.
+- Settings no longer saves a hotkey containing the Windows/Super key as a different hotkey
+  without that modifier. It keeps waiting for a supported combination instead.
+- A long status message or saved-file path no longer pushes the timer and CPU reading beyond
+  the window's edge. The message uses the space left after the indicators and update link.
+- Closing Obs Lite while a recording is being saved waits for the save to finish, even if it
+  takes more than ten seconds, instead of exiting while the MP4 is still being written.
+- If damaged settings cannot be moved to `settings.json.bad`, Obs Lite reports the failure and
+  leaves the original file alone instead of saving over its only copy.
 - On Windows, starting Obs Lite again while it runs (for example minimized to the tray, with no
   taskbar button) brings back the open window instead of starting a second Obs Lite, which used
   twice the resources, could not use the hotkeys and saved its settings over the first one's. A

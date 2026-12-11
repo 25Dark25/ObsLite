@@ -1,6 +1,8 @@
 //! French.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("General", "Général"),
+    ("Audio", "Audio"),
     ("Could not save the settings: {}", "Impossible d’enregistrer les paramètres : {}"),
     ("Could not read the settings: {}. The defaults are used until Obs Lite restarts.", "Impossible de lire les paramètres : {}. Les valeurs par défaut sont utilisées jusqu’au redémarrage d’Obs Lite."),
     ("Check for updates…", "Rechercher des mises à jour…"),
