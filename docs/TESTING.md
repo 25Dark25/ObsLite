@@ -26,6 +26,7 @@ cargo test --locked
 | `media::audio_waiting_for_the_first_keyframe_reports_a_write_failure` | A write failure in audio buffered before the first keyframe fails the recording immediately and is reported at stop even if later writes recover; the partial file is still finalized. |
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
 | `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
+| `win::encoder::a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` | Windows only: when the canvas has not changed, the frame producer queues the last conversion's slot again; a new conversion never takes a slot that is still queued or that the encoder may still be reading, and the queue keeps its limit, also when the encoder falls behind. |
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
@@ -1425,3 +1426,20 @@ builds:
 
 Replacing the texture's pixels (`set_partial`) instead of making it again for each picture was also
 tried, and left out: no difference in these runs.
+2026-12-11, a frame due on an unchanged canvas reuses the last conversion, Windows 11, the same PC,
+release builds, self-tests of 1080p60 with Quick Sync. CPU cycles of each thread from
+`QueryThreadCycleTime`, over 13 s of each run, 3 runs each alternating with `main`:
+
+| Check | Result |
+|---|---|
+| Screen covered by a still grey window, 20 s, millions of cycles a second | `video-frames` (the frame producer): `main` 117.9 / 106.8 / 111.5, this change 4.7 / 6.0 / 5.9. `video-encoder`: `main` 137.1 / 122.3 / 128.4, this change 153.2 / 173.8 / 165.0. The whole process: `main` 454.3 / 391.2 / 402.0 (415.8), this change 330.3 / 369.8 / 366.6 (355.6), about 15 % less. 1097–1098 frames encoded, 0 lagged, in all |
+| A window changing colour every 15 ms over the screen, 20 s | `video-frames`: `main` 114.5 / 118.0 / 108.8, this change 89.7 / 87.3 / 100.1 (it now sleeps straight to the next frame). The whole process: `main` 521.6 / 505.1 / 475.8 (500.8), this change 496.7 / 476.9 / 546.7 (506.8), the same within the noise. 1095–1098 frames encoded, 0 lagged |
+| A window switching between red and blue every 2 s, 12 s self-test, every frame of the file decoded with Media Foundation and its centre read, 3 runs of this change and 3 of `main` | The colour changes every 2.0 s in the file, as on the screen, with no frame left over from the other colour and no gap over 20 ms between frames, the same as `main`; 616–619 frames each |
+| Unit test | See `a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` above |
+| Executable | 8,346,112 bytes (`main`: 8,345,600) |
+| Automated tests and clippy | 198 passed (four ignored) on Windows; clippy clean |
+
+The encoder's thread used somewhat more cycles on the still screen with this change; the process as
+a whole used less. Not verified: NVIDIA and AMD encoders (they get the same surface for several
+frames in a row, as Quick Sync did here, and only read it) and the software encoder outside its
+unit test.

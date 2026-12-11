@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - While recording, the window wakes just after the timer's next second instead of every quarter
   of a second, so it draws about once a second instead of four times when nothing else changes.
   The timer also shows each new second sooner (within about 30 ms instead of up to 250 ms).
+- On Windows, while recording, a frame due when nothing on the screen or the webcam changed since
+  the last one reuses that frame's conversion for the encoder instead of converting the same
+  picture again, and the thread that makes frames sleeps until the next one is due instead of
+  waking every few milliseconds. On a still screen at 1080p60, Obs Lite used about 15 % fewer CPU
+  cycles (about 2.5 % of one core less); the recording is the same.
 
 ### Fixed
 
