@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Settings no longer saves a hotkey containing the Windows/Super key as a different hotkey
+  without that modifier. It keeps waiting for a supported combination instead.
+
 - A long status message or saved-file path no longer pushes the timer and CPU reading beyond
   the window's edge. The message uses the space left after the indicators and update link.
 - Closing Obs Lite while a recording is being saved waits for the save to finish, even if it

@@ -3204,7 +3204,7 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                     wait = KeyWait { row, ..Default::default() };
                     return None;
                 }
-                wait.frame(&i.events, alone)
+                wait.frame(&i.events, alone, i.key_down(egui::Key::SuperLeft) || i.key_down(egui::Key::SuperRight))
             });
             if pressed.is_some() {
                 ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
@@ -3256,10 +3256,18 @@ impl KeyWait {
     /// What a frame's events end the wait with, if they do. A key alone is not taken when a key
     /// whose press went unseen is let go after it in the same frame: let go after the modifier,
     /// but before Windows could be asked whether it is down.
-    fn frame(&mut self, events: &[egui::Event], alone: bool) -> Option<Option<String>> {
+    fn frame(&mut self, events: &[egui::Event], alone: bool, super_down: bool) -> Option<Option<String>> {
+        // egui's modifier flags omit Super on Windows/Linux. It may have been held before
+        // the wait, or pressed and released in this pass: never save a key without it. Keep
+        // reading the releases while refusing a combination, so the next one still works. On a
+        // Mac, Super is Cmd, which the flags do have.
+        let super_used = !cfg!(target_os = "macos") && (super_down || events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::SuperLeft | egui::Key::SuperRight, .. })));
         let place = |key: &egui::Key, physical_key: &Option<egui::Key>| physical_key.unwrap_or(*key);
         for (i, event) in events.iter().enumerate() {
             let Some(end) = self.event(event, alone) else { continue };
+            if super_used && end.is_some() {
+                continue;
+            }
             let later = &events[i + 1..];
             let pressed_later: Vec<egui::Key> = later
                 .iter()
@@ -4517,6 +4525,45 @@ mod tests {
                 assert_eq!(dialog.capturing, Some(row), "still waiting for a combination");
             }
         }
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn a_hotkey_with_super_is_not_saved_without_that_modifier() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for super_key in [egui::Key::SuperLeft, egui::Key::SuperRight] {
+            for held_before in [false, true] {
+                for key in [egui::Key::F9, egui::Key::R] {
+                    let ctx = egui::Context::default();
+                    let mut app = test_app();
+                    app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: None });
+                    let event = |key, pressed, modifiers| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+                    if held_before {
+                        settings_pass(&ctx, &mut app, vec![event(super_key, true, egui::Modifiers::NONE)]);
+                    }
+                    app.settings.as_mut().unwrap().capturing = Some(0);
+                    settings_pass(&ctx, &mut app, Vec::new());
+                    if !held_before {
+                        settings_pass(&ctx, &mut app, vec![event(super_key, true, egui::Modifiers::NONE)]);
+                    }
+                    // egui's modifier flags on Windows/Linux do not include Super.
+                    settings_pass(&ctx, &mut app, vec![event(key, true, egui::Modifiers::CTRL)]);
+                    let dialog = app.settings.as_ref().unwrap();
+                    assert_eq!(dialog.draft.hotkeys.record.as_deref(), Some("Ctrl+Alt+R"), "{super_key:?}, held before: {held_before}, {key:?}");
+                    assert_eq!(dialog.capturing, Some(0));
+                    settings_pass(&ctx, &mut app, vec![event(key, false, egui::Modifiers::CTRL), event(super_key, false, egui::Modifiers::CTRL)]);
+                    settings_pass(&ctx, &mut app, vec![event(key, true, egui::Modifiers::CTRL)]);
+                    let expected = format!("Ctrl+{}", key.name());
+                    assert_eq!(app.settings.as_ref().unwrap().draft.hotkeys.record.as_deref(), Some(expected.as_str()));
+                    assert!(app.settings.as_ref().unwrap().capturing.is_none());
+                }
+            }
+        }
+        // Super and the actual key can be pressed and let go within one window pass.
+        let mut wait = KeyWait::default();
+        let event = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        assert_eq!(wait.frame(&[event(egui::Key::SuperLeft, true), event(egui::Key::F9, true), event(egui::Key::F9, false), event(egui::Key::SuperLeft, false)], false, false), None);
+        assert_eq!(wait.frame(&[event(egui::Key::F9, true)], false, false), Some(Some("F9".into())));
     }
 
     #[test]
