@@ -2129,9 +2129,9 @@ impl App {
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(vec2(130.0, body), Layout::top_down(Align::Min), |ui| {
                         for (page, name) in [
-                            (SettingsPage::General, "General"),
+                            (SettingsPage::General, tr!("General", "General")),
                             (SettingsPage::Output, tr!("Salida", "Output")),
-                            (SettingsPage::Audio, "Audio"),
+                            (SettingsPage::Audio, tr!("Audio", "Audio")),
                             (SettingsPage::Video, tr!("Vídeo", "Video")),
                             (SettingsPage::Hotkeys, tr!("Atajos", "Hotkeys")),
                         ] {
@@ -2304,7 +2304,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
     let grid = |id: &str| egui::Grid::new(id).num_columns(2).spacing([16.0, 10.0]);
     match page {
         SettingsPage::General => {
-            group_title(ui, "General");
+            group_title(ui, tr!("General", "General"));
             grid("general").show(ui, |ui| {
                 ui.label(tr!("Idioma", "Language"));
                 let options: Vec<_> = std::iter::once(None).chain(Language::ALL.map(Some)).collect();
@@ -4194,6 +4194,36 @@ mod tests {
         // Where the window's position is not known, its size still is.
         pass(&mut app, false, false, None, Rect::from_min_size(egui::Pos2::ZERO, vec2(1100.0, 750.0)));
         assert_eq!(app.window_place.map(|w| (w.size, w.maximized)), Some(([1100.0, 750.0], false)));
+    }
+
+    #[test]
+    fn settings_page_names_and_the_general_heading_are_translated() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::Russian);
+        let mut app = test_app();
+        app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::General, capturing: None });
+        let ctx = egui::Context::default();
+        let frame = eframe::Frame::_new_kittest();
+        let mut shapes = Vec::new();
+        for _ in 0..4 {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| app.settings_dialog(ui.ctx(), &frame));
+            output.textures_delta.clear(); // no renderer
+            shapes = output.shapes;
+        }
+        let mut texts = Vec::new();
+        let mut pending: Vec<egui::Shape> = shapes.into_iter().map(|s| s.shape).collect();
+        while let Some(shape) = pending.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => pending.extend(inner),
+                egui::Shape::Text(t) => texts.push(t.galley.text().to_owned()),
+                _ => {}
+            }
+        }
+        i18n::set(Language::Spanish);
+        assert_eq!(texts.iter().filter(|s| *s == "Общие").count(), 2, "the page button and heading: {texts:?}");
+        assert!(texts.iter().any(|s| s == "Аудио"), "the Audio page button: {texts:?}");
+        assert!(!texts.iter().any(|s| s == "General" || s == "Audio"));
     }
 
     #[test]
