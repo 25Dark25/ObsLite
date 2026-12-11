@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 10.5 % instead of 13.7 % of one core in a test with no sound playing, and 14.2 % instead of
   16.2 % with music, with a camera sending 10 pictures a second. Recordings still get every camera
   picture.
+- A preview picture that is the same as the one shown no longer draws the window again. Drawing
+  the window made Windows report a changed screen, even with Obs Lite hidden from capture, so on
+  a still screen the window kept drawing itself at the preview's rate. With the window in view and
+  nothing else moving, Obs Lite now uses about 0.5 % of one core instead of 3.6 % with the
+  preview at 5 fps, and about 2.6 % instead of 23 % at 30 fps.
 
 ### Fixed
 
