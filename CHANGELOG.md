@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A screenshot refuses a file name taken by another save after it was chosen, reporting an
+  error instead of overwriting that file. Saves in the same app still get different names.
 - On Windows, starting Obs Lite again while it runs (for example minimized to the tray, with no
   taskbar button) brings back the open window instead of starting a second Obs Lite, which used
   twice the resources, could not use the hotkeys and saved its settings over the first one's. A
