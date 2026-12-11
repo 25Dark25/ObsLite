@@ -1476,3 +1476,19 @@ open and covered by a still window, not recording:
 Not verified: cameras that send YUY2 or MJPG at the mode chosen, or RGB (left as it was), and a
 camera changing its picture size mid-stream (the colours are set again then; if that fails the
 pictures still come, only a little lighter).
+
+2026-12-11, the webcam's picture put on screen with the screen's, Windows 11, the same PC, release
+builds before the advanced converter (above), a portable copy with the laptop's webcam at the bottom
+right, Display Capture, preview at 5 fps, window open and covered, not recording. Moving screen: a
+window changing colour every 15 ms; still screen: the same window in one colour:
+
+| Check | Result |
+|---|---|
+| Passes of the window a second, from builds that count them, 15 s | Moving screen: `main` 10 (2 runs), this change 5 (3 runs). Still screen: 5 in both (the webcam's own clock) |
+| An earlier try (a camera picture with the screen's only if the last went half an interval before) | Some runs stayed at 10: when the webcam's own clock came due just before each screen picture, the two never met. Now every new screen picture takes the webcam's |
+| CPU of the process, moving screen, 15 s, 3 runs each alternating with `main` | Millions of cycles a second: `main` 333.4 / 358.0 / 345.6, this change 297.9 / 308.5 / 307.0. One core: `main` 11.6 / 11.9 / 13.2 %, this change 9.8 / 10.1 / 10.2 % |
+| Private memory at the end of the same runs | `main` 119-122 MB, this change 122-127 MB (the camera's pictures vary; nothing more is kept) |
+| Automated tests and clippy | 201 passed (five ignored) on Windows; clippy clean |
+
+The webcam sent fewer pictures in the dark room than in the lit one above, so these runs used less
+CPU than those. Not verified: Linux, which uses the same code in the window.
