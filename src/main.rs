@@ -77,7 +77,7 @@ fn main() -> eframe::Result {
 /// `replay`, the last 3 s are also saved from the replay buffer, next to `out.mp4` as
 /// `out-replay.mp4`. With `preview`, preview pictures are made as in the app, 5 a second
 /// (`preview=30` for 30). With `shot`, a screenshot is taken halfway, next to `out.mp4` as
-/// `out-shot.png`. With `region`, a 960×540 region from (480, 270) is recorded; with `webcam`, a
+/// `out-shot.png` (replacing one from an earlier run). With `region`, a 960×540 region from (480, 270) is recorded; with `webcam`, a
 /// magenta 1280×720 webcam sending 30 pictures a second is scaled into the bottom-right corner, as
 /// in a recording. With `window=TEXT`, the first window whose name has TEXT in it is recorded
 /// instead of the monitor.
@@ -164,6 +164,8 @@ fn selftest(args: &[String]) -> Result<(), String> {
     if shot {
         let (width, height, rgba) = session.snapshot()?;
         let path = out.with_file_name(format!("{}-shot.png", out.file_stem().unwrap_or_default().display()));
+        // Replaced on each run, like `out.mp4`: a screenshot never takes a name already used.
+        let _ = std::fs::remove_file(&path);
         capture::write_png(&path, width, height, &rgba)?;
         println!("screenshot: {} ({width}x{height})", path.display());
     }
