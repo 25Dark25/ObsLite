@@ -128,14 +128,17 @@ fn cloaked(window: &Window) -> bool {
     read.is_ok() && cloaked != 0
 }
 
-/// GPU copy of the newest frame. Windows Graphics Capture only delivers frames when
-/// something changes, so a screenshot reads this instead of waiting for the next one.
+/// The newest frame on the GPU. Windows Graphics Capture only delivers frames when something
+/// changes, so a screenshot reads this instead of waiting for the next one. A copy of its frames,
+/// as it reuses its texture for the next one; a duplication's own picture, which lasts.
 #[derive(Clone)]
 pub struct LastFrame {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     texture: ID3D11Texture2D,
     size: Size,
+    /// Our own copy, which the next frame is copied into; otherwise the duplication's picture.
+    copy: bool,
 }
 
 /// State shared between the capture thread, the audio mixer and the UI.
@@ -220,7 +223,7 @@ impl GraphicsCaptureApiHandler for Handler {
     }
 
     fn on_frame_arrived(&mut self, frame: &mut Frame, _control: InternalCaptureControl) -> Result<(), Self::Error> {
-        self.0.frame(frame.device(), frame.device_context(), frame.as_raw_texture())
+        self.0.frame(frame.device(), frame.device_context(), frame.as_raw_texture(), false)
     }
 
     fn on_closed(&mut self) -> Result<(), Self::Error> {
@@ -323,7 +326,7 @@ fn capture_window(window: HWND, options: &WindowOptions, sink: Sink, stop: &Atom
     let mut on_frame: OnFrame = Box::new({
         let (handler, unusable) = (handler.clone(), unusable.clone());
         move |device: &_, context: &_, texture: &_| {
-            let used = handler.lock().0.frame(device, context, texture);
+            let used = handler.lock().0.frame(device, context, texture, true);
             if let Err(e) = &used {
                 *unusable.lock().unwrap() = Some(e.to_string());
             }
@@ -600,15 +603,16 @@ impl Sink {
         Self { flags, next_preview: None, region: None, shrinker: None, no_shrinker: false, staging: None }
     }
 
-    /// Records, keeps for a screenshot and previews a captured picture.
-    fn frame(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, texture: &ID3D11Texture2D) -> Result<(), BoxError> {
+    /// Records, keeps for a screenshot and previews a captured picture; `lasting` when the
+    /// picture stays as it is until the next one (a duplication's), so it is kept without a copy.
+    fn frame(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, texture: &ID3D11Texture2D, lasting: bool) -> Result<(), BoxError> {
         let shared = self.flags.shared.clone();
         shared.frames.fetch_add(1, Ordering::Relaxed);
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { texture.GetDesc(&mut desc) };
         let full = (desc.Width, desc.Height);
         // The screenshot copy and the preview are extras: failing them must not end a recording.
-        let kept = keep_last_frame(&shared, device, context, texture).is_ok();
+        let kept = keep_last_frame(&shared, device, context, texture, lasting).is_ok();
 
         if let Some(rec) = &self.flags.record {
             // Made outside the lock: the window, the mixer and the webcam take it every frame,
@@ -843,7 +847,7 @@ impl Session {
         // exclusive full screen as one frozen picture. It is used where duplication cannot start.
         if let SourceId::Monitor(monitor) = opts.source {
             let mut sink = Sink::new(flags(&opts, &shared));
-            let on_frame = Box::new(move |device: &_, context: &_, texture: &_| sink.frame(device, context, texture));
+            let on_frame = Box::new(move |device: &_, context: &_, texture: &_| sink.frame(device, context, texture, true));
             let repaint = shared.repaint.clone();
             let on_end = Box::new(move || {
                 if let Some(ctx) = repaint {
@@ -940,11 +944,22 @@ fn keep_last_frame(
     device: &ID3D11Device,
     context: &ID3D11DeviceContext,
     source: &ID3D11Texture2D,
+    lasting: bool,
 ) -> windows::core::Result<()> {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
     unsafe { source.GetDesc(&mut desc) };
     let mut last = shared.last_frame.lock().unwrap();
-    if last.as_ref().is_none_or(|l| l.0.size != (desc.Width, desc.Height)) {
+    if lasting {
+        // A whole frame less on the graphics card (8 MB at 1080p, 33 MB at 4K), and no copy of
+        // every frame. Read through the same context, whose lock keeps it whole.
+        if last.as_ref().is_none_or(|l| l.0.texture != *source) {
+            let _ = unsafe { context.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
+            let (device, context, texture) = (device.clone(), context.clone(), source.clone());
+            *last = Some(Com(LastFrame { device, context, texture, size: (desc.Width, desc.Height), copy: false }));
+        }
+        return Ok(());
+    }
+    if last.as_ref().is_none_or(|l| !l.0.copy || l.0.size != (desc.Width, desc.Height) || l.0.device != *device) {
         let size = (desc.Width, desc.Height);
         desc.Usage = D3D11_USAGE_DEFAULT;
         (desc.BindFlags, desc.CPUAccessFlags, desc.MiscFlags) = (0, 0, 0);
@@ -956,7 +971,7 @@ fn keep_last_frame(
         }
         let texture = texture.expect("CreateTexture2D returned no texture");
         let (device, context) = (device.clone(), context.clone());
-        *last = Some(Com(LastFrame { device, context, texture, size }));
+        *last = Some(Com(LastFrame { device, context, texture, size, copy: true }));
     }
     let last = &last.as_ref().expect("set above").0;
     unsafe { last.context.CopyResource(&last.texture, source) };
@@ -1105,10 +1120,10 @@ mod tests {
         let mut sink = Sink::new(Flags { shared: shared.clone(), record: None, fps: 15, preview_interval: Some(Duration::from_millis(67)) });
         let color = || shared.preview.lock().unwrap().as_ref().map(|p| p.rgba.clone());
 
-        sink.frame(&device, &context, &make_texture([255, 0, 0, 255])).unwrap();
+        sink.frame(&device, &context, &make_texture([255, 0, 0, 255]), false).unwrap();
         assert_eq!(color().as_deref(), Some([0, 0, 255, 255].as_slice()));
         shared.preview_hidden.store(true, Ordering::Release);
-        sink.frame(&device, &context, &make_texture([0, 255, 0, 255])).unwrap();
+        sink.frame(&device, &context, &make_texture([0, 255, 0, 255]), false).unwrap();
         assert_eq!(color().as_deref(), Some([0, 0, 255, 255].as_slice()));
         shared.preview_hidden.store(false, Ordering::Release);
         session.refresh_preview_if_needed();
@@ -1118,6 +1133,43 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(color().as_deref(), Some([0, 255, 0, 255].as_slice()));
+    }
+
+    #[test]
+    fn a_lasting_picture_is_kept_without_a_copy_and_never_copied_into() {
+        use windows::Win32::Graphics::Direct3D11::D3D11_SUBRESOURCE_DATA;
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+
+        let Ok((device, context)) = create_d3d_device() else {
+            return eprintln!("skipped, no D3D11 device");
+        };
+        let make_texture = |bgra: [u8; 4]| {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: 1, Height: 1, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, ..Default::default()
+            };
+            let data = D3D11_SUBRESOURCE_DATA { pSysMem: bgra.as_ptr().cast(), SysMemPitch: 4, SysMemSlicePitch: 0 };
+            let mut texture = None;
+            unsafe { device.CreateTexture2D(&desc, Some(&data), Some(&mut texture)) }.unwrap();
+            texture.unwrap()
+        };
+        let shared = Arc::new(Shared::new(None));
+        let session = Session { control: None, shared: shared.clone() };
+        let mut sink = Sink::new(Flags { shared: shared.clone(), record: None, fps: 15, preview_interval: None });
+        let kept = || shared.last_frame.lock().unwrap().as_ref().map(|l| l.0.texture.clone());
+
+        // A duplication's picture: kept as it is.
+        let picture = make_texture([255, 0, 0, 255]);
+        sink.frame(&device, &context, &picture, true).unwrap();
+        assert!(kept() == Some(picture.clone()), "kept without a copy");
+        assert_eq!(session.snapshot().unwrap(), (1, 1, vec![0, 0, 255, 255]));
+        // Then a Windows Graphics Capture frame (a window that stopped filling its screen): copied
+        // into a texture of its own, not into the duplication's picture.
+        sink.frame(&device, &context, &make_texture([0, 255, 0, 255]), false).unwrap();
+        assert!(kept().is_some_and(|k| k != picture));
+        assert_eq!(session.snapshot().unwrap(), (1, 1, vec![0, 255, 0, 255]));
+        let duplicated = LastFrame { device: device.clone(), context: context.clone(), texture: picture, size: (1, 1), copy: false };
+        assert_eq!(read_back(&duplicated).unwrap(), (1, 1, vec![0, 0, 255, 255]), "the duplication's picture is unchanged");
     }
 
     #[test]

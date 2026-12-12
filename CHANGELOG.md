@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1080p60 used about 25 MB less memory in a test (236 MB instead of 261 MB); at 4K the seven
   frames no longer made are about 85 MB. The room for the encoder to fall behind is the same.
 
+- On Windows, a screen being captured is no longer copied a second time on the graphics card
+  for screenshots: the screenshot reads the captured picture itself. In a test on a 1080p screen
+  with an integrated graphics card, Obs Lite used about 8 MB less memory, idle (85 MB instead of
+  93 MB) and recording; on a 4K screen the copy was 33 MB.
+
 ### Fixed
 
 - On Linux, a connection from the camera portal that has already closed is no longer handed to
