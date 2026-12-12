@@ -7,11 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental macOS support, built from source (no signed app): Display and Window Capture and
+  desktop audio through ScreenCaptureKit, the microphone and webcams, H.264 with VideoToolbox and
+  AAC with AudioToolbox, in the same crash-safe MP4 as on the other systems, with the replay
+  buffer, pause, regions and screenshots. Tested only on macOS 27 on a MacBook Air (M4), with its
+  built-in microphone and camera; *Application Audio Capture*, global hotkeys and the menu-bar
+  icon's menu are there but not tested yet. See the README's macOS section.
+
 ### Changed
 
 - The preview pictures made on the CPU (on Linux, and on Windows where the graphics card cannot
   make them) are scaled about 25 % faster, with the same pixels.
-
 - On Windows, the preview pictures are made small on the graphics card, and only the small
   picture is read back, instead of reading the whole screen back and averaging it on the CPU. The
   pixels are the same. With the window open and something moving on the screen, Obs Lite used
@@ -37,13 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.9.10] - 2026-12-12
 
 ### Added
-
-- Experimental macOS support, built from source (no signed app): Display and Window Capture and
-  desktop audio through ScreenCaptureKit, the microphone and webcams, H.264 with VideoToolbox and
-  AAC with AudioToolbox, in the same crash-safe MP4 as on the other systems, with the replay
-  buffer, pause, regions and screenshots. Tested only on macOS 27 on a MacBook Air (M4), with its
-  built-in microphone and camera; *Application Audio Capture*, global hotkeys and the menu-bar
-  icon's menu are there but not tested yet. See the README's macOS section.
 
 - Each release also has its build provenance attestation as a file
   (`obs-lite-<version>.sigstore.json`), to verify the files without asking GitHub for it, and an

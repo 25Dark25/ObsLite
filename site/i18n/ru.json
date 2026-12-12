@@ -39,7 +39,7 @@
   "alt_msi": "Установщик для Windows (.msi, {{MSI_SIZE}})",
   "alt_zip": "Портативная версия для Windows (.zip, {{ZIP_SIZE}})",
   "alt_flatpak": "Linux (Flatpak, {{FLATPAK_SIZE}})",
-  "note_mac": "Obs Lite работает в Windows и Linux; версии для macOS нет.",
+  "note_mac": "Загрузки для macOS нет. Экспериментальную версию для macOS можно собрать из исходного кода на GitHub.",
   "note_mobile": "Obs Lite — программа для компьютеров с Windows и Linux. Откройте эту страницу на ПК, чтобы скачать её.",
   "next_title": "Загрузка началась",
   "next_msi_1": "Откройте <strong>obs-lite-{{VERSION}}-windows-x64.msi</strong>. Программа устанавливается только для вас, без прав администратора.",

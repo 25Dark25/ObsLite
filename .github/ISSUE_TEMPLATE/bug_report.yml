@@ -25,7 +25,7 @@ body:
     id: system
     attributes:
       label: System
-      description: Windows version, or Linux distribution and desktop (GNOME, KDE...), and the graphics card(s).
+      description: Windows version, Linux distribution and desktop (GNOME, KDE...), or macOS version and Mac model, and the graphics card(s).
       placeholder: "Windows 11 24H2, Intel UHD + NVIDIA RTX 4060"
     validations:
       required: true
