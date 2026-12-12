@@ -133,6 +133,8 @@ cargo test --locked
 | `capture::png_round_trips` | Screenshots are valid PNG with the right pixels. |
 | `capture::crop_keeps_only_the_region` | Screenshots are cropped to the region. |
 | `capture::preview_downscale_averages_every_pixel` | The preview averages every source pixel when scaling down, and is an exact copy at full size. |
+| `win::preview::the_graphics_card_averages_exactly_as_the_cpu` | Windows only: the preview picture made on the graphics card (software device, and the real one where there is one) has exactly the pixels the CPU's averaging gives, at sizes that do not divide evenly, at full size, and again after another size. |
+| `win::preview::the_built_in_shaders_are_the_source_compiled` | Windows only: the shader bytes built into the program are the shader's source compiled by the compiler that comes with Windows. |
 | `capture::preview_downscale_matches_the_straightforward_average` | The faster preview scaling gives exactly the same pixels as adding each source pixel one by one, at odd sizes and with padded rows. |
 | `config::region_is_clipped_to_the_source_with_even_sides` | A region survives the source changing size and keeps even sides for H.264. |
 | `app::a_selection_on_the_preview_maps_to_source_pixels` | A rectangle dragged on the preview becomes the right region, and a click selects nothing. |
@@ -1579,3 +1581,23 @@ Not verified for this release: Windows 10, a 60 Hz screen and other graphics car
 screen or other display scales, Linux outside CI (the webcam changes on Linux; the Flatpak is
 built and validated there), a hand test of this build by the owner, and *Update now* from 0.9.9
 to 0.9.10 (only possible once 0.9.10 is published).
+
+2026-12-12, the preview picture made small on the graphics card (Windows), Windows 11, the same PC
+(Intel Core i7-13620H, the screen on its Intel GPU), release builds of `main` and of the change,
+portable copies, Display Capture of the 1920×1080 screen, preview at 5 fps, window open, 15 s,
+3 runs each alternating with `main`; CPU cycles a second (millions):
+
+| Check | Result |
+|---|---|
+| Above a window changing colour every 15 ms, sound off | Process: `main` 120.7 / 135.2 / 142.4, this change 98.5 / 91.7 / 93.8 (about 31 % less). Capture thread: `main` 72.3 / 85.3 / 89.7, this change 30.1 / 26.2 / 27.0. The window's thread rises from about 19 to about 30; most of that seems to be the CPU running slower with less to do (the same work, at a lower clock, counts more cycles), but it stayed so with the CPU's minimum state at 100 %, so part of it is not explained. Private memory 95.7–96.3 MB against 93.2–94.9 MB |
+| Still screen, microphone on (its room noise keeps the meters moving, so the window draws 15 times a second, which makes the screen report changes) | Process: `main` 205.7 / 212.6 / 173.0, this change 169.5 / 154.2 / 146.7. Capture thread: `main` 79.4 / 81.9 / 70.3, this change 25.1 / 26.4 / 24.7. Private memory 93.6–93.9 MB against 91.9–92.0 MB |
+| Recording 1080p60 above the changing window, 2 runs each | Process: `main` 479.6 / 576.5, this change 456.7 / 546.0. Capture thread: `main` 131.5 / 159.6, this change 84.2 / 105.5. Private memory 197.9 / 201.3 MB against 194.0 / 197.1 MB. Each run left an MP4 of 4.2 to 4.3 MB |
+| Window Capture of a 1000×700 window changing colour every 15 ms, 2 runs each | Process: `main` 103.2 / 102.6, this change 83.9 / 78.4. Private memory 86.1–86.4 MB against 90.9–91.1 MB: the picture is not much bigger than the preview, so little memory is saved on the copy read back, and the graphics driver keeps about 2–3 MB once it has prepared a shader (the same with the compiler not loaded at all) |
+| Time for one preview picture (temporary timing in a test build) | About 7 ms of which 5 ms averaging on the CPU, against about 2.8 ms, most of it waiting for the graphics card |
+| The preview of a page of text of 9 to 36 pt and fine lines, screenshots of the window | The text area of the preview is the same, pixel for pixel, as with `main` |
+| Unit test `the_built_in_shaders_are_the_source_compiled` | The shader bytes built into the program are what Windows' compiler (d3dcompiler_47.dll) makes of the shader's source; a first version compiled them when needed, which left about 5 MB of memory behind |
+| Executable | 8,361,984 bytes against 8,355,328 (+6.5 KB) |
+| Automated tests and clippy | 215 passed (five ignored) on Windows; clippy clean |
+
+Not verified: other graphics cards (the unit test also ran on the real Intel one); a graphics card
+that cannot run the shader, where the CPU makes the picture as before.
