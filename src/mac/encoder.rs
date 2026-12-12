@@ -321,10 +321,13 @@ fn h264_session(size: (u32, u32), fps: u32, bitrate: u32, delivery: &Arc<Deliver
         .map(|s| Session(unsafe { CFRetained::from_raw(s) }))
         .ok_or_else(|| format!("{} ({status})", tr!("no se pudo crear el codificador H.264", "could not create the H.264 encoder")))?;
     let s = &session.0;
-    let yes: &CFType = CFBoolean::new(true).as_ref();
     let no: &CFType = CFBoolean::new(false).as_ref();
     unsafe {
-        set_property(s, kVTCompressionPropertyKey_RealTime, yes)?;
+        // Not real time, as in OBS, FFmpeg and HandBrake: with it, at the screen's size (a
+        // 3420×2224 display) a frame took longer than `QUEUED_FRAMES` at 60 fps to come out of
+        // the encoder, so about a quarter of them were dropped. The frames are still timed by
+        // the clock and keep up with it.
+        set_property(s, kVTCompressionPropertyKey_RealTime, no)?;
         set_property(s, kVTCompressionPropertyKey_AllowFrameReordering, no)?;
         set_property(s, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel.as_ref())?;
         set_property(s, kVTCompressionPropertyKey_AverageBitRate, number(bitrate as i64).as_ref())?;
