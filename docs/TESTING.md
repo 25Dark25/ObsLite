@@ -114,7 +114,7 @@ cargo test --locked
 | `i18n::every_table_translates_every_text_with_the_same_holes` | Each translation table has every text of every `tr!` in the source, with the same `{}` holes, and nothing that is no longer used. |
 | `i18n::fill_puts_the_arguments_in_order` / `i18n::a_translated_format_fills_its_holes` | A translated text with `{}` and `{:.1}` holes gets its values in order. |
 | `app::chinese_or_japanese_without_a_font_shows_in_english` | With no system font for Japanese or Chinese, obs-lite shows in English and says why; other languages need no extra font. |
-| `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). |
+| `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). On Windows the font is the system file mapped into memory, not read into it. |
 | `linux::encoder::stretch_fills_the_frame_as_the_resize_does` | Linux only: a frame stretched into the wider canvas matches the bilinear resize of the same picture, and a region stretches from where it starts. |
 | `linux::encoder::stretch_matches_the_resize_on_a_wide_frame` | Linux only: the stretch matches the resize within 2 bytes on a 1350x1080 frame to 1920x1080, on an odd 1351x1081 frame to 1921x1081, on a tall 3840x2400 frame scaled down to 3840x2160, and on a portrait 1440x2560 frame scaled to 3840x2160. |
 | `linux::encoder::a_region_is_copied_and_what_is_missing_is_black` | Linux only: a region (or a shrunk window) is copied into the canvas, padded with black. |
@@ -191,6 +191,7 @@ cargo test --locked
 | `update::an_installer_is_offered_only_from_this_repository_with_a_valid_sha256` | No installer is offered for another version's file, a link outside this repository's release downloads (another site, plain http), or a missing, non-SHA-256, short or uppercase digest. |
 | `update::the_latest_installer_is_downloaded_and_checked` | Windows, ignored by default (needs the network; `cargo test the_latest_installer -- --ignored`): the latest release's installer is downloaded and matches its SHA-256; with a wrong SHA-256 it is refused and no file is left to run. |
 | `update::installed_copies_are_told_apart_from_portable_ones` | A copy in `%LOCALAPPDATA%\Programs\obs-lite` (in any letter case) counts as installed, so the update link offers the installer; anywhere else, a subfolder there included, counts as portable. |
+| `win::sys::a_mapped_file_reads_as_its_bytes` | Windows only: a file mapped into memory reads as its bytes, and can be deleted once unmapped; an empty or missing file is not mapped. |
 | `win::sys::a_second_start_shows_the_first_window_until_it_closes` | Windows only: a second start with the same settings (any case of the path) does not run and asks the first to show its window; once the first is closing, a start runs and the closing one is not asked; a portable copy with other settings runs beside it. |
 | `win::sys::explorer_is_started_from_the_windows_folder_with_the_path_in_quotes` | Windows only: Explorer is started by its full path in the Windows folder, and paths are given to it in quotes, so a comma in a folder name does not cut it. |
 | `win::sys::sha256_matches_the_standard_test_vector` | Windows only: SHA-256 from Windows' own cryptography gives the standard result for "abc". |
@@ -1708,3 +1709,19 @@ cannot make the picture), Windows 11, the same PC, release build, `preview_downs
 | Automated tests and clippy | 218 passed (five ignored) on Windows; clippy clean |
 
 Not verified: the Linux app itself (no Linux PC here); CI runs the tests there.
+
+2026-12-12, the Chinese or Japanese system font mapped into memory instead of read into it, on
+Windows, the same laptop, release builds of `main` and of the change, portable copies, Display
+Capture, preview at 5 fps, alternating, 2 runs each; private memory idle, 15 s after start:
+
+| Check | Result |
+|---|---|
+| Japanese (Yu Gothic) | `main` 106.2 / 106.5 MB, this change 93.6 / 93.5 MB |
+| Simplified Chinese (Microsoft YaHei) | `main` 112.3 / 112.1 MB, this change 93.2 / 93.2 MB |
+| Traditional Chinese (Microsoft JhengHei) | `main` 113.5 / 113.6 MB, this change 93.3 / 93.6 MB |
+| English (no extra font), 1 run each | `main` 93.4 MB, this change 93.7 MB |
+| Screenshot of the whole window in Japanese, `main` against this change | The same pixels except the CPU figure in the status bar |
+| Size of `obs-lite.exe` | The same |
+| Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
+
+Not changed: Linux and macOS still read the font file into memory.

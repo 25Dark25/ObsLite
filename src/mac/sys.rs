@@ -48,7 +48,7 @@ fn first_supported(preferred: impl IntoIterator<Item = String>) -> Language {
 }
 
 /// A system font with the characters of Chinese or Japanese, as the file and the face in it.
-pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
+pub fn cjk_font(language: Language) -> Option<(eframe::egui::epaint::text::Blob, u32)> {
     // Each language's own font first: the same characters are drawn differently in each.
     let files: &[(&str, u32)] = match language {
         Language::Japanese => &[("ヒラギノ角ゴシック W3.ttc", 0), ("Hiragino Sans GB.ttc", 0)],
@@ -57,7 +57,7 @@ pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
         _ => return None,
     };
     let fonts = Path::new("/System/Library/Fonts");
-    files.iter().find_map(|&(file, index)| std::fs::read(fonts.join(file)).ok().map(|bytes| (bytes, index)))
+    files.iter().find_map(|&(file, index)| std::fs::read(fonts.join(file)).ok().map(|bytes| (std::sync::Arc::new(bytes) as _, index)))
 }
 
 /// Files are written where the user chose: nothing is lost when Obs Lite closes.

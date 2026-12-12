@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 1.3 % of one core instead of 7.8 % while covered, 2.1 % instead of 8.0 % with push-to-talk
   waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now also wakes the
   window for a sound too quiet to show at 100 %.
+- On Windows, in Chinese or Japanese, the system font with those characters is mapped into
+  memory instead of read into it whole, so only the parts drawn are loaded: Obs Lite used 13 MB
+  less memory in Japanese and 19 to 20 MB less in Chinese in a test, the same as in English.
 
 ### Fixed
 
