@@ -3,12 +3,11 @@
 //! Windows Graphics Capture only delivers frames when the screen changes, so the capture side
 //! (and the webcam) just draw into a GPU "canvas" texture. Like OBS's video thread, a producer
 //! thread converts the canvas to NV12 at the output size every 1/fps of recording time and
-//! queues it; the hardware encoder of the same GPU takes frames from the queue, and the
-//! encoded packets are written to the MP4 (see `mf`). Pausing leaves the time out of the file
+//! queues it; the hardware encoder of the same GPU takes frames from the queue (see `mf`), and
+//! the encoded packets are written to the MP4 (see `fmp4`). Pausing leaves the time out of the file
 //! only (see `media::Outputs`), so the replay buffer goes on.
 
 use std::collections::VecDeque;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,15 +21,15 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11Query, ID3D11RenderTargetView, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
-use windows::Win32::Media::MediaFoundation::IMFMediaType;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{BOOL, Interface};
 
 use crate::camera::{self, PixelRect, Place};
 use crate::capture::{Placement, placement};
 use crate::i18n::tr;
-use crate::media::{self, Clock, Muxer, Packet, TICKS_PER_SECOND};
-use super::mf::{Aac, Converter, H264, Media, Mp4, Scaler, VideoEvent};
+use crate::fmp4::{Format, Mp4};
+use crate::media::{self, Clock, TICKS_PER_SECOND};
+use super::mf::{AAC_BITRATE, Aac, Converter, H264, Media, Scaler, VideoEvent};
 pub use super::mf::list_hardware_encoders_early;
 
 /// Queued NV12 frames (200 ms at 60 fps, about 3 MB each at 1080p), made as they are first
@@ -68,27 +67,8 @@ pub struct Com<T>(pub T);
 unsafe impl<T> Send for Com<T> {}
 unsafe impl<T> Sync for Com<T> {}
 
-pub type Outputs = media::Outputs<Com<Mp4>>;
-pub type PendingFile = media::PendingFile<Com<Mp4>>;
-
-/// The MP4 writer of Media Foundation, for the shared outputs (`media`).
-impl Muxer for Com<Mp4> {
-    type Format = Com<IMFMediaType>;
-
-    fn create(path: &Path, video: &Self::Format, audio: Option<&Self::Format>, start: i64) -> Result<Self, String> {
-        // Replays are saved from a thread of their own.
-        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        Mp4::create(path, &video.0, audio.map(|a| &a.0), start).map(Com).map_err(|e| e.to_string())
-    }
-
-    fn write(&self, video: bool, packet: &Packet) -> Result<(), String> {
-        self.0.write(video, packet).map_err(|e| e.to_string())
-    }
-
-    fn finish(self) -> Result<(), String> {
-        self.0.finish().map_err(|e| e.to_string())
-    }
-}
+pub type Outputs = media::Outputs<Mp4>;
+pub type PendingFile = media::PendingFile<Mp4>;
 
 /// The picture being recorded: capture plus webcam, at the capture (or region) size.
 struct Canvas {
@@ -282,11 +262,7 @@ impl Encoder {
             .map_err(|e| tr!("no se pudo iniciar el codificador H.264: {}", "could not start the H.264 encoder: {}", e))?;
         let encoder_name = h264.name.clone();
         let aac = if s.audio { Some(Aac::new().map_err(|e| e.to_string())?) } else { None };
-        let audio_format = match &aac {
-            Some(aac) => Some(Com(aac.output_type().map_err(|e| e.to_string())?)),
-            None => None,
-        };
-        outputs.lock().unwrap().set_audio_format(audio_format);
+        outputs.lock().unwrap().set_audio_format(aac.as_ref().map(|_| Format::aac(AAC_BITRATE)));
         let canvas = create_canvas(device, s.input, s.output).map_err(|e| e.to_string())?;
         let inner = Arc::new(Inner {
             canvas,
@@ -713,7 +689,7 @@ fn encode_video(inner: &Inner, h264: Com<H264>) {
                 }
             },
             VideoEvent::HaveOutput => match h264.pull() {
-                Ok(Some(packet)) => inner.output.lock().unwrap().video(packet, || h264.output_type().map(Com).map_err(|e| e.to_string())),
+                Ok(Some(packet)) => inner.output.lock().unwrap().video(packet, || h264.format()),
                 Ok(None) => {}
                 // Asking again would fail the same way, forever on the software encoder.
                 Err(e) => {

@@ -65,8 +65,8 @@ impl Storage for io::Cursor<Vec<u8>> {
 }
 
 /// The start-up repair of a file held in memory, for the fuzz target in `fuzz/` (which builds
-/// with `--cfg fuzzing`) and the macOS writer's tests.
-#[cfg(any(fuzzing, all(test, target_os = "macos")))]
+/// with `--cfg fuzzing`) and the tests of our own writer (`fmp4`).
+#[cfg(any(fuzzing, all(test, any(windows, target_os = "macos"))))]
 pub fn repair_in_memory(file: Vec<u8>) -> io::Result<bool> {
     convert(&mut io::Cursor::new(file), true)
 }
@@ -1199,7 +1199,8 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn a_recording_open_for_writing_elsewhere_is_not_repaired() {
-        // Media Foundation takes no lock on the file it writes: being open for writing is the sign.
+        // On Windows our writer takes no lock on the file it writes (nor did Media Foundation's):
+        // being open for writing is the sign.
         let (original, _, _) = fragmented();
         let path = std::env::temp_dir().join(format!("obs-lite-open-{}.mp4", std::process::id()));
         std::fs::write(&path, &original).unwrap();

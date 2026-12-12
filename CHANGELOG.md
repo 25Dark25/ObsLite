@@ -49,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, in Chinese or Japanese, the system font with those characters is mapped into
   memory instead of read into it whole, so only the parts drawn are loaded: Obs Lite used 13 MB
   less memory in Japanese and 19 to 20 MB less in Chinese in a test, the same as in English.
+- On Windows, Obs Lite writes the MP4 files itself, as it already did on macOS, instead of
+  through Media Foundation's MP4 writer. Each saved replay left Media Foundation holding on to
+  memory until the replay buffer was turned off: in a test with a 2-minute replay buffer, Obs
+  Lite used 279 MB after four saves instead of 372 MB, and at most 279 MB while saving instead of
+  392 MB. Recording uses 2 to 3 MB less memory and the same CPU; the files are the same size.
 
 ### Fixed
 

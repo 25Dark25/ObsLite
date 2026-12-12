@@ -6,7 +6,6 @@ pub mod audio;
 pub mod camera;
 pub mod capture;
 pub mod encoder;
-mod fmp4;
 pub mod hotkeys;
 mod sck;
 pub mod sys;

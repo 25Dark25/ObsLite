@@ -8,6 +8,8 @@ mod camera;
 mod capture;
 mod config;
 mod media;
+#[cfg(any(windows, target_os = "macos"))]
+mod fmp4;
 mod mp4;
 mod hotkeys;
 mod tray;
