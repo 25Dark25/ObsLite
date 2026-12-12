@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 1.3 % of one core instead of 7.8 % while covered, 2.1 % instead of 8.0 % with push-to-talk
   waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now also wakes the
   window for a sound too quiet to show at 100 %.
+- On Windows, the frames waiting for the hardware encoder are made as they are needed, instead of
+  twelve at the start of every recording: while the encoder keeps up, five are used. Recording
+  1080p60 used about 25 MB less memory in a test (236 MB instead of 261 MB); at 4K the seven
+  frames no longer made are about 85 MB. The room for the encoder to fall behind is the same.
+- On Windows, a screen being captured is no longer copied a second time on the graphics card
+  for screenshots: the screenshot reads the captured picture itself. In a test on a 1080p screen
+  with an integrated graphics card, Obs Lite used about 8 MB less memory, idle (85 MB instead of
+  93 MB) and recording; on a 4K screen the copy was 33 MB.
 - The window's font atlas is made at most 4096 pixels wide instead of as wide as the graphics
   card allows (16384 on many), which wasted part of every row it added: about 1.2 MB less memory
   idle in a test.

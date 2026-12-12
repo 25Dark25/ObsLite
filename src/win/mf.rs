@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::mem::ManuallyDrop;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{E_FAIL, LUID, RECT};
 use windows::Win32::Graphics::Direct3D11::{
@@ -152,11 +152,15 @@ impl Processor {
     }
 }
 
-/// Converts the BGRA canvas into NV12 textures at the output size, on the GPU.
+/// Converts the BGRA canvas into NV12 textures at the output size, on the GPU. A texture is made
+/// the first time its slot is used: while the encoder keeps up only a few are, and each is 3 MB
+/// at 1080p, 12 MB at 4K.
 pub struct Converter {
     processor: Processor,
+    device: ID3D11Device,
+    output: (u32, u32),
     input: ID3D11VideoProcessorInputView,
-    outputs: Vec<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
+    outputs: Vec<OnceLock<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>>,
 }
 
 impl Converter {
@@ -170,22 +174,30 @@ impl Converter {
             processor.context.VideoProcessorSetOutputColorSpace(&processor.processor, &bt709_limited);
         }
         let input = processor.input_view(canvas)?;
-        let mut outputs = Vec::with_capacity(count);
-        for _ in 0..count {
-            let texture = nv12_texture(device, output)?;
-            let view = processor.output_view(&texture)?;
-            outputs.push((texture, view));
+        let converter = Self { processor, device: device.clone(), output, input, outputs: (0..count).map(|_| OnceLock::new()).collect() };
+        // The first one now: a card that cannot make them fails the recording as it starts.
+        converter.slot(0)?;
+        Ok(converter)
+    }
+
+    /// Output texture `slot` and its view, made if it was never used.
+    fn slot(&self, slot: usize) -> Result<&(ID3D11Texture2D, ID3D11VideoProcessorOutputView)> {
+        if let Some(made) = self.outputs[slot].get() {
+            return Ok(made);
         }
-        Ok(Self { processor, input, outputs })
+        let texture = nv12_texture(&self.device, self.output)?;
+        let view = self.processor.output_view(&texture)?;
+        Ok(self.outputs[slot].get_or_init(|| (texture, view)))
     }
 
     /// Converts the canvas into output texture `slot`.
     pub fn convert(&self, slot: usize) -> Result<()> {
-        self.processor.blit(&self.input, &self.outputs[slot].1)
+        self.processor.blit(&self.input, &self.slot(slot)?.1)
     }
 
+    /// Output texture `slot`, once something was converted into it.
     pub fn texture(&self, slot: usize) -> &ID3D11Texture2D {
-        &self.outputs[slot].0
+        &self.outputs[slot].get().expect("a slot is converted into before its texture is used").0
     }
 }
 
