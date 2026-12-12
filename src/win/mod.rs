@@ -7,5 +7,6 @@ mod duplication;
 pub mod encoder;
 pub mod hotkeys;
 mod mf;
+mod nv12;
 mod preview;
 pub mod sys;

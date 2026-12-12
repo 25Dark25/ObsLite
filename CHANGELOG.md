@@ -49,6 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, in Chinese or Japanese, the system font with those characters is mapped into
   memory instead of read into it whole, so only the parts drawn are loaded: Obs Lite used 13 MB
   less memory in Japanese and 19 to 20 MB less in Chinese in a test, the same as in English.
+- On Windows, when a recording is the screen's size, the picture is turned into the encoder's
+  format by two small shaders on the graphics card, as OBS Studio does, instead of the graphics
+  card's video processor, which took about 35 MB of memory. Recording 1080p60 used 208 to 213 MB
+  instead of 242 to 248 MB in a test, and the replay buffer 220 to 223 MB instead of 255 to
+  259 MB; the graphics card did less work, and the picture is the same. A recording of another
+  size is still scaled by the video processor, as is a card whose shaders draw it wrong.
 
 ### Fixed
 

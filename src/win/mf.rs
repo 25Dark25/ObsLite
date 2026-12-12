@@ -45,6 +45,7 @@ use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, HSTRING, Interface, Result};
 
+use super::nv12::{Planes, Shaders};
 use crate::media::{Packet, TICKS_PER_SECOND};
 
 pub const AUDIO_RATE: u32 = 48_000;
@@ -152,47 +153,80 @@ impl Processor {
     }
 }
 
-/// Converts the BGRA canvas into NV12 textures at the output size, on the GPU. A texture is made
-/// the first time its slot is used: while the encoder keeps up only a few are, and each is 3 MB
-/// at 1080p, 12 MB at 4K.
+/// Converts the BGRA canvas into NV12 textures at the output size, on the GPU: with our own
+/// shaders where the size stays the same (see `nv12`), else with the video processor, which also
+/// scales. A texture is made the first time its slot is used: while the encoder keeps up only a
+/// few are, and each is 3 MB at 1080p, 12 MB at 4K.
 pub struct Converter {
-    processor: Processor,
+    by: By,
     device: ID3D11Device,
     output: (u32, u32),
-    input: ID3D11VideoProcessorInputView,
-    outputs: Vec<OnceLock<(ID3D11Texture2D, ID3D11VideoProcessorOutputView)>>,
+    outputs: Vec<OnceLock<(ID3D11Texture2D, Target)>>,
+}
+
+enum By {
+    Shaders(Shaders),
+    Processor(Processor, ID3D11VideoProcessorInputView),
+}
+
+/// Where a slot's texture is drawn into, for the way the converter draws.
+enum Target {
+    Planes(Planes),
+    Processor(ID3D11VideoProcessorOutputView),
 }
 
 impl Converter {
     pub fn new(device: &ID3D11Device, canvas: &ID3D11Texture2D, input: (u32, u32), output: (u32, u32), count: usize) -> Result<Self> {
-        let processor = Processor::new(device, input, output)?;
-        // Full-range RGB in; BT.709 limited-range YCbCr out (what players expect for HD).
-        let rgb_full = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 };
-        let bt709_limited = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: (1 << 2) | (1 << 4) };
-        unsafe {
-            processor.context.VideoProcessorSetStreamColorSpace(&processor.processor, 0, &rgb_full);
-            processor.context.VideoProcessorSetOutputColorSpace(&processor.processor, &bt709_limited);
-        }
-        let input = processor.input_view(canvas)?;
-        let converter = Self { processor, device: device.clone(), output, input, outputs: (0..count).map(|_| OnceLock::new()).collect() };
+        let shaders = if input == output { Shaders::new(device, canvas, output) } else { None };
+        Self::with(device, canvas, input, output, count, shaders)
+    }
+
+    /// With `shaders`, or the video processor if none.
+    fn with(device: &ID3D11Device, canvas: &ID3D11Texture2D, input: (u32, u32), output: (u32, u32), count: usize, shaders: Option<Shaders>) -> Result<Self> {
+        let by = match shaders {
+            Some(shaders) => By::Shaders(shaders),
+            None => {
+                let processor = Processor::new(device, input, output)?;
+                // Full-range RGB in; BT.709 limited-range YCbCr out (what players expect for HD).
+                let rgb_full = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 };
+                let bt709_limited = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: (1 << 2) | (1 << 4) };
+                unsafe {
+                    processor.context.VideoProcessorSetStreamColorSpace(&processor.processor, 0, &rgb_full);
+                    processor.context.VideoProcessorSetOutputColorSpace(&processor.processor, &bt709_limited);
+                }
+                let input = processor.input_view(canvas)?;
+                By::Processor(processor, input)
+            }
+        };
+        let converter = Self { by, device: device.clone(), output, outputs: (0..count).map(|_| OnceLock::new()).collect() };
         // The first one now: a card that cannot make them fails the recording as it starts.
         converter.slot(0)?;
         Ok(converter)
     }
 
-    /// Output texture `slot` and its view, made if it was never used.
-    fn slot(&self, slot: usize) -> Result<&(ID3D11Texture2D, ID3D11VideoProcessorOutputView)> {
+    /// Output texture `slot` and its target, made if it was never used.
+    fn slot(&self, slot: usize) -> Result<&(ID3D11Texture2D, Target)> {
         if let Some(made) = self.outputs[slot].get() {
             return Ok(made);
         }
         let texture = nv12_texture(&self.device, self.output)?;
-        let view = self.processor.output_view(&texture)?;
-        Ok(self.outputs[slot].get_or_init(|| (texture, view)))
+        let target = match &self.by {
+            By::Shaders(shaders) => Target::Planes(shaders.planes(&self.device, &texture)?),
+            By::Processor(processor, _) => Target::Processor(processor.output_view(&texture)?),
+        };
+        Ok(self.outputs[slot].get_or_init(|| (texture, target)))
     }
 
     /// Converts the canvas into output texture `slot`.
     pub fn convert(&self, slot: usize) -> Result<()> {
-        self.processor.blit(&self.input, &self.slot(slot)?.1)
+        match (&self.by, &self.slot(slot)?.1) {
+            (By::Shaders(shaders), Target::Planes(planes)) => {
+                shaders.convert(planes);
+                Ok(())
+            }
+            (By::Processor(processor, input), Target::Processor(view)) => processor.blit(input, view),
+            _ => unreachable!("each slot's target is made for the converter's way"),
+        }
     }
 
     /// Output texture `slot`, once something was converted into it.
@@ -817,7 +851,7 @@ mod tests {
 
     /// A hardware D3D11 device and a BGRA canvas with its converter, or `None` without a GPU
     /// video processor (a CI runner, for one).
-    unsafe fn gpu(size: (u32, u32)) -> Option<(ID3D11Device, Converter)> {
+    unsafe fn gpu(size: (u32, u32)) -> Option<(ID3D11Device, ID3D11Texture2D, Converter)> {
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
             let mut device = None;
@@ -839,8 +873,14 @@ mod tests {
             };
             let mut canvas = None;
             device.CreateTexture2D(&desc, None, Some(&mut canvas)).ok()?;
-            match Converter::new(&device, &canvas?, size, size, 1) {
-                Ok(converter) => Some((device, converter)),
+            let canvas = canvas?;
+            // The video processor too, not only the shaders: the encoder tests need a GPU that has one.
+            if let Err(e) = Processor::new(&device, size, size) {
+                eprintln!("skipped, no GPU video processor: {e}");
+                return None;
+            }
+            match Converter::new(&device, &canvas, size, size, 1) {
+                Ok(converter) => Some((device, canvas, converter)),
                 Err(e) => {
                     eprintln!("skipped, no GPU video processor: {e}");
                     None
@@ -875,7 +915,7 @@ mod tests {
         const FRAMES: i64 = 10;
         unsafe {
             let media = Media::start().unwrap();
-            let Some((device, converter)) = gpu(SIZE) else { return };
+            let Some((device, _, converter)) = gpu(SIZE) else { return };
             let activate = software_encoders().unwrap().into_iter().next().expect("no software H.264 encoder");
             let h264 = H264::open(&device, &activate, false, SIZE, 30, 1_000_000).unwrap();
             let packets = encode(&h264, &converter, FRAMES, 30);
@@ -883,6 +923,30 @@ mod tests {
             assert!(packets[0].key);
             assert!(h264.output_type().is_ok());
             drop((h264, converter, media));
+        }
+    }
+
+    /// The shaders give the picture the video processor gave, on a picture of every colour next to
+    /// every other: the same but for rounding. Skipped where there is no GPU video processor (a CI
+    /// runner, for one).
+    #[test]
+    fn the_shaders_draw_what_the_video_processor_drew() {
+        use super::super::nv12::{noise, read};
+        const SIZE: (u32, u32) = (640, 360);
+        unsafe {
+            let Some((device, canvas, ours)) = gpu(SIZE) else { return };
+            let (width, height) = (SIZE.0 as usize, SIZE.1 as usize);
+            let bgra = noise(SIZE);
+            device.GetImmediateContext().unwrap().UpdateSubresource(&canvas, 0, None, bgra.as_ptr().cast(), SIZE.0 * 4, 0);
+            assert!(matches!(ours.by, By::Shaders(_)), "no shaders on this card");
+            let theirs = Converter::with(&device, &canvas, SIZE, SIZE, 1, None).unwrap();
+            let [a, b] = [&ours, &theirs].map(|converter| {
+                converter.convert(0).unwrap();
+                read(&device, converter.texture(0), SIZE).unwrap()
+            });
+            let most = |range: std::ops::Range<usize>| range.map(|i| a[i].abs_diff(b[i])).max().unwrap();
+            assert!(most(0..width * height) <= 1, "luma differs");
+            assert!(most(width * height..a.len()) <= 1, "chroma differs");
         }
     }
 
@@ -912,10 +976,10 @@ mod tests {
         unsafe {
             let media = Media::start().unwrap();
             // Measures; the devices below come and go.
-            let Some((probe, _)) = gpu((64, 64)) else { return };
+            let Some((probe, ..)) = gpu((64, 64)) else { return };
             let mut used = Vec::new();
             for _ in 0..5 {
-                let (device, converter) = gpu(SIZE).unwrap();
+                let (device, _, converter) = gpu(SIZE).unwrap();
                 let Some(activate) = hardware_encoders(&device).unwrap_or_default().into_iter().next() else {
                     eprintln!("skipped, no hardware H.264 encoder");
                     return;

@@ -1777,3 +1777,27 @@ Capture, preview at 5 fps, alternating, 2 runs each; private memory idle, 15 s a
 | Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
 
 Not changed: Linux and macOS still read the font file into memory.
+
+2026-12-12, the canvas converted to NV12 by two pixel shaders instead of the video processor when
+the recording is the screen's size, Windows 11, the same laptop (Intel UHD, Quick Sync), release
+builds of `main` and of the change, portable copies, Display Capture 1920×1080 at 60 fps, High
+quality, preview at 5 fps, alternating:
+
+| Check | Result |
+|---|---|
+| Private memory after 20 s recording with the hotkey, 5 runs of `main`, 5 of this change | `main` 242.2 / 247.1 / 244.3 / 244.8 / 248.1 MB, this change 210.3 / 208.3 / 212.6 / 208.3 / 212.6 MB |
+| Private memory after 30 s with the 2-minute replay buffer on, 4 runs each | `main` 255.2 / 255.8 / 255.0 / 258.5 MB, this change 219.5 / 220.1 / 222.9 / 219.5 MB |
+| GPU engines of the process (`GPU Engine` running time), 15 s recording a window changing colour every 30 ms, 3 runs each | `main` 3D 4.1 / 3.7 / 4.2 % and video processing 5.1 / 5.0 / 5.9 %; this change 3D 5.7 / 5.7 / 5.6 % and no video processing. The encoder's engine 20–25 % in both |
+| CPU of the process, the same runs, millions of cycles a second | `main` 500.2 / 423.8 / 432.2, this change 432.9 / 429.1 / 457.3, the same within the noise |
+| A still screen of text, stripes and red and blue blocks recorded 6 s by each, frame 120 of each file decoded with Media Foundation and compared | Luma the same in every pixel; chroma at most 3 apart (mean 0.006); zoomed crops of the text and of a red edge look the same |
+| A 6 s recording and a 20 s replay saved with this change, every frame decoded with Media Foundation | 592 and 1194 frames, 1920×1080, none out of order, no errors |
+| Unit tests | The shaders' output read back equals a Rust reference to the byte on the software device (WARP) and on the graphics card; against the video processor, on random pixels, every value at most 1 apart; the built-in shader bytes are checked against the source compiled again |
+| Size of `obs-lite.exe` | 8,390,656 bytes (`main`: 8,381,952) |
+| Automated tests and clippy | 228 passed (five ignored) on Windows; clippy clean |
+
+Chroma is taken as Intel's video processor takes it (the left column of each pair, the two rows
+averaged), so that the picture stays the same; averaging three columns, as OBS Studio does, was
+tried and left out, as it darkened the 2 pixels next to a sharp colour edge. Not verified: NVIDIA
+and AMD cards (their video processor may have taken chroma differently; the shaders are the same
+on any card, checked by reading back a small picture once when a recording starts), and recordings
+scaled to another size, which still use the video processor.
