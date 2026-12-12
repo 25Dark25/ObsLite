@@ -165,6 +165,7 @@ cargo test --locked
 | `audio::denoiser_keeps_silence_silent` | Noise suppression adds nothing to silence. |
 | `audio::only_sound_after_silence_wakes_the_ui` | An input wakes the window only when it goes from silence (below −60 dB) to sound as its meter shows it: never while muted (or waiting for push-to-talk), not for a sound turned down below the floor, and for a quiet sound turned up above it. |
 | `app::meters_out_of_sight_stay_at_silence` | While the window is hidden or covered, an input making sound leaves its meter at silence (so the window does not draw 15 times a second); in sight, the sound shows. |
+| `app::the_window_asks_for_textures_at_most_4096_wide` | The window tells egui that textures can be at most 4096 pixels wide, or less if the graphics card says so, so the font atlas is not made as wide as 16384. |
 | `audio::an_ended_input_leaves_both_meters_silent` | An audio capture thread that ends normally or with a device error clears both stereo meters, while keeping the error available to the interface. |
 | `audio::an_unexpected_clean_audio_exit_is_reported_for_retry` / `audio::stopping_an_audio_input_does_not_report_a_failure` | A capture ending without being stopped reports an input error even on success (Linux EOS), allowing the existing retry path to reopen it; a requested stop is quiet, including a teardown error. |
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
@@ -1744,3 +1745,18 @@ of `main` and of the change, portable copies, Display Capture, preview at 5 fps,
 Not verified: NVIDIA and AMD hardware encoders (here the screen is on the Intel card, so its
 encoder is used). The protection of the last four frames the encoder took is unchanged; before,
 slots were also reused only after all twelve had been, which these encoders did not need.
+
+2026-12-12, egui's textures (its font atlas) at most 4096 pixels wide, Windows 11, the same laptop
+(Intel UHD, which allows 16384), release builds of `main` and of the change, portable copies,
+Display Capture, preview at 5 fps, English, alternating:
+
+| Check | Result |
+|---|---|
+| Private memory idle, 15 s after start, 3 runs each | `main` 93.6 / 93.2 / 93.5 MB, this change 92.3 / 92.0 / 92.3 MB; the memory our code allocates 4.2 against 2.7 MB |
+| Japanese, 2 runs each (a temporary build with the same limit) | `main` 106.6 / 106.8 MB, the limit 105.8 / 105.4 MB |
+| Screenshot of the whole window, `main` against this change | The same pixels except the CPU figure in the status bar (0.2 % against 0.0 %) |
+| Size of `obs-lite.exe` | The same |
+| Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
+
+The preview is no longer asked wider than 4096 pixels (only reached with the window maximized on
+a screen wider than 4K).

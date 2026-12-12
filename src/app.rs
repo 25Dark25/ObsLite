@@ -1656,7 +1656,7 @@ impl App {
         // drawn. (Without Stretch the two widths are the same.)
         let (_, source_pixels) = preview_canvas(rect, ui.ctx().pixels_per_point(), source, picture);
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
-            session.shared.preview_width.store(source_pixels, Ordering::Relaxed);
+            session.shared.preview_width.store(source_pixels.min(MAX_TEXTURE_SIDE), Ordering::Relaxed);
         }
         painter.rect_filled(canvas, 0.0, Color32::BLACK);
         if !self.config.preview && !self.picking_region && self.selected.is_some() {
@@ -2558,7 +2558,16 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
     }
 }
 
+/// The widest texture the window asks for. egui makes its font atlas as wide as the graphics card
+/// allows (16384 on many): narrower, it wastes less of the rows it adds as it grows (about 1.5 MB
+/// less memory). A preview wider than this is not asked for.
+const MAX_TEXTURE_SIDE: usize = 4096;
+
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        raw_input.max_texture_side = Some(raw_input.max_texture_side.map_or(MAX_TEXTURE_SIDE, |side| side.min(MAX_TEXTURE_SIDE)));
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
         self.save_changed_settings();
@@ -4961,6 +4970,18 @@ mod tests {
         assert_eq!(repaint_interval(Some(ms(5_000)), &[0.0; 3]), ms(1_020));
         assert_eq!(repaint_interval(Some(ms(4_995)), &[0.0; 3]), ms(25), "the recording a little behind");
         assert_eq!(repaint_interval(Some(ms(5_250)), &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
+    }
+
+    #[test]
+    fn the_window_asks_for_textures_at_most_4096_wide() {
+        use eframe::App as _;
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        for (card, asked) in [(Some(16384), 4096), (Some(2048), 2048), (None, 4096)] {
+            let mut input = egui::RawInput { max_texture_side: card, ..Default::default() };
+            app.raw_input_hook(&ctx, &mut input);
+            assert_eq!(input.max_texture_side, Some(asked), "{card:?}");
+        }
     }
 
     #[test]
