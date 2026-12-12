@@ -9,7 +9,6 @@
 //! recording's size, on the GPU too; the webcam is then written over its own small rectangle.
 
 use std::ffi::c_void;
-use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,11 +46,11 @@ use objc2_video_toolbox::{
     kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
 };
 
-use super::fmp4::{self, Format};
+use crate::fmp4::{Format, Mp4};
 use crate::audio::{CHANNELS, SAMPLE_RATE};
 use crate::camera::{self, PixelRect, Place};
 use crate::i18n::tr;
-use crate::media::{self, Clock, Muxer, Packet, TICKS_PER_SECOND};
+use crate::media::{self, Clock, Packet, TICKS_PER_SECOND};
 
 pub type Outputs = media::Outputs<Mp4>;
 pub type PendingFile = media::PendingFile<Mp4>;
@@ -149,7 +148,7 @@ impl Encoder {
         let name = if hardware { "VideoToolbox H.264 (hardware)" } else { "VideoToolbox H.264 (software)" }.to_owned();
         let audio = if s.audio {
             let aac = Aac::new()?;
-            outputs.lock().unwrap().set_audio_format(Some(Format::Audio { config: aac_config(), bitrate: AAC_BITRATE }));
+            outputs.lock().unwrap().set_audio_format(Some(Format::aac(AAC_BITRATE)));
             Some(Mutex::new(aac))
         } else {
             None
@@ -600,10 +599,6 @@ fn paste(rows: &mut [u8], stride: usize, rect: PixelRect, pixels: &[u8]) {
 
 /// AAC-LC, 48 kHz stereo: the AudioSpecificConfig, so the file's audio stream can be declared
 /// before the first packet arrives.
-fn aac_config() -> Vec<u8> {
-    vec![0x11, 0x90]
-}
-
 /// An AAC encoder fed 16-bit stereo PCM, which hands back whole packets.
 struct Aac {
     converter: AudioConverterRef,
@@ -772,52 +767,6 @@ impl Aac {
 impl Drop for Aac {
     fn drop(&mut self) {
         unsafe { AudioConverterDispose(self.converter) };
-    }
-}
-
-/// The MP4 writer (`fmp4`), for the shared outputs.
-pub struct Mp4 {
-    writer: Mutex<Option<fmp4::Writer>>,
-    path: PathBuf,
-    /// Why writing failed, once it has: nothing more is written.
-    failed: Mutex<Option<String>>,
-}
-
-impl Muxer for Mp4 {
-    type Format = Format;
-
-    fn create(path: &Path, video: &Format, audio: Option<&Format>, start: i64) -> Result<Self, String> {
-        // Locked while the file is written (see `mp4::repair`); a header that cannot be written
-        // leaves no empty file behind.
-        let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
-        let _ = file.try_lock();
-        let writer = fmp4::Writer::new(file, video, audio, start).map_err(|e| {
-            let _ = std::fs::remove_file(path);
-            e.to_string()
-        })?;
-        Ok(Self { writer: Mutex::new(Some(writer)), path: path.to_owned(), failed: Mutex::new(None) })
-    }
-
-    fn write(&self, video: bool, packet: &Packet) -> Result<(), String> {
-        let mut failed = self.failed.lock().unwrap();
-        if let Some(e) = failed.as_ref() {
-            return Err(e.clone());
-        }
-        let mut writer = self.writer.lock().unwrap();
-        let writer = writer.as_mut().ok_or("finished")?;
-        writer.write(video, packet).map_err(|e| failed.insert(e.to_string()).clone())
-    }
-
-    fn finish(self) -> Result<(), String> {
-        if let Some(e) = self.failed.into_inner().unwrap() {
-            return Err(e);
-        }
-        let writer = self.writer.into_inner().unwrap().ok_or("finished")?;
-        // Closed (and unlocked) before it is made a regular MP4.
-        drop(writer.finish().map_err(|e| e.to_string())?);
-        // If this fails the file stays fragmented, which still plays.
-        let _ = crate::mp4::defragment(&self.path);
-        Ok(())
     }
 }
 

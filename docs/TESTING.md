@@ -41,11 +41,15 @@ cargo test --locked
 | `win::capture::a_lasting_picture_is_kept_without_a_copy_and_never_copied_into` | Windows only, skipped without a D3D11 device: a duplication's picture is kept for screenshots as it is, without a copy; a Windows Graphics Capture frame after it (a window that stopped filling its screen) gets a copy of its own, and the duplication's picture is left unchanged. |
 | `win::capture::the_executable_of_a_process_is_named` | Windows: the executable name of a process is read with the least access a process can be asked for (so also for a game behind an anti-cheat), and a process that does not exist has none. |
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
-| `mac::fmp4::half_a_second_of_video_goes_in_each_fragment` | macOS: the MP4 writer starts with `ftyp` and `moov`, then writes a fragment for each half second of video, with the audio that came with it. |
-| `mac::fmp4::audio_from_before_the_start_is_left_out` | macOS: audio from before the recording's first keyframe is not written. |
-| `mac::fmp4::a_written_file_becomes_a_regular_mp4_with_every_sample` | macOS: a written file is made a regular MP4 by `mp4::defragment`, with one index listing every video frame and every AAC packet. |
-| `mac::fmp4::a_cut_short_recording_is_repaired` | macOS: a file whose writing stopped inside a fragment is repaired as one cut short by a crash. |
-| `mac::fmp4::a_gap_in_the_times_goes_into_the_sample_before_it` | macOS: each sample lasts until the next one starts, so a gap in the times (a pause) does not shift the samples after it; a fragment leaves the last sample for the next one, whose time it needs. |
+| `win::mf::start_codes_become_lengths` | Windows: H.264 from the encoder, NAL units after 3- and 4-byte start codes and zeros at the end, becomes each NAL unit after its length, as MP4 keeps it; data that does not start with a start code is not taken apart. |
+| `win::mf::the_decoder_configuration_holds_the_parameter_sets` | Windows: the `avcC` written for the video holds the SPS and PPS of a keyframe, with the chroma format and bit depths for High profile and without them for Main; a frame without both gives none. |
+| `win::mf::a_written_recording_plays_back_on_windows` | Windows, skipped without a GPU video processor: 90 frames from the software H.264 encoder and 3 s of AAC, written by our MP4 writer, are read back by Media Foundation's own reader, which decodes all 90 frames and 2.9 to 3.2 s of sound. |
+| `fmp4::half_a_second_of_video_goes_in_each_fragment` | Windows and macOS: the MP4 writer starts with `ftyp` and `moov`, then writes a fragment for each half second of video, with the audio that came with it. |
+| `fmp4::audio_from_before_the_start_is_left_out` | Windows and macOS: audio from before the recording's first keyframe is not written. |
+| `fmp4::a_written_file_becomes_a_regular_mp4_with_every_sample` | Windows and macOS: a written file is made a regular MP4 by `mp4::defragment`, with one index listing every video frame and every AAC packet. |
+| `fmp4::a_cut_short_recording_is_repaired` | Windows and macOS: a file whose writing stopped inside a fragment is repaired as one cut short by a crash. |
+| `fmp4::a_file_being_written_can_be_read_but_not_moved_or_deleted` | Windows: while the MP4 writer has a file open, other programs can read it but not rename or delete it (as with Media Foundation's writer before), and the start-up repair leaves it alone as busy. |
+| `fmp4::a_gap_in_the_times_goes_into_the_sample_before_it` | Windows and macOS: each sample lasts until the next one starts, so a gap in the times (a pause) does not shift the samples after it; a fragment leaves the last sample for the next one, whose time it needs. |
 | `mac::encoder::a_region_is_cropped_and_the_webcam_drawn_on_the_gpu_picture` | macOS: VideoToolbox crops a region out of a frame in GPU memory pixel for pixel, the webcam is drawn over its rectangle, and the captured frame is left as it was. |
 | `mac::encoder::finishing_the_aac_encoder_keeps_the_last_samples` | macOS: at the end the AAC encoder is given the rest of the samples and hands over what it still holds, so the packets cover every sample. |
 | `mac::encoder::aac_packets_come_timed_from_the_first_sample` | macOS: AudioToolbox encodes PCM given in uneven blocks into AAC packets 1024 samples apart, the encoder's lead placed before time 0. |
@@ -1778,10 +1782,31 @@ Capture, preview at 5 fps, alternating, 2 runs each; private memory idle, 15 s a
 
 Not changed: Linux and macOS still read the font file into memory.
 
+2026-12-12, MP4 files on Windows written by our own writer (the one macOS uses) instead of Media
+Foundation's, Windows 11, the same laptop (1920×1080 screen, Intel UHD with Quick Sync), release
+builds of `main` and of the change, portable copies, Display Capture, preview at 5 fps, a moving
+screen where noted:
+
+| Check | Result |
+|---|---|
+| Private memory with a 2-minute replay buffer and a moving screen, four replays saved 10 s apart (the first after 130 s) | `main` 276.5 MB before the first save, then 361.1 / 372.1 / 371.4 / 371.7 MB after each, up to 381 to 392 MB while saving; this change 276.1 MB, then 277.0 / 278.4 / 278.6 / 279.2 MB, at most 279.2 MB while saving. Both back to 64 to 66 MB once the replay buffer is turned off |
+| Where `main`'s memory goes: a temporary build saving the replay's bytes to a file without Media Foundation, and Media Foundation's writer alone in a test, with no encoder running | Without Media Foundation nothing is kept (276.0 to 279.3 MB over four saves); the writer alone keeps 4 to 11 MB, with the software or the Quick Sync encoder's stream. The memory is kept only while the encoder runs meanwhile, in blocks of 8 MB |
+| Private memory recording 1080p60 for 20 s, no audio, 3 runs each, alternating | `main` 270.8 / 270.6 / 270.5 MB, this change 268.9 / 267.4 / 268.8 MB; files 7.6 to 7.9 MB both |
+| CPU recording a moving screen, 15 s, 3 runs each (millions of cycles a second) | `main` 473 / 504 / 472, this change 507 / 475 / 464: the same within the noise |
+| A recording of 12 s and a replay of 20 s with desktop audio (a tone playing) and a moving screen, Quick Sync, decoded by Media Foundation | Recording: 723 frames over 12.03 s and 11.95 s of sound; replay: 1247 frames over 20.77 s and 20.69 s of sound; no errors, no frame out of order. Explorer shows their length and size |
+| Obs Lite killed 9 s into a recording, then started again | The file was repaired at the start into a regular MP4 (no fragments left), which decodes to 510 frames over 8.48 s and 8.43 s of sound |
+| `--selftest 6 test.mp4 replay` | 257 frames encoded, 257 in `test.mp4` and 256 in `test-replay.mp4`, each with its sound, decoded without errors |
+| Size of `obs-lite.exe` | 22 KB more |
+| Automated tests and clippy | 229 passed (five ignored) on Windows; clippy clean |
+
+Not verified: NVIDIA and AMD hardware encoders (their output goes through the same conversion,
+and the encoder is now also asked for no B-frames, which low latency already meant), and players
+other than Windows' own (Media Foundation and Explorer).
+
 2026-12-12, the canvas converted to NV12 by two pixel shaders instead of the video processor when
 the recording is the screen's size, Windows 11, the same laptop (Intel UHD, Quick Sync), release
-builds of `main` and of the change, portable copies, Display Capture 1920×1080 at 60 fps, High
-quality, preview at 5 fps, alternating:
+builds of `main` (before the MP4 writer above) and of the change, portable copies, Display
+Capture 1920×1080 at 60 fps, High quality, preview at 5 fps, alternating:
 
 | Check | Result |
 |---|---|
@@ -1793,7 +1818,7 @@ quality, preview at 5 fps, alternating:
 | A 6 s recording and a 20 s replay saved with this change, every frame decoded with Media Foundation | 592 and 1194 frames, 1920×1080, none out of order, no errors |
 | Unit tests | The shaders' output read back equals a Rust reference to the byte on the software device (WARP) and on the graphics card; against the video processor, on random pixels, every value at most 1 apart; the built-in shader bytes are checked against the source compiled again |
 | Size of `obs-lite.exe` | 8,390,656 bytes (`main`: 8,381,952) |
-| Automated tests and clippy | 228 passed (five ignored) on Windows; clippy clean |
+| Automated tests and clippy | 237 passed (five ignored) on Windows; clippy clean |
 
 Chroma is taken as Intel's video processor takes it (the left column of each pair, the two rows
 averaged), so that the picture stays the same; averaging three columns, as OBS Studio does, was
