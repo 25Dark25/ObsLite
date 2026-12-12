@@ -55,6 +55,9 @@ fn present() -> bool {
 /// Cameras on a portal connection, identified by their PipeWire node name.
 fn devices_on(fd: &OwnedFd) -> Vec<CameraDevice> {
     let Some(provider) = gst::DeviceProviderFactory::by_name("pipewiredeviceprovider") else { return Vec::new() };
+    if closed(fd) {
+        return Vec::new();
+    }
     // The provider is one for the whole process: the portal's connection, closed once listed,
     // is not left on it.
     provider.set_property("fd", fd.as_raw_fd());
@@ -74,6 +77,18 @@ fn devices_on(fd: &OwnedFd) -> Vec<CameraDevice> {
         }
     }
     cameras
+}
+
+/// Whether PipeWire's end of a connection is already gone. The provider sometimes waited for an
+/// answer on one forever (the hang-up coming, it seems, before it listened); it hung the tests.
+fn closed(fd: &OwnedFd) -> bool {
+    // A look at what is waiting, without taking it or waiting for it: a closed end reads as 0
+    // bytes, an open one has nothing yet.
+    let mut byte = [std::mem::MaybeUninit::uninit()];
+    match socket2::SockRef::from(fd).recv_with_flags(&mut byte, libc::MSG_PEEK | libc::MSG_DONTWAIT) {
+        Ok(n) => n == 0,
+        Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted),
+    }
 }
 
 /// Video capture devices. Until the user grants access, which the portal asks only when a
@@ -237,13 +252,28 @@ mod tests {
         gst::init().unwrap();
         // Where GStreamer's PipeWire plugin is installed, including Linux CI.
         let Some(provider) = gst::DeviceProviderFactory::by_name("pipewiredeviceprovider") else { return };
-        // A disconnected socket stands in for a portal connection that failed. Keeping a
-        // pipe's writer open left the provider waiting forever for a PipeWire response.
+        // A disconnected socket stands in for a portal connection that failed. The provider
+        // itself sometimes waited forever on one (when the hang-up came before it listened), so
+        // it is not given one.
         let (connection, peer) = std::os::unix::net::UnixStream::pair().unwrap();
         drop(peer);
         devices_on(&OwnedFd::from(connection));
         // The provider is one for the whole process: whatever lists devices next would use it.
         assert_eq!(provider.property::<i32>("fd"), -1);
+    }
+
+    #[test]
+    fn a_connection_is_closed_only_once_its_other_end_is() {
+        use std::io::Write;
+        let (connection, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let connection = OwnedFd::from(connection);
+        assert!(!closed(&connection), "open, nothing sent yet");
+        (&peer).write_all(b"x").unwrap();
+        assert!(!closed(&connection), "open, with something to read");
+        assert!(!closed(&connection), "the look took nothing away");
+        let (connection, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        drop(peer);
+        assert!(closed(&OwnedFd::from(connection)));
     }
 
     #[test]
