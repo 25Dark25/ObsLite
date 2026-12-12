@@ -140,7 +140,8 @@ cargo test --locked
 | `app::a_selection_on_the_preview_maps_to_source_pixels` | A rectangle dragged on the preview becomes the right region, and a click selects nothing. |
 | `audio::denoiser_keeps_the_stream_length_in_whole_frames` | Noise suppression neither loses nor invents samples. |
 | `audio::denoiser_keeps_silence_silent` | Noise suppression adds nothing to silence. |
-| `audio::only_sound_after_silence_wakes_the_ui` | An input wakes the window only when it goes from silence (below −60 dB) to sound. |
+| `audio::only_sound_after_silence_wakes_the_ui` | An input wakes the window only when it goes from silence (below −60 dB) to sound as its meter shows it: never while muted (or waiting for push-to-talk), not for a sound turned down below the floor, and for a quiet sound turned up above it. |
+| `app::meters_out_of_sight_stay_at_silence` | While the window is hidden or covered, an input making sound leaves its meter at silence (so the window does not draw 15 times a second); in sight, the sound shows. |
 | `audio::an_ended_input_leaves_both_meters_silent` | An audio capture thread that ends normally or with a device error clears both stereo meters, while keeping the error available to the interface. |
 | `audio::an_unexpected_clean_audio_exit_is_reported_for_retry` / `audio::stopping_an_audio_input_does_not_report_a_failure` | A capture ending without being stopped reports an input error even on success (Linux EOS), allowing the existing retry path to reopen it; a requested stop is quiet, including a teardown error. |
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
@@ -1601,3 +1602,22 @@ portable copies, Display Capture of the 1920×1080 screen, preview at 5 fps, win
 
 Not verified: other graphics cards (the unit test also ran on the real Intel one); a graphics card
 that cannot run the shader, where the CPU makes the picture as before.
+
+2026-12-12, the meters resting while out of sight or showing nothing, Windows 11, the same PC,
+release builds of `main` (before the preview change above) and of the change, portable copies,
+Display Capture, preview at 5 fps, the laptop's microphone on in a quiet room (its noise sits
+around −60 dB, the meters' floor), desktop audio off, 15 s, 3 runs each alternating with `main`;
+CPU cycles a second (millions):
+
+| Check | Result |
+|---|---|
+| Window covered by another window, still screen | Process: `main` 192.3 / 185.7 / 183.4, this change 36.6 / 28.1 / 32.0. The window's thread: `main` 92–99, this change 3–5. Private memory 82.8–83.2 MB against 77.2–78.2 MB |
+| Window in view, still screen, microphone with push-to-talk waiting (its meter shows nothing) | Process: `main` 201.8 / 180.5 / 193.4, this change 42.3 / 55.8 / 50.8 |
+| Window in view, still screen, microphone without push-to-talk | Process: `main` 284.4 / 270.0 / 259.5, this change 216.8 / 225.5 / 206.1; the window's thread 95–104 against 67–77 (no second pass for each wake) |
+| Recording 1080p60 above a window changing colour every 15 ms, Obs Lite covered, microphone without push-to-talk, 2 runs | Process: `main` 600.1 / 648.2, this change 530.3 / 552.7; the window's thread 72–79 against 4–5. MP4s of 4.6 to 4.8 MB |
+| Covered 12 s, shown 12 s, covered again 12 s | 33.8, 238.1 and 37.1: the meters start again when the window shows |
+| Screenshots with a quiet tone playing and the microphone on | The desktop meter shows the tone at about −34 dB and the microphone's its noise and peak mark, as before |
+| Automated tests and clippy | 217 passed (five ignored) on Windows; clippy clean |
+
+Not verified: speaking with push-to-talk held (no one to speak here at night); Linux, where
+`covered` is always false, so only the wake changes apply.

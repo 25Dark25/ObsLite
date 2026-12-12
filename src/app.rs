@@ -17,7 +17,7 @@ use eframe::egui::{
     Stroke, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
 
-use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, Mixer};
+use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, METER_FRAME, Mixer};
 use crate::camera::{self, Camera, CameraConfig, CameraDevice, CameraFrame, PixelRect, Place};
 use crate::capture::{self, RecordConfig, Session, SessionOptions, Source, SourceId};
 use crate::platform::encoder::{Encoder, PendingFile};
@@ -240,6 +240,8 @@ pub struct App {
     meter_peak_db: [[f32; 2]; 3],
     meter_peak_hold: [[f32; 2]; 3],
     meter_last: Instant,
+    /// Whether the meters can be seen: not while the window is hidden or covered.
+    meters_shown: bool,
     /// For audio inputs to wake the UI when they start to make sound.
     ctx: egui::Context,
     /// When the window was last drawn, to tell when it is not shown (see `preview_hidden`).
@@ -340,6 +342,7 @@ impl App {
             meter_peak_db: [[-60.0; 2]; 3],
             meter_peak_hold: [[0.0; 2]; 3],
             meter_last: Instant::now(),
+            meters_shown: true,
             ctx: cc.egui_ctx.clone(),
             last_drawn: Instant::now(),
             texture: None,
@@ -1892,7 +1895,8 @@ impl App {
             };
             any = true;
             let gain = channel_gain(*volume, *muted || waiting);
-            let (pl, pr) = input.shared.stereo_peaks();
+            // Unseen, they stay at silence (and so do not keep the window drawing).
+            let (pl, pr) = if self.meters_shown { input.shared.stereo_peaks() } else { (0.0, 0.0) };
             let stereo_peaks = [pl * gain, pr * gain];
             // OBS-style smooth exponential ballistics (magnitude integration) + peak hold per channel.
             const ATTACK_TAU: f32 = 0.045;
@@ -2500,9 +2504,15 @@ impl eframe::App for App {
             self.restart_preview(ctx);
         }
         self.preview_was_off = no_preview;
-        // The meters fall only while drawn: hidden, they would keep the window waking 15 times a
-        // second. They start again from silence when it shows.
-        if hidden {
+        // The meters fall only while drawn: hidden or covered, they would keep the window waking 15
+        // times a second for nothing. They start again from silence when it shows (a covered
+        // window is looked at again within a second).
+        let meters_shown = !hidden && !covered;
+        for input in [&self.system, &self.mic, &self.app_audio].into_iter().flatten() {
+            input.shared.set_shown(meters_shown);
+        }
+        self.meters_shown = meters_shown;
+        if !meters_shown {
             self.meters = [0.0; 3];
             self.meter_db = [[-60.0; 2]; 3];
             self.meter_peak_db = [[-60.0; 2]; 3];
@@ -2534,6 +2544,8 @@ impl eframe::App for App {
             .show(ui, |ui| self.preview_area(ui));
         self.settings_dialog(&ctx, frame);
         self.update_dialog(&ctx);
+        // The meters were just updated: a sound that woke the window keeps it drawing.
+        ctx.request_repaint_after(repaint_interval(self.timer(), &self.meters));
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -2609,7 +2621,7 @@ fn preview_hidden(visible: Option<bool>, since_drawn: Duration) -> bool {
 /// it at once, hotkeys and the tray wake it, and the preview and camera wake it for new pictures).
 fn repaint_interval(timer: Option<Duration>, meters: &[f32]) -> Duration {
     if meters.iter().any(|m| *m > METER_FLOOR) {
-        Duration::from_millis(66)
+        METER_FRAME
     } else if let Some(timer) = timer {
         Duration::from_secs(1) - Duration::from_nanos(timer.subsec_nanos().into()) + TIMER_LATE
     } else {
@@ -3488,6 +3500,7 @@ mod tests {
             meter_peak_db: [[-60.0; 2]; 3],
             meter_peak_hold: [[0.0; 2]; 3],
             meter_last: Instant::now(),
+            meters_shown: true,
             ctx: egui::Context::default(),
             last_drawn: Instant::now(),
             texture: None,
@@ -4854,6 +4867,22 @@ mod tests {
         assert_eq!(repaint_interval(Some(ms(5_000)), &[0.0; 3]), ms(1_020));
         assert_eq!(repaint_interval(Some(ms(4_995)), &[0.0; 3]), ms(25), "the recording a little behind");
         assert_eq!(repaint_interval(Some(ms(5_250)), &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
+    }
+
+    #[test]
+    fn meters_out_of_sight_stay_at_silence() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.mic = Some(Input::idle(InputKind::Microphone));
+        app.mic.as_ref().unwrap().shared.deliver(vec![0.5; 960]);
+        let pass = |app: &mut App| {
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.mixer_channels(ui));
+            app.meters[1]
+        };
+        app.meters_shown = false;
+        assert_eq!(pass(&mut app), 0.0, "hidden or covered: no sound shown, so no 15 fps drawing");
+        app.meters_shown = true;
+        assert!(pass(&mut app) > METER_FLOOR, "in sight: the sound shows");
     }
 
     #[test]

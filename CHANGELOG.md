@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thread about a third of its time before; with a microphone on and the screen still, 6.6 %
   instead of 8.2 %. With Display Capture it also uses about 2 MB less memory; with Window Capture
   of a small window, about 5 MB more (the graphics driver's share for the shader).
+- The audio meters no longer keep the window drawing when they cannot be seen or show nothing.
+  While another window covers Obs Lite whole (a game in front, for example), the meters rest, as
+  when it is minimized, and start again when it shows. Sound starting on a muted input, or on a
+  microphone waiting for its push-to-talk key, no longer wakes the window, and sound starting
+  wakes it once instead of twice. In a test with the microphone on and a quiet room, Obs Lite
+  used 1.3 % of one core instead of 7.8 % while covered, 2.1 % instead of 8.0 % with push-to-talk
+  waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now also wakes the
+  window for a sound too quiet to show at 100 %.
 
 ## [0.9.10] - 2026-12-12
 
