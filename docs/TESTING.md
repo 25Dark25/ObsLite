@@ -155,7 +155,8 @@ cargo test --locked
 | `capture::preview_downscale_averages_every_pixel` | The preview averages every source pixel when scaling down, and is an exact copy at full size. |
 | `win::preview::the_graphics_card_averages_exactly_as_the_cpu` | Windows only: the preview picture made on the graphics card (software device, and the real one where there is one) has exactly the pixels the CPU's averaging gives, at sizes that do not divide evenly, at full size, and again after another size. |
 | `win::preview::the_built_in_shaders_are_the_source_compiled` | Windows only: the shader bytes built into the program are the shader's source compiled by the compiler that comes with Windows. |
-| `capture::preview_downscale_matches_the_straightforward_average` | The faster preview scaling gives exactly the same pixels as adding each source pixel one by one, at odd sizes and with padded rows. |
+| `capture::preview_downscale_matches_the_straightforward_average` | The faster preview scaling gives exactly the same pixels as adding each source pixel one by one, at odd sizes and with padded rows, and for the largest blocks a Windows preview can have (16384×511 to 64×1, 511 rows by 256 columns), a tall source (300×16384 to 64×3495) and a usual screen (4096×2160 to 64×33), all white and varied. |
+| `capture::preview_downscale_divides_exactly_up_to_the_largest_blocks` | The multiplication that stands in for the preview's divisions gives exactly the divided value, without overflowing, for every block up to 2049 rows by 1024 columns (a source 65536 pixels wide, wider than graphics cards make pictures). |
 | `config::region_is_clipped_to_the_source_with_even_sides` | A region survives the source changing size and keeps even sides for H.264. |
 | `app::a_selection_on_the_preview_maps_to_source_pixels` | A rectangle dragged on the preview becomes the right region, and a click selects nothing. |
 | `audio::denoiser_keeps_the_stream_length_in_whole_frames` | Noise suppression neither loses nor invents samples. |
@@ -1693,3 +1694,16 @@ CPU cycles a second (millions):
 
 Not verified: speaking with push-to-talk held (no one to speak here at night); Linux, where
 `covered` is always false, so only the wake changes apply.
+
+2026-12-12, the preview's CPU scaling without divisions (Linux, and Windows where the graphics card
+cannot make the picture), Windows 11, the same PC, release build, `preview_downscale_speed`
+(1920×1080 to 868×488, 50 pictures a run), 3 runs each:
+
+| Check | Result |
+|---|---|
+| Time a picture | Before 2.56 / 2.54 / 2.50 ms, this change 1.88 / 1.87 / 1.93 ms (25 % less) |
+| Time a picture again later, `main` and this change alternating, 4 rounds (the PC was slower then) | `main` 2.84 / 2.81 / 2.66 / 2.76 ms, this change 2.14 / 2.05 / 2.05 / 2.14 ms (24 % less) |
+| Unit tests `preview_downscale_averages_every_pixel`, `preview_downscale_matches_the_straightforward_average`, `preview_downscale_divides_exactly_up_to_the_largest_blocks` | The same pixels, to the byte, in debug (with the bounds checked) and release builds; with the shorter multiplication first tried (2^36), the last test fails for 1185 of the row counts it checks |
+| Automated tests and clippy | 218 passed (five ignored) on Windows; clippy clean |
+
+Not verified: the Linux app itself (no Linux PC here); CI runs the tests there.

@@ -136,26 +136,45 @@ pub(crate) fn downscale(bgra: &[u8], (w, h): (usize, usize), pitch: usize, size:
     // Source column x belongs to output column x * pw / w; `starts[c]..starts[c + 1]` are
     // the source columns of output column c (empty when the preview is wider than the source).
     let starts: Vec<usize> = (0..=pw).map(|c| (c * w).div_ceil(pw)).collect();
+    // The mean is the sum divided by the rows, then by the columns (each rounded down, the same
+    // as dividing by both at once), by multiplying: a division per colour took half the time.
+    let column_magic: Vec<u64> = starts.windows(2).map(|span| magic(span[1] - span[0])).collect();
+    let columns = starts.windows(2).map(|s| s[1] - s[0]).max().unwrap_or(0) as u64;
     let mut rows = vec![0u32; w * 4];
     let mut rgba = Vec::with_capacity(pw * ph * 4);
     for y in 0..ph {
         let (top, bottom) = (y * h / ph, ((y + 1) * h / ph).max(y * h / ph + 1));
+        // A preview is at least 64 pixels wide (or as wide as the source) and keeps its shape, so
+        // for a source up to 65536 wide an output pixel covers at most 2049 rows and 1024 columns,
+        // and `magic` is exact (see its comment).
+        let r = (bottom - top) as u64;
+        debug_assert!(255 * r * r * columns < 1 << MAGIC_SHIFT && 255 * columns * columns < 1 << MAGIC_SHIFT && columns <= 1024);
+        let row_magic = magic(bottom - top);
         rows.fill(0);
         for sy in top..bottom {
             for (sum, &v) in rows.iter_mut().zip(&bgra[sy * pitch..sy * pitch + w * 4]) {
                 *sum += v as u32;
             }
         }
-        for span in starts.windows(2) {
+        for (span, &column_magic) in starts.windows(2).zip(&column_magic) {
             let mut bgr = [0u32; 3];
             for px in rows[span[0] * 4..span[1] * 4].as_chunks::<4>().0 {
                 bgr = [bgr[0] + px[0], bgr[1] + px[1], bgr[2] + px[2]];
             }
-            let n = (((bottom - top) * (span[1] - span[0])) as u32).max(1);
-            rgba.extend_from_slice(&[(bgr[2] / n) as u8, (bgr[1] / n) as u8, (bgr[0] / n) as u8, 255]);
+            let mean = |sum: u32| ((((sum as u64 * row_magic) >> MAGIC_SHIFT) * column_magic) >> MAGIC_SHIFT) as u8;
+            rgba.extend_from_slice(&[mean(bgr[2]), mean(bgr[1]), mean(bgr[0]), 255]);
         }
     }
     rgba
+}
+
+const MAGIC_SHIFT: u32 = 42;
+
+/// `(x * magic(d)) >> MAGIC_SHIFT` is `x / d` (rounded down) for every `x` with `x * d` below
+/// 2^42: a sum of `r` rows of `c` pixels is at most 255·r·c, divided first by `r`, and
+/// 255·2049²·1024 is below that; the product stays below 2^64 while `c` is at most 1024.
+fn magic(d: usize) -> u64 {
+    (1u64 << MAGIC_SHIFT).div_ceil(d.max(1) as u64)
 }
 
 /// Converts BGRA rows (`pitch` bytes apart) into tightly packed opaque RGBA.
@@ -357,6 +376,31 @@ mod tests {
         let bgra: Vec<u8> = (0..pitch * h).map(|i| (i * 7 % 251) as u8).collect();
         for size in [(37, 23), (36, 22), (20, 11), (13, 8), (5, 3), (1, 1)] {
             assert_eq!(downscale(&bgra, (w, h), pitch, size), reference_downscale(&bgra, (w, h), pitch, size), "{size:?}");
+        }
+        // The largest blocks a Windows preview can have (511 rows by 256 columns, from the widest
+        // texture), a tall source, and a usual screen, at 64 pixels wide, all white (the largest
+        // sums) and varied.
+        for ((w, h), size) in [((16384, 511), (64, 1)), ((300, 16384), (64, 3495)), ((4096, 2160), (64, 33))] {
+            for pixels in [vec![255; w * h * 4], (0..w * h * 4).map(|i| (i * 7 % 251) as u8).collect()] {
+                assert_eq!(downscale(&pixels, (w, h), w * 4, size), reference_downscale(&pixels, (w, h), w * 4, size), "{w}x{h} to {size:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn preview_downscale_divides_exactly_up_to_the_largest_blocks() {
+        // Up to 2049 rows by 1024 columns (a source 65536 pixels wide at 64), every sum the
+        // division by the rows and then by the columns can meet is divided exactly, without
+        // overflowing: `magic(d)` = (2^42 + e) / d gives x / d for every x with x·e below 2^42.
+        for d in 1..=2049u64 {
+            let m = magic(d as usize);
+            let e = m * d - (1 << MAGIC_SHIFT);
+            let largest = 255 * d * 1024;
+            assert!(largest * e < 1 << MAGIC_SHIFT, "rows {d}");
+            assert!(largest.checked_mul(m).is_some(), "rows {d}");
+            if d <= 1024 {
+                assert!(255 * d * e < 1 << MAGIC_SHIFT, "columns {d}");
+            }
         }
     }
 
