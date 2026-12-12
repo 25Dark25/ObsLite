@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now also wakes the
   window for a sound too quiet to show at 100 %.
 
+### Fixed
+
+- On Linux, a connection from the camera portal that has already closed is no longer handed to
+  GStreamer's PipeWire device provider, which sometimes waited forever on one (it hung the tests
+  now and then); the camera list is empty that time instead.
+
 ## [0.9.10] - 2026-12-12
 
 ### Added
