@@ -94,7 +94,7 @@
   "cmp_cpu_idle": "CPU（待機中）",
   "cmp_cpu_rec": "CPU（録画中）",
   "cmp_one_core": "1 コアあたりの %",
-  "cmp_note": "録画中の CPU は OBS Studio のほうがわずかに少なく、メモリとディスクは Obs Lite のほうがずっと少なくて済みます。サイズ：Flathub の OBS Studio 33.0 と Obs Lite 0.9.9 を同じランタイムで、2026-10-27 (OBS Studio) / 2026-12-07 (Obs Lite) に <span class='mono'>flatpak info</span> で計測。メモリと CPU：2026-10-29、12 Mbit/s、キーフレーム 2 秒ごと。詳しくは <a href='https://github.com/25Dark25/ObsLite#obs-lite-vs-obs-studio'>README</a> をご覧ください。",
+  "cmp_note": "録画中の CPU は OBS Studio のほうがわずかに少なく、メモリとディスクは Obs Lite のほうがずっと少なくて済みます。サイズ：Flathub の OBS Studio 33.0 と Obs Lite 0.9.10 を同じランタイムで、2026-10-27 (OBS Studio) / 2026-12-12 (Obs Lite) に <span class='mono'>flatpak info</span> で計測。メモリと CPU：2026-10-29、12 Mbit/s、キーフレーム 2 秒ごと。詳しくは <a href='https://github.com/25Dark25/ObsLite#obs-lite-vs-obs-studio'>README</a> をご覧ください。",
   "tbl_caption": "Obs Lite と OBS Studio でできること",
   "tbl_feature": "機能",
   "tbl_record": "画面またはウィンドウを、デスクトップ音声とマイク付きで録画",

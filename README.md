@@ -57,13 +57,13 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Formats | H.264 + AAC in MP4 | H.264, HEVC, AV1… in MP4, MKV, MOV… |
 | Interface languages | 11 | many |
 
-The sizes are OBS Studio 33.0 from Flathub (2026-10-27) and Obs Lite 0.9.9 (2026-12-07), both on
+The sizes are OBS Studio 33.0 from Flathub (2026-10-27) and Obs Lite 0.9.10 (2026-12-12), both on
 the same runtime (`org.freedesktop.Platform` 26.08), measured with `flatpak info`. Memory and CPU were
 measured on 2026-10-29 on the laptop above, Obs Lite built from `main`: both showing and then
 recording the whole screen with its audio, with VA-API on the Intel GPU at 12 Mbit/s, a keyframe
 every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less memory.
 
-> **Status: early (0.9.9).** Obs Lite has been tested on Windows on a single machine
+> **Status: early (0.9.10).** Obs Lite has been tested on Windows on a single machine
 > (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in a virtual machine (Ubuntu
 > 26.04, GNOME) and on a laptop (Pop!_OS 24.04, COSMIC, Intel and NVIDIA GPUs); see
 > [docs/TESTING.md](docs/TESTING.md) for what was and was not verified. It has
@@ -112,7 +112,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 
 - **Preview** on top and, below it, the **Sources**, **Audio Mixer** and **Controls** docks.
   Right-click the preview to take a screenshot, or untick *Enable Preview* to stop drawing it:
-  Obs Lite then uses about half the CPU while the window is open.
+  with something moving on the screen, Obs Lite then uses about a third less CPU while the
+  window is open.
 - **Sources › +**: *Display Capture*, *Window Capture*, *Application Audio Capture* (the sound of
   one application, with its own mixer channel) or *Video Capture Device* (a webcam shown on the
   recording; drag it on the preview to move it, or its corner to resize it, also while recording,
@@ -322,14 +323,14 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify obs-lite-0.9.9-portable-windows-x64.zip.asc obs-lite-0.9.9-portable-windows-x64.zip
+   gpg --verify obs-lite-0.9.10-portable-windows-x64.zip.asc obs-lite-0.9.10-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum obs-lite-0.9.9-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash obs-lite-0.9.9-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum obs-lite-0.9.10-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash obs-lite-0.9.10-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With
