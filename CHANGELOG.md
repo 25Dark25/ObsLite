@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On Windows, the preview pictures are made small on the graphics card, and only the small
+  picture is read back, instead of reading the whole screen back and averaging it on the CPU. The
+  pixels are the same. With the window open and something moving on the screen, Obs Lite used
+  about 3.9 % of one core instead of 5.5 % in a test with the preview at 5 fps, and the capture
+  thread about a third of its time before; with a microphone on and the screen still, 6.6 %
+  instead of 8.2 %. With Display Capture it also uses about 2 MB less memory; with Window Capture
+  of a small window, about 5 MB more (the graphics driver's share for the shader).
+
 ## [0.9.10] - 2026-12-12
 
 ### Added

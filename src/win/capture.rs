@@ -39,6 +39,7 @@ use windows_capture::window::Window;
 
 use super::duplication::{Duplication, OnFrame, Screen, device_for};
 use super::encoder::{Com, Encoder, EncoderSettings, Outputs};
+use super::preview::Shrinker;
 use crate::media::Clock;
 use crate::capture::{
     AudioApp, PREVIEW_DEFAULT_WIDTH, PreviewFrame, RecordConfig, SessionOptions, Source, SourceId, bgra_to_rgba,
@@ -199,6 +200,10 @@ struct Sink {
     next_preview: Option<Instant>,
     /// Top-left corner of the recorded region, if there is one; fixed when the encoder is created.
     region: Option<(u32, u32)>,
+    /// Makes the preview pictures on the graphics card, kept while the preview shows.
+    shrinker: Option<Com<Shrinker>>,
+    /// The graphics card could not make them: the CPU does (`staging`).
+    no_shrinker: bool,
     /// CPU-readable copy for the preview, kept while the size stays the same.
     staging: Option<Com<ID3D11Texture2D>>,
 }
@@ -592,7 +597,7 @@ fn click_through(window: HWND) -> bool {
 
 impl Sink {
     fn new(flags: Flags) -> Self {
-        Self { flags, next_preview: None, region: None, staging: None }
+        Self { flags, next_preview: None, region: None, shrinker: None, no_shrinker: false, staging: None }
     }
 
     /// Records, keeps for a screenshot and previews a captured picture.
@@ -661,8 +666,9 @@ impl Sink {
                 let _ = self.update_preview(device, context, texture, desc);
             }
         } else if hidden {
-            // Nothing draws the preview meanwhile: its copy is not kept.
+            // Nothing draws the preview meanwhile: its copies are not kept.
             self.staging = None;
+            self.shrinker = None;
             if kept && self.flags.preview_interval.is_some() {
                 shared.preview_stale.store(true, Ordering::Release);
             }
@@ -685,9 +691,13 @@ impl Sink {
         texture: &ID3D11Texture2D,
         desc: D3D11_TEXTURE2D_DESC,
     ) -> Result<(), BoxError> {
+        let width = self.flags.shared.preview_width.load(Ordering::Relaxed);
+        let pixels = match self.shrunk(device, context, texture, &desc, width) {
+            Some(pixels) => Some(pixels),
+            None => preview_pixels(device, context, texture, desc, width, &mut self.staging)?,
+        };
         let shared = &self.flags.shared;
-        let width = shared.preview_width.load(Ordering::Relaxed);
-        if let Some((rgba, size)) = preview_pixels(device, context, texture, desc, width, &mut self.staging)? {
+        if let Some((rgba, size)) = pixels {
             let mut preview = shared.preview.lock().unwrap();
             let changed = crate::capture::set_preview(&mut preview, rgba, size);
             shared.preview_stale.store(false, Ordering::Release);
@@ -698,9 +708,39 @@ impl Sink {
         }
         Ok(())
     }
+
+    /// The preview picture made on the graphics card, if it can.
+    fn shrunk(&mut self, device: &ID3D11Device, context: &ID3D11DeviceContext, texture: &ID3D11Texture2D, desc: &D3D11_TEXTURE2D_DESC, width: usize) -> Option<PreviewPixels> {
+        let (pw, ph) = preview_size((desc.Width as usize, desc.Height as usize), width)?;
+        if self.no_shrinker {
+            return None;
+        }
+        // A duplication made again can come with another device.
+        if !self.shrinker.as_ref().is_some_and(|s| s.0.is_for(device)) {
+            self.shrinker = Shrinker::new(device).map(Com);
+        }
+        let shrunk = self.shrinker.as_mut().map(|s| s.0.shrink(context, texture, desc, (pw as u32, ph as u32)));
+        match shrunk {
+            Some(Ok(rgba)) => Some((rgba, [pw, ph])),
+            _ => {
+                self.shrinker = None;
+                self.no_shrinker = true;
+                None
+            }
+        }
+    }
 }
 
 type PreviewPixels = (Vec<u8>, [usize; 2]);
+
+/// The size a `w` x `h` picture is previewed at, `preview_width` wide but not wider than itself.
+fn preview_size((w, h): (usize, usize), preview_width: usize) -> Option<(usize, usize)> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let pw = preview_width.clamp(64.min(w), w);
+    Some((pw, (h * pw / w).max(1)))
+}
 
 fn preview_pixels(
     device: &ID3D11Device,
@@ -711,9 +751,7 @@ fn preview_pixels(
     staging: &mut Option<Com<ID3D11Texture2D>>,
 ) -> Result<Option<PreviewPixels>, BoxError> {
     let (w, h) = (desc.Width as usize, desc.Height as usize);
-    if w == 0 || h == 0 {
-        return Ok(None);
-    }
+    let Some((pw, ph)) = preview_size((w, h), preview_width) else { return Ok(None) };
     let same = staging.as_ref().is_some_and(|s| {
         let mut have = D3D11_TEXTURE2D_DESC::default();
         unsafe { s.0.GetDesc(&mut have) };
@@ -729,8 +767,6 @@ fn preview_pixels(
     }
     let staging = &staging.as_ref().expect("set above").0;
     let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-    let pw = preview_width.clamp(64.min(w), w);
-    let ph = (h * pw / w).max(1);
     let rgba = unsafe {
         context.CopyResource(staging, texture);
         context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
