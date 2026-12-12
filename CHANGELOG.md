@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used 1.3 % of one core instead of 7.8 % while covered, 2.1 % instead of 8.0 % with push-to-talk
   waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now also wakes the
   window for a sound too quiet to show at 100 %.
+- The window's font atlas is made at most 4096 pixels wide instead of as wide as the graphics
+  card allows (16384 on many), which wasted part of every row it added: about 1.2 MB less memory
+  idle in a test.
 
 ### Fixed
 
