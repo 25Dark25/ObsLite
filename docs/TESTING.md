@@ -1568,8 +1568,10 @@ encoding on its Intel GPU (Quick Sync):
 | Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 356 frames, 0 lagged; replay saved; 21 preview pictures, the last 640×360 (the count follows what moved on the screen); a 1920×1080 screenshot |
 | Window open, preview on (5 fps), desktop audio and microphone off, 15 s each, 3 runs each alternating with the published 0.9.9 portable copy; CPU cycles of the process, millions a second | On a still screen: 0.9.9 145.0 / 152.1 / 149.9, 0.9.10 44.3 / 45.6 / 43.5, 70 % less; 93–95 MB private for 0.9.9, 88 MB for 0.9.10. Above a window changing colour every 15 ms: 0.9.9 130.9 / 129.4 / 125.6, 0.9.10 130.6 / 132.0 / 125.7, the same; 99 MB private for 0.9.9, 95 MB for 0.9.10 |
 | The same, recording 1080p60 above that window | 0.9.9 526.4 / 494.9 / 538.6, 0.9.10 485.3 / 473.5 / 524.1, the same within the noise; 190–194 MB private for 0.9.9, 192–199 MB for 0.9.10. Each run left an MP4 of 3.7 to 4.1 MB |
-| The same with *Enable Preview* unticked | Still screen: 0.9.9 28.3 / 28.9 / 28.0, 0.9.10 30.9 / 27.7 / 25.9. Changing window: 0.9.9 28.5 / 27.6 / 32.6, 0.9.10 27.5 / 28.9 / 29.8. 76–77 MB private for both. With something moving on the screen, that is about a fifth of the CPU with the preview on (README) |
-| 0.9.10 on a still screen with desktop audio on, preview on, 3 runs | 201.8 / 194.6 / 140.5 million cycles a second (about 0.3 % of 16 threads), 93–94 MB private: the README's idle figures still hold |
+| The same with *Enable Preview* unticked | Still screen: 0.9.9 28.3 / 28.9 / 28.0, 0.9.10 30.9 / 27.7 / 25.9. Changing window: 0.9.9 28.5 / 27.6 / 32.6, 0.9.10 27.5 / 28.9 / 29.8. 76–77 MB private for both: with desktop audio off and something moving on the screen, about a fifth of the CPU with the preview on |
+| 0.9.10 on a still screen with desktop audio on, preview on, 3 runs | 201.8 / 194.6 / 140.5 million cycles a second (0.3 to 0.4 % of 16 threads, as the README's ~0.3 %), 93–94 MB private (README ~100 MB) |
+| 0.9.10 above the changing window with desktop audio on, preview on and off alternating, 3 runs each | On: 205.1 / 200.0 / 162.5, 98–100 MB private. Off: 123.0 / 123.8 / 133.0, 82 MB private. With the default desktop audio, unticking *Enable Preview* saves about a third of the CPU (README) |
+| Flatpak in CI, `flatpak info --show-size` | 14,063,104 bytes installed, 13.4 MB (0.9.9: 14,023,168) |
 | Executable | 8,355,328 bytes (0.9.9 as published: 8,331,264) |
 | Automated tests and clippy | 214 passed (five ignored) on Windows; clippy clean |
 

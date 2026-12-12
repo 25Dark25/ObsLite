@@ -51,7 +51,7 @@
   <releases>
     <release version="0.9.10" date="2026-12-12">
       <description>
-        <p>A Stretch to 16:9 checkbox for a source narrower than 16:9, and two more recording quality presets. Obs Lite uses less CPU: the preview no longer redraws a screen where nothing moves, the webcam costs much less, and on Windows no preview is made while another window covers Obs Lite. Fixes: closing Obs Lite while a recording is being saved waits for the save; settings that are damaged or cannot be read are no longer saved over; on Windows, starting Obs Lite again brings back the open window instead of a second copy, and Window Capture finds a window whose title changed; a hotkey with the Super key is kept; the Settings page names follow the chosen language.</p>
+        <p>A Stretch to 16:9 checkbox for a source narrower than 16:9, and two more recording quality presets. Obs Lite uses less CPU: the preview no longer redraws a screen where nothing moves, the webcam costs much less, and on Windows no preview is made while another window covers Obs Lite. Fixes: closing Obs Lite while a recording is being saved waits for the save; settings that cannot be read, or damaged ones that cannot be set aside, are no longer saved over; push-to-talk keeps working after its hotkey is changed; Settings no longer saves a hotkey with the Super key as one without it; the Settings page names follow the chosen language; on Windows, starting Obs Lite again brings back the open window instead of a second copy.</p>
       </description>
     </release>
     <release version="0.9.9" date="2026-12-07">
