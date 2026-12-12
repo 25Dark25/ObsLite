@@ -134,13 +134,16 @@ pub(crate) fn downscale(bgra: &[u8], (w, h): (usize, usize), pitch: usize, size:
     // The mean is the sum divided by the rows, then by the columns (each rounded down, the same
     // as dividing by both at once), by multiplying: a division per colour took half the time.
     let column_magic: Vec<u64> = starts.windows(2).map(|span| magic(span[1] - span[0])).collect();
+    let columns = starts.windows(2).map(|s| s[1] - s[0]).max().unwrap_or(0) as u64;
     let mut rows = vec![0u32; w * 4];
     let mut rgba = Vec::with_capacity(pw * ph * 4);
     for y in 0..ph {
         let (top, bottom) = (y * h / ph, ((y + 1) * h / ph).max(y * h / ph + 1));
         // A preview is at least 64 pixels wide (or as wide as the source) and keeps its shape, so
-        // an output pixel covers fewer than 512 source rows and 257 columns: `magic` is exact.
-        debug_assert!(bottom - top < 512 && starts.windows(2).all(|s| s[1] - s[0] < 257));
+        // for a source up to 65536 wide an output pixel covers at most 2049 rows and 1024 columns,
+        // and `magic` is exact (see its comment).
+        let r = (bottom - top) as u64;
+        debug_assert!(255 * r * r * columns < 1 << MAGIC_SHIFT && 255 * columns * columns < 1 << MAGIC_SHIFT && columns <= 1024);
         let row_magic = magic(bottom - top);
         rows.fill(0);
         for sy in top..bottom {
@@ -160,10 +163,11 @@ pub(crate) fn downscale(bgra: &[u8], (w, h): (usize, usize), pitch: usize, size:
     rgba
 }
 
-const MAGIC_SHIFT: u32 = 36;
+const MAGIC_SHIFT: u32 = 42;
 
 /// `(x * magic(d)) >> MAGIC_SHIFT` is `x / d` (rounded down) for every `x` with `x * d` below
-/// 2^36: a sum of `r` rows of `c` pixels is at most 255·r·c, and 255·512²·257 is below that.
+/// 2^42: a sum of `r` rows of `c` pixels is at most 255·r·c, divided first by `r`, and
+/// 255·2049²·1024 is below that; the product stays below 2^64 while `c` is at most 1024.
 fn magic(d: usize) -> u64 {
     (1u64 << MAGIC_SHIFT).div_ceil(d.max(1) as u64)
 }
@@ -368,11 +372,29 @@ mod tests {
         for size in [(37, 23), (36, 22), (20, 11), (13, 8), (5, 3), (1, 1)] {
             assert_eq!(downscale(&bgra, (w, h), pitch, size), reference_downscale(&bgra, (w, h), pitch, size), "{size:?}");
         }
-        // The largest blocks a preview has: a very wide or very tall source at 64 pixels wide,
-        // all white (the largest sums) and varied.
-        for ((w, h), size) in [((16384, 300), (64, 1)), ((300, 16384), (64, 3495)), ((4096, 2160), (64, 33))] {
+        // The largest blocks a Windows preview can have (511 rows by 256 columns, from the widest
+        // texture), a tall source, and a usual screen, at 64 pixels wide, all white (the largest
+        // sums) and varied.
+        for ((w, h), size) in [((16384, 511), (64, 1)), ((300, 16384), (64, 3495)), ((4096, 2160), (64, 33))] {
             for pixels in [vec![255; w * h * 4], (0..w * h * 4).map(|i| (i * 7 % 251) as u8).collect()] {
                 assert_eq!(downscale(&pixels, (w, h), w * 4, size), reference_downscale(&pixels, (w, h), w * 4, size), "{w}x{h} to {size:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn preview_downscale_divides_exactly_up_to_the_largest_blocks() {
+        // Up to 2049 rows by 1024 columns (a source 65536 pixels wide at 64), every sum the
+        // division by the rows and then by the columns can meet is divided exactly, without
+        // overflowing: `magic(d)` = (2^42 + e) / d gives x / d for every x with x·e below 2^42.
+        for d in 1..=2049u64 {
+            let m = magic(d as usize);
+            let e = m * d - (1 << MAGIC_SHIFT);
+            let largest = 255 * d * 1024;
+            assert!(largest * e < 1 << MAGIC_SHIFT, "rows {d}");
+            assert!(largest.checked_mul(m).is_some(), "rows {d}");
+            if d <= 1024 {
+                assert!(255 * d * e < 1 << MAGIC_SHIFT, "columns {d}");
             }
         }
     }
