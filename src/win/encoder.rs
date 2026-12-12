@@ -429,13 +429,13 @@ impl Encoder {
 
     /// Takes a webcam picture already scaled to `rect` (see `overlay_rect`) and draws it onto
     /// the canvas right away, so the camera keeps moving while the screen does not.
-    pub fn push_overlay(&self, rect: PixelRect, pixels: &[u8]) {
+    pub fn push_overlay(&self, rect: PixelRect, pixels: Vec<u8>) {
         let canvas = &self.inner.canvas;
         // In the same order as `push_frame`, which runs on another thread.
         let _gpu = canvas.lock.lock().unwrap();
         let ready = canvas.ready.load(Ordering::Acquire);
         let mut overlay = self.overlay_texture.lock().unwrap();
-        draw_overlay(&self.device.0, &canvas.context.0, &canvas.texture.0, ready, &mut overlay, rect, pixels);
+        draw_overlay(&self.device.0, &canvas.context.0, &canvas.texture.0, ready, &mut overlay, rect, &pixels);
         canvas.drawn.fetch_add(1, Ordering::Release);
     }
 

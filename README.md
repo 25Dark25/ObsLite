@@ -3,7 +3,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17716/badge)](https://www.bestpractices.dev/projects/17716)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/25Dark25/ObsLite/badge)](https://scorecard.dev/viewer/?uri=github.com/25Dark25/ObsLite)
 
-Lightweight screen recorder for Windows and Linux, a small alternative to OBS Studio for recording:
+Lightweight screen recorder for Windows and Linux (macOS experimental), a small alternative to OBS Studio for recording:
 on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled browser. The interface
 follows OBS Studio, so OBS users find everything where they expect it.
 
@@ -83,6 +83,9 @@ every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less
 - Linux: Flatpak, PipeWire and a desktop with the screen-sharing portal (GNOME, KDE Plasma and
   most Wayland desktops). Tested: GNOME 50 on Wayland with the x264 software encoder, and COSMIC
   (Pop!_OS 24.04) with Intel VA-API.
+- macOS: experimental, built from source only (see [Development](#development)), with no signed
+  app. Tested only on macOS 27 on Apple silicon; see [macOS](#macos-experimental) for what was
+  and was not tested.
 
 ## Quick start
 
@@ -224,6 +227,29 @@ The same interface and recordings, with what Linux desktops allow:
   folder; the screen, the webcam, hotkeys and any other folder go through the desktop, which
   asks. The full list, with the reason for each, is in
   [the manifest](packaging/flatpak/io.github._25Dark25.ObsLite.yml).
+
+## macOS (experimental)
+
+Experimental and built from source only: there is no signed or notarized app and no macOS
+release. macOS support is maintained by [DavidsonRafaelK](https://github.com/DavidsonRafaelK);
+please mention them in macOS issues, as the project's maintainer has no Mac to check them on.
+
+Native, without GStreamer: ScreenCaptureKit captures displays, windows and desktop audio,
+VideoToolbox encodes H.264 and AudioToolbox AAC, written to the same fragmented MP4 that is
+repaired after a crash.
+
+- **Tested**, on macOS 27 on a MacBook Air (M4): Display and Window Capture, desktop audio, the
+  built-in microphone and camera, regions, pause, the replay buffer, the preview, screenshots and
+  recording from the interface.
+- **Not tested yet**: *Application Audio Capture*, global hotkeys, the menu-bar icon's menu, other
+  microphones and cameras, the message when microphone access is denied, Intel Macs, and macOS
+  14, 15 and 26. It uses ScreenCaptureKit calls from macOS 14, so it does not run on older
+  versions.
+- **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
+  Security*); macOS then wants Obs Lite opened again.
+- **Not on macOS yet**: *Stretch to 16:9*, hiding Obs Lite from capture (a capture of the whole
+  display shows Obs Lite; capture a window instead, or minimize it), push-to-talk on a key alone
+  and the update notice.
 
 ## Configuration
 
@@ -397,6 +423,20 @@ cargo build --release
 
 It uses the first H.264 encoder that is installed and encodes a test picture: VA-API (Intel/AMD),
 NVENC, x264, then OpenH264.
+
+On macOS only Rust and the Xcode Command Line Tools (`xcode-select --install`) are needed.
+`packaging/macos/bundle.sh` builds `target/release/Obs Lite.app`, signed ad hoc so that macOS
+remembers its permissions (`--universal` builds one for Apple silicon and Intel, though the
+Intel half is not tested; it needs `rustup target add x86_64-apple-darwin`):
+
+```sh
+cargo build --release
+packaging/macos/bundle.sh
+open "target/release/Obs Lite.app"
+```
+
+A bare `target/release/obs-lite` also runs: its Info.plist (the permission texts) is embedded in
+the executable, and macOS then asks for the permissions on behalf of the terminal it runs from.
 
 `--selftest` records the primary display plus desktop audio through the same pipeline as the app:
 

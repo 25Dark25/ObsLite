@@ -8,10 +8,12 @@ use crate::config::{Quality, Region, Resolution};
 use crate::i18n::tr;
 
 pub use crate::platform::capture::{Session, list_audio_apps, list_sources};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub use crate::platform::capture::window_open;
 #[cfg(target_os = "linux")]
 pub use crate::platform::capture::forget_choice;
+#[cfg(target_os = "macos")]
+pub use crate::platform::capture::{listed_audio_apps, listed_sources, listing, set_listing_repaint};
 
 /// Asks for one repaint, for a new picture to show. egui answers an immediate request with two
 /// repaints (to let layout settle), which a picture does not need; pictures arrive several times
@@ -56,7 +58,7 @@ pub(crate) fn next_preview_deadline(
     Some(if following > now { following } else { now + interval })
 }
 
-// Windows lists displays and windows itself; on Linux the portal picks them.
+// Windows and macOS list displays and windows themselves; on Linux the portal picks them.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SourceId {
@@ -87,6 +89,8 @@ pub struct RecordConfig {
     pub quality: Quality,
     pub resolution: Resolution,
     /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
+    // Not on macOS yet: the option is hidden there.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub stretch_16_9: bool,
     pub audio: bool,
     pub region: Option<Region>,
@@ -104,6 +108,7 @@ pub struct PreviewFrame {
 /// from capture, so a picture that only repeats the last one would draw the window again, and
 /// that would bring the next one: on a still screen this kept the window drawing at the
 /// preview's rate.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn set_preview(preview: &mut Option<PreviewFrame>, rgba: Vec<u8>, size: [usize; 2]) -> bool {
     if preview.as_ref().is_some_and(|p| p.size == size && p.rgba == rgba) {
         return false;

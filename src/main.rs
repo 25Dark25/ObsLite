@@ -21,6 +21,10 @@ use linux as platform;
 mod win;
 #[cfg(windows)]
 use win as platform;
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+use mac as platform;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -97,7 +101,12 @@ fn selftest(args: &[String]) -> Result<(), String> {
     let resolution = if args.iter().any(|a| a == "720") { config::Resolution::P720 } else { config::Resolution::Native };
 
     let window = args.iter().find_map(|a| a.strip_prefix("window="));
-    let source = capture::list_sources()
+    // macOS lists sources in the background for the interface; the self-test waits for them.
+    #[cfg(target_os = "macos")]
+    let sources = platform::capture::list_sources_now()?;
+    #[cfg(not(target_os = "macos"))]
+    let sources = capture::list_sources();
+    let source = sources
         .into_iter()
         .find(|s| window.is_none_or(|w| matches!(s.id, capture::SourceId::Window(_)) && s.label.contains(w)))
         .ok_or("no capture sources")?;
@@ -149,7 +158,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
                 if let Some(rect) = rect {
                     let pixels = camera::resize(&magenta, size, (rect.2, rect.3));
                     if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                        enc.push_overlay(rect, &pixels);
+                        enc.push_overlay(rect, pixels);
                     }
                 }
                 next += Duration::from_secs_f64(1.0 / 30.0);

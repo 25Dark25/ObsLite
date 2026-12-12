@@ -428,7 +428,7 @@ impl Encoder {
     }
 
     /// Takes a webcam picture already scaled to `rect` (see `overlay_rect`).
-    pub fn push_overlay(&self, rect: PixelRect, pixels: &[u8]) {
+    pub fn push_overlay(&self, rect: PixelRect, pixels: Vec<u8>) {
         if let Some(camera) = &self.camera {
             // The compositor works at the recording's size, and scales the picture to its place there.
             let mut placed = camera.placed.lock().unwrap();
@@ -443,7 +443,7 @@ impl Encoder {
             }
             // The compositor takes no picture under 16 pixels a side: a larger copy goes in its place.
             let size = (rect.2.max(MIN_COMPOSITED), rect.3.max(MIN_COMPOSITED));
-            let pixels = if size == (rect.2, rect.3) { pixels.to_vec() } else { camera::resize(pixels, (rect.2, rect.3), size) };
+            let pixels = if size == (rect.2, rect.3) { pixels } else { camera::resize(&pixels, (rect.2, rect.3), size) };
             let caps = gst::Caps::builder("video/x-raw")
                 .field("format", "BGRA")
                 .field("width", size.0 as i32)
@@ -455,7 +455,7 @@ impl Encoder {
             return;
         }
         // Webcam pictures are BGRA; the canvas may hold red first.
-        let mut pixels = pixels.to_vec();
+        let mut pixels = pixels;
         if self.inner.red_first {
             swap_red_blue(&mut pixels);
         }
@@ -1570,7 +1570,7 @@ mod tests {
         // One picture, before the frames: it stays until the next, as a webcam's does.
         if let Some(rect) = webcam {
             let red: Vec<u8> = [0u8, 0, 255, 255].repeat((rect.2 * rect.3) as usize);
-            encoder.push_overlay(rect, &red);
+            encoder.push_overlay(rect, red);
         }
         for frame in &frames {
             // As GNOME's frames come from pipewiresrc: with a crop meta for the whole frame. A

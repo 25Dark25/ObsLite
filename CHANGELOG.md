@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Experimental macOS support, built from source (no signed app): Display and Window Capture and
+  desktop audio through ScreenCaptureKit, the microphone and webcams, H.264 with VideoToolbox and
+  AAC with AudioToolbox, in the same crash-safe MP4 as on the other systems, with the replay
+  buffer, pause, regions and screenshots. Tested only on macOS 27 on a MacBook Air (M4), with its
+  built-in microphone and camera; *Application Audio Capture*, global hotkeys and the menu-bar
+  icon's menu are there but not tested yet. See the README's macOS section.
+
 - Each release also has its build provenance attestation as a file
   (`obs-lite-<version>.sigstore.json`), to verify the files without asking GitHub for it, and an
   SBOM in CycloneDX format for Windows and for Linux (`*.cdx.json`) listing the crates compiled

@@ -1,7 +1,8 @@
 # cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
 
 [graph]
-# obs-lite builds for Windows and Linux; ignore dependencies of other platforms.
+# obs-lite builds for Windows and Linux; ignore dependencies of other platforms. The experimental
+# macOS build is checked by the macos-deny job in ci.yml, which passes its targets with --target.
 targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [advisories]

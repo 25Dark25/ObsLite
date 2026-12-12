@@ -278,7 +278,7 @@ impl CameraShared {
 
     /// How far apart the camera's pictures need to be at least: two for each preview picture,
     /// so that a new one is always ready, or all of them while recording.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
     pub(crate) fn picture_gap(&self) -> Duration {
         if self.sink.lock().unwrap().is_some() {
             return Duration::ZERO;

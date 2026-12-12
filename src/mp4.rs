@@ -65,8 +65,8 @@ impl Storage for io::Cursor<Vec<u8>> {
 }
 
 /// The start-up repair of a file held in memory, for the fuzz target in `fuzz/` (which builds
-/// with `--cfg fuzzing`).
-#[cfg(fuzzing)]
+/// with `--cfg fuzzing`) and the macOS writer's tests.
+#[cfg(any(fuzzing, all(test, target_os = "macos")))]
 pub fn repair_in_memory(file: Vec<u8>) -> io::Result<bool> {
     convert(&mut io::Cursor::new(file), true)
 }

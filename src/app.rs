@@ -202,6 +202,17 @@ impl CameraDrag {
     }
 }
 
+/// The selected window was closed (see `App::follow_window`).
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+struct WindowGone {
+    /// Until when a new window of the same name is looked for.
+    until: Instant,
+    /// When it is looked for next.
+    next: Instant,
+    /// The sources listed when it was first missed: a new window is one not among them.
+    known: Vec<SourceId>,
+}
+
 /// Process CPU usage as a share of all cores, like the OBS status bar.
 struct CpuMeter {
     last: Option<(Instant, u64)>,
@@ -248,9 +259,14 @@ pub struct App {
     last_drawn: Instant,
     texture: Option<TextureHandle>,
     texture_seq: Option<u64>,
-    /// The selected window was closed: until when a new one of the same name is looked for, and
-    /// when next.
-    window_gone: Option<(Instant, Instant)>,
+    /// The selected window was closed: a new one of the same name is looked for.
+    window_gone: Option<WindowGone>,
+    /// macOS lists sources in the background: the listing last read, and whether the saved
+    /// source is still to be picked once the first listing is there.
+    #[cfg(target_os = "macos")]
+    listing: u64,
+    #[cfg(target_os = "macos")]
+    pick_pending: bool,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
     /// Whether the last pass made no preview pictures (window hidden or preview disabled).
@@ -348,6 +364,10 @@ impl App {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(target_os = "macos")]
+            listing: 0,
+            #[cfg(target_os = "macos")]
+            pick_pending: false,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -408,6 +428,8 @@ impl App {
         app.restart_app_audio();
         app.restart_input(InputKind::System);
         app.restart_input(InputKind::Microphone);
+        #[cfg(target_os = "macos")]
+        capture::set_listing_repaint(cc.egui_ctx.clone());
         app.pick_saved_source();
         app.restart_preview(&cc.egui_ctx);
         app.restart_camera(&cc.egui_ctx);
@@ -488,6 +510,12 @@ impl App {
     /// At start-up: selects the saved source, or else the first one.
     fn pick_saved_source(&mut self) {
         self.refresh_source_list();
+        // Not listed yet: picked when the listing comes (see `read_listing`).
+        #[cfg(target_os = "macos")]
+        if capture::listing().0 == 0 {
+            self.pick_pending = true;
+            return;
+        }
         let saved = self.config.source_label.as_deref().and_then(|label| saved_source(&self.sources, label));
         match saved.map(|s| (s.id, s.label.clone())) {
             Some((id, label)) => {
@@ -498,8 +526,15 @@ impl App {
             }
             None => {
                 self.selected = self.sources.first().map(|s| s.id);
-                // A region belongs to the source it was drawn on.
-                self.config.region = None;
+                // A region belongs to the source it was drawn on; but a listing that failed (no
+                // Screen Recording permission on macOS) says nothing of whether that one is gone.
+                #[cfg(target_os = "macos")]
+                let failed = capture::listing().1.is_some();
+                #[cfg(not(target_os = "macos"))]
+                let failed = false;
+                if !failed {
+                    self.config.region = None;
+                }
             }
         }
     }
@@ -622,7 +657,7 @@ impl App {
         if self.active_session().is_some() {
             return;
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         if let Some(SourceId::Window(w)) = self.selected
             && !capture::window_open(w)
             && !self.follow_window(ctx)
@@ -647,10 +682,19 @@ impl App {
     /// The selected window was closed. A game switching between full screen and a window closes
     /// its window and opens a new one with the same name, maybe a moment later: that one is
     /// selected instead. It is looked for every 250 ms for 2 s; then the source is lost.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     fn follow_window(&mut self, ctx: &egui::Context) -> bool {
         // Only a window that was not there before: not another one already open with that name.
-        let known: Vec<SourceId> = self.sources.iter().map(|s| s.id).collect();
+        // Those listed when the window was first missed: by the next try a listing taken in the
+        // background (macOS) may already hold the new window.
+        let now = Instant::now();
+        let sources = &self.sources;
+        let gone = self.window_gone.get_or_insert_with(|| WindowGone {
+            until: now + Duration::from_secs(2),
+            next: now,
+            known: sources.iter().map(|s| s.id).collect(),
+        });
+        let known = std::mem::take(&mut gone.known);
         self.refresh_source_list();
         let label = self.config.source_label.as_deref();
         let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && !known.contains(&s.id) && Some(s.label.as_str()) == label);
@@ -658,10 +702,10 @@ impl App {
             self.selected = Some(new.id);
             return true;
         }
-        let now = Instant::now();
-        let (until, next) = self.window_gone.get_or_insert((now + Duration::from_secs(2), now));
-        if now < *until {
-            *next = now + Duration::from_millis(250);
+        let gone = self.window_gone.as_mut().expect("set above");
+        gone.known = known;
+        if now < gone.until {
+            gone.next = now + Duration::from_millis(250);
             ctx.request_repaint_after(Duration::from_millis(250));
         } else {
             self.window_gone = None;
@@ -888,7 +932,7 @@ impl App {
                 let Some(rect) = shared.encoder.lock().unwrap().as_ref().and_then(|e| e.overlay_rect(size)) else { return };
                 let pixels = camera::resize(&frame.bgra, size, (rect.2, rect.3));
                 if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                    enc.push_overlay(rect, &pixels);
+                    enc.push_overlay(rect, pixels);
                 }
             }));
         }
@@ -1097,8 +1141,37 @@ impl App {
         self.update_check = Some(UpdateCheck { result: rx, manual });
     }
 
+    /// Takes a listing of sources and applications that finished since the last frame. The
+    /// first one picks the saved source and starts what needed the lists; a failed one (the
+    /// Screen Recording permission) is said in the status bar.
+    #[cfg(target_os = "macos")]
+    fn read_listing(&mut self, ctx: &egui::Context) {
+        let (generation, error) = capture::listing();
+        if generation == self.listing {
+            return;
+        }
+        let first = self.listing == 0;
+        self.listing = generation;
+        self.sources = capture::listed_sources();
+        self.audio_apps = capture::listed_audio_apps();
+        if std::mem::take(&mut self.pick_pending) {
+            self.pick_saved_source();
+            self.restart_preview(ctx);
+        }
+        if first && self.config.app_audio.is_some() {
+            self.restart_app_audio();
+        }
+        if let Some(e) = error
+            && (first || self.status.as_ref().is_none_or(|s| s.text != e))
+        {
+            self.set_status(e, None, true);
+        }
+    }
+
     /// Background bookkeeping; runs even while the window is minimized.
     fn poll(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        self.read_listing(ctx);
         let actions: Vec<Action> = self.actions.lock().unwrap().drain(..).collect();
         for action in actions {
             let before = (self.is_recording(), self.is_replaying());
@@ -1272,19 +1345,24 @@ impl App {
             let (_, error) = self.preview.take().expect("checked").stop();
             match error {
                 Some(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
-                #[cfg(windows)]
+                #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(w)) if capture::window_open(w)) => self.source_lost(
-                    tr!("Windows dejó de capturar esta ventana. Usa Captura de pantalla.", "Windows stopped capturing this window. Use Display Capture instead.").into(),
+                    if cfg!(target_os = "macos") {
+                        tr!("macOS dejó de capturar esta ventana. Usa Captura de pantalla.", "macOS stopped capturing this window. Use Display Capture instead.")
+                    } else {
+                        tr!("Windows dejó de capturar esta ventana. Usa Captura de pantalla.", "Windows stopped capturing this window. Use Display Capture instead.")
+                    }
+                    .into(),
                 ),
                 // Its window was closed: a new one of the same name is looked for.
-                #[cfg(windows)]
+                #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(_))) => self.restart_preview(ctx),
                 None => self.source_lost(
                     tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
                 ),
             }
         }
-        if self.window_gone.is_some_and(|(_, next)| Instant::now() >= next) && self.preview.is_none() {
+        if self.window_gone.as_ref().is_some_and(|w| Instant::now() >= w.next) && self.preview.is_none() {
             self.restart_preview(ctx);
         }
         self.camera_ended();
@@ -1526,8 +1604,10 @@ impl App {
     /// on, no region is set or being picked, and, while recording, the frame is the size the
     /// recording was set up for. The preview and the screenshot use the same check, as the
     /// recording does, except on Linux with a GPU, where a resized window stays stretched.
+    /// Never on macOS, whose recordings do not stretch yet.
     fn stretch_applies(&self, session: Option<&Session>, size: Option<(u32, u32)>) -> bool {
-        self.config.stretch_16_9
+        !cfg!(target_os = "macos")
+            && self.config.stretch_16_9
             && self.config.region.is_none()
             && !self.picking_region
             && session.and_then(Session::recorded_area).is_none_or(|area| {
@@ -1723,7 +1803,15 @@ impl App {
                             capture::forget_choice();
                             chosen = Some(SourceId::Portal);
                         }
-                        #[cfg(windows)]
+                        // Without the Screen Recording permission nothing can be listed: say why,
+                        // rather than show empty menus.
+                        #[cfg(target_os = "macos")]
+                        if let (_, Some(e)) = capture::listing() {
+                            ui.set_max_width(320.0);
+                            ui.label(RichText::new(e).color(TEXT_MUTED));
+                            ui.separator();
+                        }
+                        #[cfg(not(target_os = "linux"))]
                         ui.menu_button(tr!("Captura de pantalla", "Display Capture"), |ui| {
                             for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Monitor(_))) {
                                 if ui.button(&s.label).clicked() {
@@ -1731,7 +1819,7 @@ impl App {
                                 }
                             }
                         });
-                        #[cfg(windows)]
+                        #[cfg(not(target_os = "linux"))]
                         ui.menu_button(tr!("Captura de ventana", "Window Capture"), |ui| {
                             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                                 for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Window(_))) {
@@ -1741,7 +1829,7 @@ impl App {
                                 }
                             });
                         });
-                        #[cfg(windows)]
+                        #[cfg(not(target_os = "linux"))]
                         ui.menu_button(tr!("Captura de audio de aplicación", "Application Audio Capture"), |ui| {
                             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                                 for app in &self.audio_apps {
@@ -1814,7 +1902,9 @@ impl App {
                         // One checkbox: stretch a narrower source to the 16:9 frame, as in
                         // OBS's Transform > Stretch to screen. A single global value, it stays
                         // on when the source changes. The stretch is only applied when drawing,
-                        // so a repaint is enough, no restart of the preview.
+                        // so a repaint is enough, no restart of the preview. Not on macOS
+                        // yet, whose recordings do not stretch.
+                        #[cfg(not(target_os = "macos"))]
                         if ui.checkbox(&mut self.config.stretch_16_9, tr!("Estirar a 16:9", "Stretch to 16:9")).changed() {
                             ctx.request_repaint();
                         }
@@ -3506,6 +3596,10 @@ mod tests {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(target_os = "macos")]
+            listing: 0,
+            #[cfg(target_os = "macos")]
+            pick_pending: false,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -4046,11 +4140,11 @@ mod tests {
         assert_eq!(status.file.as_deref(), Some(std::path::Path::new("rec.mp4")));
         // A new window of the same name is looked for a moment (a game switching to full screen
         // opens one), then the closed window is no longer the source.
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         {
             assert!(app.window_gone.is_some(), "a new window is not looked for");
             let now = Instant::now();
-            app.window_gone = Some((now, now));
+            app.window_gone = Some(WindowGone { until: now, next: now, known: Vec::new() });
             app.restart_preview(&ctx);
         }
         assert!(app.selected.is_none(), "the closed window is still shown as the source");

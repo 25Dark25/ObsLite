@@ -64,7 +64,7 @@ impl Language {
     }
 
     /// From a POSIX locale such as "es_ES.UTF-8" or "zh_TW".
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn from_locale(locale: &str) -> Self {
         Self::from_supported_locale(locale).unwrap_or(Self::English)
     }
