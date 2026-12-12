@@ -1,11 +1,10 @@
-//! Media Foundation pieces of the encoder: colour conversion on the GPU, the H.264 and AAC
-//! encoders and the MP4 writer. Encoded data travels as `Packet`s, so the same packets can be
-//! written to a file or kept in memory for the replay buffer.
+//! Media Foundation pieces of the encoder: colour conversion on the GPU and the H.264 and AAC
+//! encoders. Encoded data travels as `Packet`s, so the same packets can be written to a file
+//! (see `fmp4`) or kept in memory for the replay buffer.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::mem::ManuallyDrop;
-use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use windows::Win32::Foundation::{E_FAIL, LUID, RECT};
 use windows::Win32::Graphics::Direct3D11::{
@@ -21,30 +20,32 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIDevice, IDXGIFactory1};
 use windows::Win32::Media::MediaFoundation::{
-    CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVGOPSize,
+    CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount,
+    CODECAPI_AVEncMPVGOPSize,
     CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, ICodecAPI, IMF2DBuffer, IMFActivate,
-    IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFSinkWriter, IMFTransform,
+    IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform,
     MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_EVENT_FLAG_NONE, MF_MT_AAC_PAYLOAD_TYPE,
     MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT,
     MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
-    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION,
-    MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
-    MF_SINK_WRITER_DISABLE_THROTTLING, MF_TRANSCODE_CONTAINERTYPE, MF_TRANSFORM_ASYNC_UNLOCK, MFAudioFormat_AAC,
+    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION,
+    MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX,
+    MF_TRANSFORM_ASYNC_UNLOCK, MFAudioFormat_AAC,
     MFAudioFormat_PCM, MFCreateAttributes, MFCreateDXGIDeviceManager, MFCreateDXGISurfaceBuffer, MFCreateMediaType,
-    MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL, MFMediaType_Audio, MFMediaType_Video,
+    MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio, MFMediaType_Video,
     MFNominalRange_16_235, MFSampleExtension_CleanPoint, MFT_CATEGORY_AUDIO_ENCODER, MFT_CATEGORY_VIDEO_ENCODER,
     MFT_ENUM_ADAPTER_LUID, MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT,
     MFT_FRIENDLY_NAME_Attribute, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
     MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER,
     MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO, MF_VERSION, MFSTARTUP_FULL, MFShutdown, MFStartup, MFTEnum2,
     MFTEnumEx,
-    MFTranscodeContainerType_FMPEG4, MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
+    MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
     MFVideoPrimaries_BT709, MFVideoTransFunc_709, MFVideoTransferMatrix_BT709, eAVEncCommonRateControlMode_UnconstrainedVBR, eAVEncH264VProfile_High,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::{GUID, HSTRING, Interface, Result};
+use windows::core::{GUID, Interface, Result};
 
+use crate::fmp4::Format;
 use crate::media::{Packet, TICKS_PER_SECOND};
 
 pub const AUDIO_RATE: u32 = 48_000;
@@ -284,6 +285,9 @@ pub struct H264 {
     draining: Cell<bool>,
     codec: Option<ICodecAPI>,
     provides_samples: bool,
+    size: (u32, u32),
+    /// The `avcC` made from the parameter sets of the first keyframe that had them.
+    avcc: OnceCell<Vec<u8>>,
     _manager: Option<IMFDXGIDeviceManager>,
     pub name: String,
     /// Last: shuts the encoder down once everything above is released.
@@ -359,6 +363,9 @@ impl H264 {
                 // A keyframe every 2 s: where a replay or a new recording can start.
                 let _ = set(&CODECAPI_AVEncMPVGOPSize, fps * 2);
                 let _ = codec.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
+                // Frames come out in the order they are shown: the MP4 writer gives them no
+                // separate decoding times. Low latency already means this for most encoders.
+                let _ = set(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
             }
 
             let output = MFCreateMediaType()?;
@@ -402,6 +409,8 @@ impl H264 {
                 codec,
                 mft,
                 provides_samples,
+                size,
+                avcc: OnceCell::new(),
                 _manager: manager,
                 name,
                 _activated: activated,
@@ -443,9 +452,19 @@ impl H264 {
         Ok(())
     }
 
-    /// The encoded frame (only after a `HaveOutput` event); `None` if there is none yet.
+    /// The encoded frame (only after a `HaveOutput` event); `None` if there is none yet. Its
+    /// NAL units come each after its length, as MP4 keeps them.
     pub fn pull(&self) -> Result<Option<Packet>> {
-        match unsafe { pull(&self.mft, self.provides_samples)? } {
+        let repack = |stream: &[u8]| {
+            let units = nal_units(stream);
+            if self.avcc.get().is_none()
+                && let Some(avcc) = avc_config(&units)
+            {
+                let _ = self.avcc.set(avcc);
+            }
+            length_prefixed(stream, &units)
+        };
+        match unsafe { pull(&self.mft, self.provides_samples, repack)? } {
             Pulled::Packet(packet) => Ok(Some(packet)),
             Pulled::FormatChanged => Ok(None),
             Pulled::NeedInput => {
@@ -473,10 +492,106 @@ impl H264 {
         Ok(())
     }
 
-    /// The stream description for the MP4 writer, with the codec parameters once known.
-    pub fn output_type(&self) -> Result<IMFMediaType> {
-        unsafe { self.mft.GetOutputCurrentType(0) }
+    /// The stream description for the MP4 writer, once a keyframe has been pulled. Its
+    /// parameter sets come from the stream itself, or else from the encoder's output type.
+    pub fn format(&self) -> std::result::Result<Format, String> {
+        let avcc = match self.avcc.get() {
+            Some(avcc) => avcc.clone(),
+            None => unsafe { self.mft.GetOutputCurrentType(0) }
+                .and_then(|t| unsafe { blob(&t, &MF_MT_MPEG_SEQUENCE_HEADER) })
+                .ok()
+                .and_then(|header| avc_config(&nal_units(&header)))
+                .ok_or("the H.264 encoder gave no SPS and PPS")?,
+        };
+        Ok(Format::Video { width: self.size.0, height: self.size.1, avcc })
     }
+}
+
+/// A byte array attribute.
+unsafe fn blob(attributes: &IMFMediaType, key: &GUID) -> Result<Vec<u8>> {
+    unsafe {
+        let mut data = vec![0; attributes.GetBlobSize(key)? as usize];
+        let mut len = 0;
+        attributes.GetBlob(key, &mut data, Some(&mut len))?;
+        data.truncate(len as usize);
+        Ok(data)
+    }
+}
+
+/// The NAL units of an H.264 stream with start codes (what Media Foundation's encoders give),
+/// without the zeros that may follow them; none if `stream` does not start with a start code.
+fn nal_units(stream: &[u8]) -> Vec<&[u8]> {
+    let mut units = Vec::new();
+    if !(stream.starts_with(&[0, 0, 1]) || stream.starts_with(&[0, 0, 0, 1])) {
+        return units;
+    }
+    let end = |unit: &[u8]| unit.len() - unit.iter().rev().take_while(|&&b| b == 0).count();
+    let (mut begin, mut i) = (None, 0);
+    while i + 3 <= stream.len() {
+        if stream[i + 2] > 1 {
+            // No start code begins at i, i + 1 or i + 2.
+            i += 3;
+        } else if stream[i..i + 3] == [0, 0, 1] {
+            if let Some(b) = begin {
+                units.push(&stream[b..b + end(&stream[b..i])]);
+            }
+            i += 3;
+            begin = Some(i);
+        } else {
+            i += 1;
+        }
+    }
+    if let Some(b) = begin {
+        units.push(&stream[b..b + end(&stream[b..])]);
+    }
+    units.retain(|u| !u.is_empty());
+    units
+}
+
+/// `units` of `stream` each after its length in 4 bytes, the way MP4 keeps H.264; `stream` as
+/// it is if it had no start codes. Made in place of the plain copy out of the encoder's buffer.
+fn length_prefixed(stream: &[u8], units: &[&[u8]]) -> Arc<[u8]> {
+    if units.is_empty() {
+        return stream.into();
+    }
+    let mut packet = Arc::<[u8]>::new_uninit_slice(units.iter().map(|u| 4 + u.len()).sum());
+    let out = Arc::get_mut(&mut packet).expect("just made");
+    let mut at = 0;
+    for unit in units {
+        out[at..at + 4].write_copy_of_slice(&(unit.len() as u32).to_be_bytes());
+        out[at + 4..at + 4 + unit.len()].write_copy_of_slice(unit);
+        at += 4 + unit.len();
+    }
+    debug_assert_eq!(at, out.len());
+    // SAFETY: the lengths and units above fill every byte.
+    unsafe { packet.assume_init() }
+}
+
+/// The AVC decoder configuration record (`avcC`) for the SPS and PPS among `units`.
+fn avc_config(units: &[&[u8]]) -> Option<Vec<u8>> {
+    let of_type = |kind: u8| units.iter().filter(move |u| u[0] & 0x1F == kind);
+    let (sps, pps): (Vec<&[u8]>, Vec<&[u8]>) = (of_type(7).copied().collect(), of_type(8).copied().collect());
+    let first = sps.first().filter(|s| s.len() >= 4)?;
+    if pps.is_empty() {
+        return None;
+    }
+    // Version 1, profile, its compatibility flags and level, 4-byte lengths.
+    let mut avcc = vec![1, first[1], first[2], first[3], 0xFF, 0xE0 | sps.len() as u8];
+    for s in &sps {
+        avcc.extend((s.len() as u16).to_be_bytes());
+        avcc.extend_from_slice(s);
+    }
+    avcc.push(pps.len() as u8);
+    for p in &pps {
+        avcc.extend((p.len() as u16).to_be_bytes());
+        avcc.extend_from_slice(p);
+    }
+    // Profiles above Main also give the chroma format and bit depths: 4:2:0 and 8 bits, as
+    // NV12 goes in.
+    if !matches!(first[1], 66 | 77 | 88) {
+        avcc.extend([0xFC | 1, 0xF8, 0xF8, 0]);
+    }
+    Some(avcc)
 }
 
 /// The hardware H.264 encoders of one GPU (its adapter), with Media Foundation kept started for
@@ -575,8 +690,8 @@ enum Pulled {
     FormatChanged,
 }
 
-/// One `ProcessOutput` call.
-unsafe fn pull(mft: &IMFTransform, provides_samples: bool) -> Result<Pulled> {
+/// One `ProcessOutput` call; `copy` makes the packet's data out of the encoder's.
+unsafe fn pull(mft: &IMFTransform, provides_samples: bool, copy: impl FnOnce(&[u8]) -> Arc<[u8]>) -> Result<Pulled> {
     unsafe {
         let sample = if provides_samples {
             None
@@ -598,7 +713,7 @@ unsafe fn pull(mft: &IMFTransform, provides_samples: bool) -> Result<Pulled> {
         drop(ManuallyDrop::take(&mut output[0].pEvents));
         match result {
             Ok(()) => match sample {
-                Some(sample) => Ok(Pulled::Packet(to_packet(&sample)?)),
+                Some(sample) => Ok(Pulled::Packet(to_packet(&sample, copy)?)),
                 None => Ok(Pulled::NeedInput),
             },
             Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => Ok(Pulled::NeedInput),
@@ -612,13 +727,13 @@ unsafe fn pull(mft: &IMFTransform, provides_samples: bool) -> Result<Pulled> {
     }
 }
 
-fn to_packet(sample: &IMFSample) -> Result<Packet> {
+fn to_packet(sample: &IMFSample, copy: impl FnOnce(&[u8]) -> Arc<[u8]>) -> Result<Packet> {
     unsafe {
         let buffer = sample.ConvertToContiguousBuffer()?;
         let mut data = std::ptr::null_mut();
         let mut len = 0;
         buffer.Lock(&mut data, None, Some(&mut len))?;
-        let bytes = std::slice::from_raw_parts(data, len as usize).into();
+        let bytes = copy(std::slice::from_raw_parts(data, len as usize));
         buffer.Unlock()?;
         Ok(Packet {
             data: bytes,
@@ -631,7 +746,9 @@ fn to_packet(sample: &IMFSample) -> Result<Packet> {
 
 // ------------------------------------------------------------------ AAC
 
-/// The Windows AAC encoder: 48 kHz stereo 16-bit PCM in, 192 kbit/s AAC-LC out.
+pub const AAC_BITRATE: u32 = 192_000;
+
+/// The Windows AAC encoder: 48 kHz stereo 16-bit PCM in, `AAC_BITRATE` AAC-LC out.
 pub struct Aac {
     mft: IMFTransform,
     frames: u64,
@@ -662,7 +779,7 @@ impl Aac {
                 Ok(t)
             };
             let aac = audio(&MFAudioFormat_AAC)?;
-            aac.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 192_000 / 8)?;
+            aac.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, AAC_BITRATE / 8)?;
             aac.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0)?;
             mft.SetOutputType(0, &aac, 0)?;
             let pcm = audio(&MFAudioFormat_PCM)?;
@@ -706,89 +823,12 @@ impl Aac {
     fn collect(&mut self) -> Result<Vec<Packet>> {
         let mut packets = Vec::new();
         loop {
-            match unsafe { pull(&self.mft, false)? } {
+            match unsafe { pull(&self.mft, false, |data| data.into())? } {
                 Pulled::Packet(packet) => packets.push(Packet { key: true, ..packet }),
                 Pulled::FormatChanged => {}
                 Pulled::NeedInput => return Ok(packets),
             }
         }
-    }
-
-    pub fn output_type(&self) -> Result<IMFMediaType> {
-        unsafe { self.mft.GetOutputCurrentType(0) }
-    }
-}
-
-// ------------------------------------------------------------------ MP4
-
-/// Writes already encoded packets into an MP4 file. Times are shifted so the file starts at
-/// `start` (a video keyframe). The file is fragmented while it is written, so it plays up to its
-/// last fragment (about 0.3 s) if the process dies, and becomes a regular MP4 when finished.
-pub struct Mp4 {
-    writer: IMFSinkWriter,
-    path: std::path::PathBuf,
-    audio: bool,
-    start: i64,
-    _media: Media,
-}
-
-impl Mp4 {
-    pub fn create(path: &Path, video: &IMFMediaType, audio: Option<&IMFMediaType>, start: i64) -> Result<Self> {
-        let media = Media::start()?;
-        unsafe {
-            let mut attributes = None;
-            MFCreateAttributes(&mut attributes, 3)?;
-            let attributes = attributes.expect("MFCreateAttributes returned nothing");
-            attributes.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_FMPEG4)?;
-            attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 0)?;
-            attributes.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
-            let path = std::path::absolute(path).map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_INVALIDARG))?;
-            let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path.as_os_str()), None, &attributes)?;
-            // Same type in and out: the writer only packages what is already encoded.
-            let video_stream = writer.AddStream(video)?;
-            writer.SetInputMediaType(video_stream, video, None)?;
-            if let Some(audio) = audio {
-                let audio_stream = writer.AddStream(audio)?;
-                writer.SetInputMediaType(audio_stream, audio, None)?;
-            }
-            writer.BeginWriting()?;
-            Ok(Self { writer, path, audio: audio.is_some(), start, _media: media })
-        }
-    }
-
-    /// Writes a packet; audio from before the file's start is skipped.
-    pub fn write(&self, video: bool, packet: &Packet) -> Result<()> {
-        let time = packet.time - self.start;
-        if time < 0 || (!video && !self.audio) {
-            return Ok(());
-        }
-        unsafe {
-            let length = u32::try_from(packet.data.len()).map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_INVALIDARG))?;
-            let buffer = MFCreateMemoryBuffer(length)?;
-            let mut data = std::ptr::null_mut();
-            buffer.Lock(&mut data, None, None)?;
-            std::ptr::copy_nonoverlapping(packet.data.as_ptr(), data, packet.data.len());
-            buffer.Unlock()?;
-            buffer.SetCurrentLength(length)?;
-            let sample = MFCreateSample()?;
-            sample.AddBuffer(&buffer)?;
-            sample.SetSampleTime(time)?;
-            sample.SetSampleDuration(packet.duration)?;
-            if packet.key {
-                sample.SetUINT32(&MFSampleExtension_CleanPoint, 1)?;
-            }
-            self.writer.WriteSample(if video { 0 } else { 1 }, &sample)
-        }
-    }
-
-    pub fn finish(self) -> Result<()> {
-        unsafe { self.writer.Finalize() }?;
-        // The writer lets the file go before it is opened again to be converted. If converting
-        // fails the file stays fragmented, which still plays.
-        let path = self.path.clone();
-        drop(self);
-        let _ = crate::mp4::defragment(&path);
-        Ok(())
     }
 }
 
@@ -869,7 +909,7 @@ mod tests {
             let packets = encode(&h264, &converter, FRAMES, 30);
             assert_eq!(packets.len(), FRAMES as usize);
             assert!(packets[0].key);
-            assert!(h264.output_type().is_ok());
+            assert!(h264.format().is_ok());
             drop((h264, converter, media));
         }
     }
@@ -917,6 +957,109 @@ mod tests {
             let grown = used[4].saturating_sub(used[0]) as f64 / (1 << 20) as f64;
             assert!(grown < 10.0, "GPU memory grew {grown:.0} MB over four more recordings: {used:?}");
             drop(media);
+        }
+    }
+
+    #[test]
+    fn start_codes_become_lengths() {
+        // An access unit delimiter after a 4-byte start code, an SPS after a 3-byte one, and a
+        // slice followed by the zeros a stream may end with.
+        let stream = [0, 0, 0, 1, 0x09, 0xF0, 0, 0, 1, 0x67, 0x64, 0, 0x28, 0, 0, 0, 1, 0x65, 0x88, 0x84, 0, 0];
+        let units = nal_units(&stream);
+        assert_eq!(units, [&[0x09, 0xF0][..], &[0x67, 0x64, 0, 0x28], &[0x65, 0x88, 0x84]]);
+        let packet = length_prefixed(&stream, &units);
+        assert_eq!(&packet[..], [0, 0, 0, 2, 0x09, 0xF0, 0, 0, 0, 4, 0x67, 0x64, 0, 0x28, 0, 0, 0, 3, 0x65, 0x88, 0x84]);
+        // Without a start code at the front there is nothing to take apart.
+        assert!(nal_units(&[0x65, 0x88, 0, 0, 1, 0x41]).is_empty());
+        assert!(nal_units(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_decoder_configuration_holds_the_parameter_sets() {
+        let (sps, pps, slice) = (&[0x67, 0x64, 0x00, 0x28, 0xAC][..], &[0x68, 0xEE, 0x3C, 0x80][..], &[0x65, 0x88][..]);
+        let avcc = avc_config(&[sps, pps, slice]).unwrap();
+        let header = [1, 0x64, 0x00, 0x28, 0xFF, 0xE1, 0, 5];
+        let expected = [&header[..], sps, &[1, 0, 4], pps, &[0xFD, 0xF8, 0xF8, 0]].concat();
+        assert_eq!(avcc, expected);
+        // Main profile has no chroma format and bit depths.
+        let main = [0x67, 0x4D, 0x00, 0x28];
+        assert!(avc_config(&[&main, pps]).unwrap().ends_with(pps));
+        // A frame without them gives none.
+        assert!(avc_config(&[slice]).is_none());
+        assert!(avc_config(&[sps]).is_none());
+    }
+
+    /// What the encoders make, written by our MP4 writer, must play on Windows: Media
+    /// Foundation's own reader decodes every frame and the sound. Skipped where there is no GPU
+    /// video processor (a CI runner, for one).
+    #[test]
+    fn a_written_recording_plays_back_on_windows() {
+        use windows::Win32::Media::MediaFoundation::{
+            MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM,
+            MFCreateSourceReaderFromURL,
+        };
+        use windows::core::HSTRING;
+
+        use crate::fmp4::Mp4;
+        use crate::media::Muxer;
+
+        const SIZE: (u32, u32) = (640, 360);
+        const FRAMES: i64 = 90;
+        unsafe {
+            let media = Media::start().unwrap();
+            let Some((device, converter)) = gpu(SIZE) else { return };
+            let activate = software_encoders().unwrap().into_iter().next().expect("no software H.264 encoder");
+            let h264 = H264::open(&device, &activate, false, SIZE, 30, 1_000_000).unwrap();
+            let video = encode(&h264, &converter, FRAMES, 30);
+            let format = h264.format().unwrap();
+            // 3 s of 16-bit stereo silence.
+            let mut aac = Aac::new().unwrap();
+            let mut audio = aac.encode(&vec![0; AUDIO_RATE as usize * 4 * 3]).unwrap();
+            audio.extend(aac.drain().unwrap());
+
+            let dir = std::env::temp_dir().join(format!("obs-lite-mf-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("out.mp4");
+            let file = Mp4::create(&path, &format, Some(&Format::aac(AAC_BITRATE)), 0).unwrap();
+            let mut sound = audio.iter().peekable();
+            for frame in &video {
+                while let Some(block) = sound.next_if(|a| a.time <= frame.time) {
+                    file.write(false, block).unwrap();
+                }
+                file.write(true, frame).unwrap();
+            }
+            for block in sound {
+                file.write(false, block).unwrap();
+            }
+            file.finish().unwrap();
+
+            let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path.as_os_str()), None).unwrap();
+            // Decoded to `subtype`: the frames, and the bytes they hold.
+            let decode = |stream: u32, major: &GUID, subtype: &GUID| {
+                let wanted = MFCreateMediaType().unwrap();
+                wanted.SetGUID(&MF_MT_MAJOR_TYPE, major).unwrap();
+                wanted.SetGUID(&MF_MT_SUBTYPE, subtype).unwrap();
+                reader.SetCurrentMediaType(stream, None, &wanted).unwrap();
+                let (mut frames, mut bytes) = (0, 0);
+                loop {
+                    let (mut flags, mut sample) = (0, None);
+                    reader.ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample)).unwrap();
+                    if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                        return (frames, bytes);
+                    }
+                    if let Some(sample) = sample {
+                        frames += 1;
+                        bytes += sample.GetTotalLength().unwrap() as usize;
+                    }
+                }
+            };
+            let (frames, _) = decode(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, &MFMediaType_Video, &MFVideoFormat_NV12);
+            assert_eq!(frames, FRAMES);
+            let (_, pcm) = decode(MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32, &MFMediaType_Audio, &MFAudioFormat_PCM);
+            let seconds = pcm as f64 / (AUDIO_RATE * 4) as f64;
+            assert!((2.9..3.2).contains(&seconds), "{seconds} s of sound");
+            drop((reader, h264, converter, media));
+            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 }

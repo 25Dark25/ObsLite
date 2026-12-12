@@ -1,6 +1,6 @@
-//! Writes already encoded H.264 and AAC into a fragmented MP4, as the other platforms' muxers
-//! do: a file cut short (a crash, a power cut) still plays up to its last fragment, and a
-//! finished one is made a regular MP4 by `crate::mp4::defragment`.
+//! Writes already encoded H.264 and AAC into a fragmented MP4, on Windows and macOS (Linux uses
+//! GStreamer's): a file cut short (a crash, a power cut) still plays up to its last fragment,
+//! and a finished one is made a regular MP4 by `crate::mp4::defragment`.
 //!
 //! Layout: `ftyp`, an empty `moov` describing the tracks (with `mvex`), then one `moof` + `mdat`
 //! about every half second. Each fragment holds the video samples and the audio samples that came
@@ -8,10 +8,11 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use crate::audio::{CHANNELS, SAMPLE_RATE};
-use crate::media::{Packet, TICKS_PER_SECOND};
+use crate::media::{Muxer, Packet, TICKS_PER_SECOND};
 
 /// Video times are kept in packet units (100 ns), so no rounding drifts them.
 const VIDEO_TIMESCALE: u32 = TICKS_PER_SECOND as u32;
@@ -28,10 +29,18 @@ const DELTA_FLAGS: u32 = 0x0101_0000;
 /// How a stream is described in the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Format {
-    /// H.264 at `width` × `height`, with its `avcC` (decoder configuration record).
+    /// H.264 at `width` × `height`, with its `avcC` (decoder configuration record). Its samples
+    /// are NAL units each after its length in 4 bytes.
     Video { width: u32, height: u32, avcc: Vec<u8> },
     /// AAC with its AudioSpecificConfig, `bitrate` bits a second.
     Audio { config: Vec<u8>, bitrate: u32 },
+}
+
+impl Format {
+    /// AAC-LC at `SAMPLE_RATE` (48 kHz) in stereo, what the encoders are set to make.
+    pub fn aac(bitrate: u32) -> Self {
+        Format::Audio { config: vec![0x11, 0x90], bitrate }
+    }
 }
 
 struct Sample {
@@ -163,6 +172,64 @@ impl<W: Write> Writer<W> {
     pub fn finish(mut self) -> std::io::Result<W> {
         self.flush(true)?;
         Ok(self.out)
+    }
+}
+
+/// The MP4 writer for the shared outputs (`media`).
+pub struct Mp4 {
+    writer: Mutex<Option<Writer>>,
+    path: PathBuf,
+    /// Why writing failed, once it has: nothing more is written.
+    failed: Mutex<Option<String>>,
+}
+
+impl Muxer for Mp4 {
+    type Format = Format;
+
+    fn create(path: &Path, video: &Format, audio: Option<&Format>, start: i64) -> Result<Self, String> {
+        // Locked while the file is written (see `mp4::repair`). On Windows, where a lock would
+        // also keep others from reading it, the file is shared for reading only: being open for
+        // writing is the sign there, and it cannot be renamed or deleted under the recording.
+        #[cfg(windows)]
+        let file = {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 1); // FILE_SHARE_READ
+            options.open(path)
+        };
+        #[cfg(not(windows))]
+        let file = File::create(path).inspect(|file| {
+            let _ = file.try_lock();
+        });
+        let file = file.map_err(|e| e.to_string())?;
+        // A header that cannot be written leaves no empty file behind.
+        let writer = Writer::new(file, video, audio, start).map_err(|e| {
+            let _ = std::fs::remove_file(path);
+            e.to_string()
+        })?;
+        Ok(Self { writer: Mutex::new(Some(writer)), path: path.to_owned(), failed: Mutex::new(None) })
+    }
+
+    fn write(&self, video: bool, packet: &Packet) -> Result<(), String> {
+        let mut failed = self.failed.lock().unwrap();
+        if let Some(e) = failed.as_ref() {
+            return Err(e.clone());
+        }
+        let mut writer = self.writer.lock().unwrap();
+        let writer = writer.as_mut().ok_or("finished")?;
+        writer.write(video, packet).map_err(|e| failed.insert(e.to_string()).clone())
+    }
+
+    fn finish(self) -> Result<(), String> {
+        if let Some(e) = self.failed.into_inner().unwrap() {
+            return Err(e);
+        }
+        let writer = self.writer.into_inner().unwrap().ok_or("finished")?;
+        // Closed (and unlocked) before it is made a regular MP4.
+        drop(writer.finish().map_err(|e| e.to_string())?);
+        // If this fails the file stays fragmented, which still plays.
+        let _ = crate::mp4::defragment(&self.path);
+        Ok(())
     }
 }
 
@@ -416,6 +483,23 @@ mod tests {
             .map(|(at, _)| u32::from_be_bytes(moov[at + 12..at + 16].try_into().unwrap()))
             .collect();
         assert_eq!(counts, [frames as u32, (next_audio) as u32]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_being_written_can_be_read_but_not_moved_or_deleted() {
+        let (video, audio) = formats();
+        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rec.mp4");
+        let file = Mp4::create(&path, &video, Some(&audio), 0).unwrap();
+        assert!(std::fs::read(&path).is_ok(), "others cannot read it");
+        assert!(std::fs::rename(&path, dir.join("moved.mp4")).is_err(), "renamed while written");
+        assert!(std::fs::remove_file(&path).is_err(), "deleted while written");
+        let repaired = crate::mp4::repair(&path).map_err(|e| e.kind());
+        assert_eq!(repaired.err(), Some(std::io::ErrorKind::WouldBlock), "repaired while written");
+        file.finish().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
