@@ -17,7 +17,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 
 [target.'cfg(windows)'.dependencies]
-global-hotkey = "0.10.0"
+global-hotkey = "0.11.0"
 # Already used by windows-capture; named here to drive its capture on a thread of our own.
 parking_lot = "0.12.5"
 raw-window-handle = "0.6.2"
@@ -43,7 +43,7 @@ tray-icon = { version = "0.28.0", default-features = false, features = ["ksni"] 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
-global-hotkey = "0.10.0"
+global-hotkey = "0.11.0"
 libc = "0.2"
 objc2 = "0.6.5"
 objc2-audio-toolbox = "0.3.2"
