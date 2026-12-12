@@ -37,6 +37,7 @@ cargo test --locked
 | `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
 | `win::capture::a_closed_window_ends_its_capture` | Windows only, skipped where windows cannot be captured: Window Capture runs while its window is open and ends without an error once it is closed, so the window can look for a new one of the same name. |
 | `win::capture::a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive` | Windows only, skipped without a D3D11 device: a blue preview is hidden, the capture gets a single green frame, and the shown preview turns green even though no more frames arrive. |
+| `win::capture::a_lasting_picture_is_kept_without_a_copy_and_never_copied_into` | Windows only, skipped without a D3D11 device: a duplication's picture is kept for screenshots as it is, without a copy; a Windows Graphics Capture frame after it (a window that stopped filling its screen) gets a copy of its own, and the duplication's picture is left unchanged. |
 | `win::capture::the_executable_of_a_process_is_named` | Windows: the executable name of a process is read with the least access a process can be asked for (so also for a game behind an anti-cheat), and a process that does not exist has none. |
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
 | `mac::fmp4::half_a_second_of_video_goes_in_each_fragment` | macOS: the MP4 writer starts with `ftyp` and `moov`, then writes a fragment for each half second of video, with the audio that came with it. |
@@ -1708,3 +1709,20 @@ cannot make the picture), Windows 11, the same PC, release build, `preview_downs
 | Automated tests and clippy | 218 passed (five ignored) on Windows; clippy clean |
 
 Not verified: the Linux app itself (no Linux PC here); CI runs the tests there.
+
+2026-12-12, screenshots kept from the duplication's own picture instead of a copy of every frame,
+Windows 11, the same laptop (1920×1080 screen, Intel UHD), release builds of `main` and of the
+change, portable copies, Display Capture, preview at 5 fps, no audio, alternating; private memory:
+
+| Check | Result |
+|---|---|
+| Idle, 15 s after start, 3 runs each | `main` 92.8 / 93.4 / 93.6 MB, this change 84.8 / 84.9 / 85.1 MB |
+| Recording 1080p60 for 20 s, 3 runs each | `main` 261.3 / 261.7 / 262.1 MB, this change 253.7 / 253.7 / 253.2 MB |
+| Idle with the preview off | `main` 76.9 MB, this change 64.6 MB |
+| CPU recording a moving screen, 15 s, 3 runs each (millions of cycles a second) | `main` 501 / 435 / 477, this change 493 / 467 / 483: the same within the noise |
+| Five hotkey screenshots of a white screen, the pointer moved between them | 1920×1080 each, with the pointer drawn where it was (the same dark pixels as `main`) and nothing else |
+| Size of `obs-lite.exe` | 512 bytes more |
+| Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
+
+Not verified: a 4K screen (the copy saved there is 33 MB), and a graphics card with its own
+memory, where the saving is in its memory rather than the computer's.

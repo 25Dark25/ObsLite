@@ -33,7 +33,9 @@ use super::encoder::Com;
 
 type BoxError = Box<dyn Error + Send + Sync>;
 
-/// What a new picture is handed to: the device it is on, its context and the picture.
+/// What a new picture is handed to: the device it is on, its context and the picture. The
+/// picture is the duplication's own and stays as it is until the next one is handed on, so it can
+/// be kept without a copy; it is changed only with the context's lock held.
 pub type OnFrame = Box<dyn FnMut(&ID3D11Device, &ID3D11DeviceContext, &ID3D11Texture2D) -> Result<(), BoxError> + Send>;
 
 /// A running duplication of one monitor, on its own thread.
@@ -292,15 +294,19 @@ fn run(
             continue;
         }
         have_image = true;
+        // The picture is changed whole while no other thread uses the context: a screenshot
+        // reading it in between would get it without the pointer.
+        unsafe { output.lock.Enter() };
         let copied = resource.ok_or_else(|| "no picture".into()).and_then(|r| copy(&output, &r.cast()?, &mut picture));
         // Held as short as possible: Windows waits for it to draw the next desktop picture.
         let _ = unsafe { dup.ReleaseFrame() };
+        if copied.is_ok() && cursor {
+            // A pointer that cannot be drawn leaves the picture without it.
+            let _ = pointer.draw(&picture.as_ref().expect("set by copy").0, &output);
+        }
+        unsafe { output.lock.Leave() };
         copied.map_err(|e: BoxError| e.to_string())?;
         let picture = &picture.as_ref().expect("set by copy").0;
-        if cursor {
-            // A pointer that cannot be drawn leaves the picture without it.
-            let _ = pointer.draw(picture, &output);
-        }
         on_frame(&output.device, &output.context, picture).map_err(|e| e.to_string())?;
         // Steady steps; after a hold-up (a slow picture, the thread held up), a step from now.
         next += interval;
