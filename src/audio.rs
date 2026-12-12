@@ -25,6 +25,8 @@ pub const CHANNELS: usize = 2;
 const MAX_BUFFERED: usize = SAMPLE_RATE as usize * CHANNELS / 2; // 500 ms
 /// Peak below which a meter shows -inf (−60 dB): silence, as far as the UI is concerned.
 pub const METER_FLOOR: f32 = 0.001;
+/// How often the window draws while a meter moves (15 fps).
+pub const METER_FRAME: Duration = Duration::from_millis(66);
 /// Latency above which the mixer drops the oldest input samples.
 const MAX_LATENCY: usize = SAMPLE_RATE as usize * CHANNELS / 10; // 100 ms
 /// What an input keeps buffered beyond the least it needed in the last second, against jitter.
@@ -61,6 +63,8 @@ pub struct InputShared {
     peak_l: AtomicU32,
     peak_r: AtomicU32,
     denoise: AtomicBool,
+    /// Whether the meters are on screen: when not, sound starting does not wake the window.
+    shown: AtomicBool,
     stop: AtomicBool,
     buffer: Mutex<VecDeque<f32>>,
     error: Mutex<Option<String>>,
@@ -78,6 +82,7 @@ impl InputShared {
             peak_l: AtomicU32::new(0),
             peak_r: AtomicU32::new(0),
             denoise: AtomicBool::new(false),
+            shown: AtomicBool::new(true),
             stop: AtomicBool::new(false),
             buffer: Mutex::new(VecDeque::with_capacity(MAX_BUFFERED)),
             error: Mutex::new(None),
@@ -92,6 +97,10 @@ impl InputShared {
 
     pub fn set_denoise(&self, on: bool) {
         self.denoise.store(on, Ordering::Relaxed);
+    }
+
+    pub fn set_shown(&self, shown: bool) {
+        self.shown.store(shown, Ordering::Relaxed);
     }
 
     pub(crate) fn gain(&self) -> f32 {
@@ -131,10 +140,12 @@ impl InputShared {
         self.peak_l.store(peak_l.to_bits(), Ordering::Relaxed);
         self.peak_r.store(peak_r.to_bits(), Ordering::Relaxed);
         let before = f32::from_bits(self.peak.swap(peak.to_bits(), Ordering::Relaxed));
-        if wakes(before, peak)
+        // Not `request_repaint`: egui answers an immediate request with two passes.
+        if self.shown.load(Ordering::Relaxed)
+            && wakes(before, peak, self.gain())
             && let Some(ctx) = &self.repaint
         {
-            ctx.request_repaint();
+            ctx.request_repaint_after(Duration::from_millis(1));
         }
     }
 
@@ -323,9 +334,10 @@ impl Drop for Mixer {
     }
 }
 
-/// Whether a peak going from `before` to `now` is sound starting after silence.
-fn wakes(before: f32, now: f32) -> bool {
-    before <= METER_FLOOR && now > METER_FLOOR
+/// Whether a peak going from `before` to `now` is sound starting after silence, on a meter that
+/// shows the input at `gain` (none while muted, more when turned up).
+fn wakes(before: f32, now: f32, gain: f32) -> bool {
+    before * gain <= METER_FLOOR && now * gain > METER_FLOOR
 }
 
 /// Keeps the mix within full scale. Each input is at most full scale, but together they can
@@ -529,11 +541,14 @@ mod tests {
 
     #[test]
     fn only_sound_after_silence_wakes_the_ui() {
-        assert!(wakes(0.0, 0.5));
-        assert!(wakes(METER_FLOOR, 0.01));
-        assert!(!wakes(0.5, 0.6), "already sounding: the UI is repainting anyway");
-        assert!(!wakes(0.0, 0.0005), "below the floor the meter still shows -inf");
-        assert!(!wakes(0.5, 0.0));
+        assert!(wakes(0.0, 0.5, 1.0));
+        assert!(wakes(METER_FLOOR, 0.01, 1.0));
+        assert!(!wakes(0.5, 0.6, 1.0), "already sounding: the UI is repainting anyway");
+        assert!(!wakes(0.0, 0.0005, 1.0), "below the floor the meter still shows -inf");
+        assert!(!wakes(0.5, 0.0, 1.0));
+        assert!(!wakes(0.0, 0.5, 0.0), "muted: the meter shows nothing");
+        assert!(!wakes(0.0, 0.003, 0.25), "turned down below the floor");
+        assert!(wakes(0.0, 0.0005, 4.0), "turned up above the floor");
     }
 
     #[test]
