@@ -29,6 +29,7 @@ cargo test --locked
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
 | `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
 | `win::encoder::a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` | Windows only: when the canvas has not changed, the frame producer queues the last conversion's slot again; a new conversion never takes a slot that is still queued or that the encoder may still be reading, and the queue keeps its limit, also when the encoder falls behind. |
+| `win::encoder::an_encoder_that_keeps_up_uses_only_the_slots_in_flight_and_one_more` | Windows only: when the encoder takes each frame as soon as it is queued, only the first five NV12 slots are ever handed out (the four the encoder may still be reading and one more), so only their textures are made. |
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
@@ -1708,3 +1709,20 @@ cannot make the picture), Windows 11, the same PC, release build, `preview_downs
 | Automated tests and clippy | 218 passed (five ignored) on Windows; clippy clean |
 
 Not verified: the Linux app itself (no Linux PC here); CI runs the tests there.
+
+2026-12-12, NV12 frames for the encoder made as they are first needed, and the first free one
+reused, Windows 11, the same laptop (1920×1080 screen, Intel UHD with Quick Sync), release builds
+of `main` and of the change, portable copies, Display Capture, preview at 5 fps, alternating:
+
+| Check | Result |
+|---|---|
+| Whether the encoder still holds a frame when its slot is reused: a temporary build counting the references to the slot's texture, recording a moving screen for 30 s | Quick Sync: right after a frame is handed over its texture always has 2 references more (2209 of 2209 frames), so holding is seen; when a slot is reused it never has (0 of 1799 reuses, with `main`'s order and with the first free slot). The Windows software encoder holds none, even right after (it copies the frame). With the first free slot, 5 of the 12 slots were used |
+| Private memory recording 1080p60 for 20 s, no audio, 3 runs each | `main` 261.0 / 261.2 / 262.2 MB, this change 237.0 / 236.5 / 236.3 MB |
+| The same with the microphone and desktop audio | `main` 273.4 MB, this change 247.6 MB |
+| CPU recording a moving screen, 15 s, 3 runs each (millions of cycles a second) | `main` 450 / 453 / 499, this change 454 / 462 / 487: the same within the noise |
+| Size of `obs-lite.exe` | 1 KB more |
+| Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
+
+Not verified: NVIDIA and AMD hardware encoders (here the screen is on the Intel card, so its
+encoder is used). The protection of the last four frames the encoder took is unchanged; before,
+slots were also reused only after all twelve had been, which these encoders did not need.
