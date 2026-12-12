@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The window's font atlas is made at most 4096 pixels wide instead of as wide as the graphics
   card allows (16384 on many), which wasted part of every row it added: about 1.2 MB less memory
   idle in a test.
+- On Windows, in Chinese or Japanese, the system font with those characters is mapped into
+  memory instead of read into it whole, so only the parts drawn are loaded: Obs Lite used 13 MB
+  less memory in Japanese and 19 to 20 MB less in Chinese in a test, the same as in English.
 
 ### Fixed
 

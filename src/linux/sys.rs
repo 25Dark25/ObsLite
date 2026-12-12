@@ -47,7 +47,7 @@ pub fn system_language() -> Language {
 }
 
 /// A system font with the characters of Chinese or Japanese, as the file and the face in it.
-pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
+pub fn cjk_font(language: Language) -> Option<(eframe::egui::epaint::text::Blob, u32)> {
     let lang = match language {
         Language::Japanese => "ja",
         Language::ChineseSimplified => "zh-cn",
@@ -66,7 +66,7 @@ pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
     if !langs.split('|').any(|l| l == lang) {
         return None;
     }
-    Some((std::fs::read(file).ok()?, index))
+    Some((std::sync::Arc::new(std::fs::read(file).ok()?) as _, index))
 }
 
 /// As gettext does: the first of LC_ALL, LC_MESSAGES and LANG that is set, unless LANGUAGE (a

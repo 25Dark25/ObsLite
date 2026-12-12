@@ -3210,14 +3210,14 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
 fn apply_language(
     ctx: &egui::Context,
     choice: Option<Language>,
-    cjk_font: impl FnOnce(Language) -> Option<(Vec<u8>, u32)>,
+    cjk_font: impl FnOnce(Language) -> Option<(egui::epaint::text::Blob, u32)>,
 ) -> Option<String> {
     let language = choice.unwrap_or_else(Language::system);
     let mut fonts = egui::FontDefinitions::default();
     let font = if language.needs_cjk_font() { cjk_font(language) } else { None };
     let found = font.is_some() || !language.needs_cjk_font();
     if let Some((bytes, index)) = font {
-        fonts.font_data.insert("cjk".into(), Arc::new(egui::FontData::from_blob(Arc::new(bytes), index)));
+        fonts.font_data.insert("cjk".into(), Arc::new(egui::FontData::from_blob(bytes, index)));
         for family in fonts.families.values_mut() {
             family.push("cjk".into());
         }
