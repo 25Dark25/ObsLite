@@ -136,6 +136,9 @@ mod tests {
     fn versions_compare_numerically() {
         assert!(is_newer("0.3.0", "0.2.1"));
         assert!(is_newer("0.10.0", "0.9.9"));
+        assert!(is_newer("1.0.0", "0.9.9"));
+        assert!(is_newer("1.0.0", "0.9.10"));
+        assert!(!is_newer("0.9.9", "1.0.0"));
         assert!(!is_newer("0.2.1", "0.2.1"));
         assert!(!is_newer("0.2.0", "0.2.1"));
         assert!(!is_newer("0.3.0-beta", "0.2.1")); // not a plain version: ignored

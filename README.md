@@ -1,6 +1,7 @@
 # Obs Lite
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17716/badge)](https://www.bestpractices.dev/projects/17716)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/25Dark25/ObsLite/badge)](https://scorecard.dev/viewer/?uri=github.com/25Dark25/ObsLite)
 
 Lightweight screen recorder for Windows and Linux (macOS experimental), a small alternative to OBS Studio for recording:
 on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled browser. The interface
@@ -56,13 +57,13 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Formats | H.264 + AAC in MP4 | H.264, HEVC, AV1… in MP4, MKV, MOV… |
 | Interface languages | 11 | many |
 
-The sizes are OBS Studio 33.0 from Flathub (2026-10-27) and Obs Lite 0.9.9 (2026-12-07), both on
+The sizes are OBS Studio 33.0 from Flathub (2026-10-27) and Obs Lite 0.9.10 (2026-12-12), both on
 the same runtime (`org.freedesktop.Platform` 26.08), measured with `flatpak info`. Memory and CPU were
 measured on 2026-10-29 on the laptop above, Obs Lite built from `main`: both showing and then
 recording the whole screen with its audio, with VA-API on the Intel GPU at 12 Mbit/s, a keyframe
 every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less memory.
 
-> **Status: early (0.9.9).** Obs Lite has been tested on Windows on a single machine
+> **Status: early (0.9.10).** Obs Lite has been tested on Windows on a single machine
 > (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in a virtual machine (Ubuntu
 > 26.04, GNOME) and on a laptop (Pop!_OS 24.04, COSMIC, Intel and NVIDIA GPUs); see
 > [docs/TESTING.md](docs/TESTING.md) for what was and was not verified. It has
@@ -114,7 +115,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 
 - **Preview** on top and, below it, the **Sources**, **Audio Mixer** and **Controls** docks.
   Right-click the preview to take a screenshot, or untick *Enable Preview* to stop drawing it:
-  Obs Lite then uses about half the CPU while the window is open.
+  with something moving on the screen, Obs Lite then uses about a third less CPU while the
+  window is open.
 - **Sources › +**: *Display Capture*, *Window Capture*, *Application Audio Capture* (the sound of
   one application, with its own mixer channel) or *Video Capture Device* (a webcam shown on the
   recording; drag it on the preview to move it, or its corner to resize it, also while recording,
@@ -199,7 +201,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   asked; Settings › General turns the start-up check off.
 - Sharp preview at 5 fps (up to 30 in Settings › Video, which uses more CPU; recordings are not
   affected): frames are scaled down to the size the preview is drawn at, averaging every pixel,
-  so text stays legible.
+  so text stays legible. The webcam in the preview follows the same rate; it is recorded at its
+  own.
 
 ## Linux
 
@@ -252,7 +255,9 @@ repaired after a crash.
 
 Everything is set from the interface (*Settings* and the docks) and saved in
 `%APPDATA%\obs-lite\settings.json` (on Linux,
-`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json`). Delete that file to go back to the defaults: main display,
+`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json` for the Flatpak, and
+`~/.config/obs-lite/settings.json` for a build installed some other way, such as the Arch
+package). Delete that file to go back to the defaults: main display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
 notifications off, preview on, update check on, 20 s replay buffer.
@@ -285,11 +290,12 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
 - While the Windows session is locked, Windows delivers no new frames.
 - A window resized while recording keeps the recording's size: on Windows it is scaled down to
   fit (never up, so a smaller window stays sharp) and centred, with black around it; on Linux it
-  is cropped or padded with black.
+  is cropped or padded with black, except with *Stretch to 16:9* and a GPU, where it stays
+  stretched to the frame.
 - On a laptop with two GPUs the image is captured, and so encoded, on the GPU driving the display
   (usually the integrated one).
-- A PC without a GPU driver (for example a virtual machine without graphics acceleration) cannot
-  record: colour conversion needs the GPU's video processor.
+- Windows: a PC without a GPU driver (for example a virtual machine without graphics acceleration)
+  cannot record: colour conversion needs the GPU's video processor.
 - One display or window source plus an optional webcam. No streaming, scenes, video filters or other
   codecs: Obs Lite only records.
 - Minimize to tray keeps the window minimized and removes its taskbar button (a hidden window would
@@ -343,14 +349,14 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify obs-lite-0.9.9-portable-windows-x64.zip.asc obs-lite-0.9.9-portable-windows-x64.zip
+   gpg --verify obs-lite-0.9.10-portable-windows-x64.zip.asc obs-lite-0.9.10-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum obs-lite-0.9.9-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash obs-lite-0.9.9-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum obs-lite-0.9.10-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash obs-lite-0.9.10-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With

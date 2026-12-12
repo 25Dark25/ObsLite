@@ -1,7 +1,10 @@
 //! Chinese (Traditional).
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("General", "一般"),
+    ("Audio", "音訊"),
     ("Could not save the settings: {}", "無法儲存設定：{}"),
+    ("Could not read the settings: {}. The defaults are used until Obs Lite restarts.", "無法讀取設定：{}。在重新啟動 Obs Lite 之前使用預設設定。"),
     ("Check for updates…", "檢查更新…"),
     ("Checking for updates…", "正在檢查更新…"),
     ("Obs Lite is up to date.", "Obs Lite 已是最新版本。"),
@@ -175,7 +178,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("the camera stopped sending pictures", "攝影機不再傳送畫面"),
     ("the audio input stopped sending sound", "音訊輸入不再傳送聲音"),
     ("Standard Quality, Small File Size", "標準品質，檔案較小"),
+    ("Good Quality, Small-Medium File Size", "較好品質，檔案偏小"),
     ("High Quality, Medium File Size", "高品質，檔案中等"),
+    ("Very High Quality, Medium-Large File Size", "很高品質，檔案偏大"),
     ("Indistinguishable Quality, Large File Size", "幾乎無損的品質，檔案較大"),
     ("Native", "原始"),
     (

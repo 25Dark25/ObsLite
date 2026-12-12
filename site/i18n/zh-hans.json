@@ -94,7 +94,7 @@
   "cmp_cpu_idle": "CPU（空闲）",
   "cmp_cpu_rec": "CPU（录制中）",
   "cmp_one_core": "单核占用 %",
-  "cmp_note": "录制时 OBS Studio 的 CPU 占用略低；Obs Lite 占用的内存更少，磁盘空间更是只有一小部分。大小：Flathub 上的 OBS Studio 33.0 与 Obs Lite 0.9.9，同一运行时，2026-10-27 (OBS Studio) / 2026-12-07 (Obs Lite) 用 <span class='mono'>flatpak info</span> 测得。内存与 CPU：2026-10-29，12 Mbit/s，每 2 秒一个关键帧。详见 <a href='https://github.com/25Dark25/ObsLite#obs-lite-vs-obs-studio'>README</a>。",
+  "cmp_note": "录制时 OBS Studio 的 CPU 占用略低；Obs Lite 占用的内存更少，磁盘空间更是只有一小部分。大小：Flathub 上的 OBS Studio 33.0 与 Obs Lite 0.9.10，同一运行时，2026-10-27 (OBS Studio) / 2026-12-12 (Obs Lite) 用 <span class='mono'>flatpak info</span> 测得。内存与 CPU：2026-10-29，12 Mbit/s，每 2 秒一个关键帧。详见 <a href='https://github.com/25Dark25/ObsLite#obs-lite-vs-obs-studio'>README</a>。",
   "tbl_caption": "Obs Lite 与 OBS Studio 的功能",
   "tbl_feature": "功能",
   "tbl_record": "录制屏幕或窗口，带桌面声音和麦克风",

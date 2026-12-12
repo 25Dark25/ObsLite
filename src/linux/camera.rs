@@ -2,7 +2,9 @@
 //! hands over a PipeWire connection that only shows cameras, read with GStreamer.
 
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use ashpd::desktop::camera::Camera;
 use gstreamer as gst;
@@ -110,7 +112,7 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
         return Ok(());
     }
     let pipeline = gst::parse::launch(&format!(
-        "pipewiresrc name=src fd={fd} ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true sync=false",
+        "pipewiresrc name=src fd={fd} ! videoconvert name=convert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true sync=false",
         fd = fd.as_raw_fd()
     ))
     .map_err(|e| e.to_string())?
@@ -123,10 +125,20 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
         end_on_disconnect(&src);
     }
     let sink = pipeline.by_name("sink").and_then(|e| e.downcast::<gst_app::AppSink>().ok()).ok_or("no sink")?;
+    // Pictures not needed are dropped before they are converted, not after.
+    let gate = Arc::new(Gate::default());
+    if let Some(pad) = pipeline.by_name("convert").and_then(|c| c.static_pad("sink")) {
+        let gate = gate.clone();
+        pad.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+            if gate.pass(Instant::now()) { gst::PadProbeReturn::Ok } else { gst::PadProbeReturn::Drop }
+        });
+    }
     super::encoder::play(&pipeline)?;
     let bus = pipeline.bus().ok_or("no bus")?;
     let mut result = Ok(());
     while !shared.stopped() {
+        // Looked at again at least every 100 ms (the wait for a picture below).
+        gate.set_gap(shared.picture_gap());
         if let Some(message) = bus.pop_filtered(&[gst::MessageType::Error, gst::MessageType::Eos]) {
             if let gst::MessageView::Error(e) = message.view() {
                 result = Err(e.error().to_string());
@@ -141,6 +153,30 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
     // Releases the camera (its light goes off).
     let _ = pipeline.set_state(gst::State::Null);
     result
+}
+
+/// Lets through only camera pictures at least `gap` apart (all of them while it is zero).
+#[derive(Default)]
+struct Gate {
+    gap_ns: AtomicU64,
+    last: Mutex<Option<Instant>>,
+}
+
+impl Gate {
+    fn set_gap(&self, gap: Duration) {
+        self.gap_ns.store(u64::try_from(gap.as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
+
+    /// Whether a picture that came `now` goes on.
+    fn pass(&self, now: Instant) -> bool {
+        let gap = Duration::from_nanos(self.gap_ns.load(Ordering::Relaxed));
+        let mut last = self.last.lock().unwrap();
+        if last.is_some_and(|last| now.saturating_duration_since(last) < gap) {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
 }
 
 /// Has an unplugged camera end the stream (otherwise its last picture stays, frozen), where
@@ -161,18 +197,39 @@ fn to_frame(sample: &gst::Sample) -> Option<CameraFrame> {
     Some(CameraFrame { width, height, bgra })
 }
 
-/// Drops the padding at the end of each row of a 4-byte-per-pixel picture.
+/// Drops the padding at the end of each row of a 4-byte-per-pixel picture. Row by row into a
+/// buffer of the picture's size: collected byte by byte, it took four times as long, for every
+/// picture the camera sends.
 fn pack(data: &[u8], stride: usize, width: u32, height: u32) -> Option<Vec<u8>> {
     let row = width as usize * 4;
     if stride < row || data.len() < stride * (height as usize).saturating_sub(1) + row {
         return None;
     }
-    Some(data.chunks(stride).take(height as usize).flat_map(|r| &r[..row]).copied().collect())
+    let mut packed = Vec::with_capacity(row * height as usize);
+    for r in data.chunks(stride).take(height as usize) {
+        packed.extend_from_slice(&r[..row]);
+    }
+    Some(packed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gate_lets_through_pictures_at_least_its_gap_apart() {
+        let gate = Gate::default();
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        // A camera at 30 fps.
+        let passed = |gate: &Gate, from: u64| (from..from + 30).filter(|i| gate.pass(t + ms(i * 100 / 3))).count();
+        assert_eq!(passed(&gate, 0), 30, "no gap: all of them");
+        gate.set_gap(ms(100));
+        let some = passed(&gate, 30);
+        assert!((7..=10).contains(&some), "{some} a second with a 100 ms gap");
+        gate.set_gap(Duration::ZERO);
+        assert_eq!(passed(&gate, 60), 30, "recording: all of them again");
+    }
 
     #[test]
     fn listing_cameras_leaves_no_closed_connection_on_the_shared_provider() {

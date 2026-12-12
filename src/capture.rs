@@ -103,6 +103,21 @@ pub struct PreviewFrame {
     pub seq: u64,
 }
 
+/// Puts a new preview picture in `preview`, unless it is the one already there; says whether it
+/// did. Drawing our window makes the desktop present a new frame, even with the window hidden
+/// from capture, so a picture that only repeats the last one would draw the window again, and
+/// that would bring the next one: on a still screen this kept the window drawing at the
+/// preview's rate.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn set_preview(preview: &mut Option<PreviewFrame>, rgba: Vec<u8>, size: [usize; 2]) -> bool {
+    if preview.as_ref().is_some_and(|p| p.size == size && p.rgba == rgba) {
+        return false;
+    }
+    let seq = preview.as_ref().map_or(0, |p| p.seq + 1);
+    *preview = Some(PreviewFrame { size, rgba, seq });
+    true
+}
+
 pub struct SessionOptions {
     pub source: SourceId,
     pub fps: u32,
@@ -185,9 +200,9 @@ pub(crate) fn placement(frame: (u32, u32), input: (u32, u32), region: Option<(u3
     }
 }
 
-/// Writes an RGBA image as PNG.
+/// Writes an RGBA image as a new PNG, refusing a path another save already took.
 pub fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
-    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let file = std::fs::File::create_new(path).map_err(|e| e.to_string())?;
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
@@ -199,6 +214,23 @@ pub fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_picture_that_repeats_the_last_one_is_not_shown_again() {
+        let mut preview = None;
+        assert!(set_preview(&mut preview, vec![1; 16], [2, 2]));
+        assert_eq!(preview.as_ref().map(|p| p.seq), Some(0));
+        // The same picture again: nothing to draw.
+        assert!(!set_preview(&mut preview, vec![1; 16], [2, 2]));
+        assert_eq!(preview.as_ref().map(|p| p.seq), Some(0));
+        // A changed pixel, or the same pixels at another size, is a new picture.
+        let mut changed = vec![1; 16];
+        changed[5] = 2;
+        assert!(set_preview(&mut preview, changed, [2, 2]));
+        assert!(set_preview(&mut preview, vec![1; 16], [4, 1]));
+        let p = preview.unwrap();
+        assert_eq!((p.seq, p.size), (2, [4, 1]));
+    }
 
     #[test]
     fn a_preview_picture_is_due_half_a_capture_frame_early() {
@@ -348,6 +380,44 @@ mod tests {
         let rgba: Vec<u8> = (0..6).flat_map(|i| [i, 0, 0, 255]).collect();
         let region = Region { x: 1, y: 0, width: 2, height: 2 };
         assert_eq!(crop_rgba(&rgba, 3, region), [1, 0, 0, 255, 2, 0, 0, 255, 4, 0, 0, 255, 5, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_screenshot_does_not_overwrite_an_existing_file() {
+        let path = std::env::temp_dir().join(format!("obs-lite-existing-shot-{}.png", std::process::id()));
+        let original = b"a file created after the screenshot was named";
+        std::fs::write(&path, original).unwrap();
+        let result = write_png(&path, 1, 1, &[255; 4]);
+        let contents = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(result.is_err(), "the save must report that the path is already taken");
+        assert_eq!(contents, original);
+    }
+
+    #[test]
+    fn concurrent_screenshots_cannot_take_the_same_file() {
+        let path = std::env::temp_dir().join(format!("obs-lite-concurrent-shot-{}.png", std::process::id()));
+        let gate = std::sync::Barrier::new(2);
+        let colors = [[255, 0, 0, 255], [0, 0, 255, 255]];
+        let results = std::thread::scope(|scope| {
+            let jobs: Vec<_> = colors.iter().map(|color| {
+                let (path, gate) = (&path, &gate);
+                scope.spawn(move || {
+                    gate.wait();
+                    write_png(path, 1, 1, color)
+                })
+            }).collect();
+            jobs.into_iter().map(|job| job.join().unwrap()).collect::<Vec<_>>()
+        });
+        let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut out = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut out).unwrap();
+        drop(reader);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "only one save may own the file");
+        let winner = results.iter().position(Result::is_ok).unwrap();
+        assert_eq!(out, colors[winner], "the successful save keeps its own pixels");
     }
 
     #[test]

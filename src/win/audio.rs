@@ -78,7 +78,15 @@ fn stream(kind: InputKind, device_id: Option<&str>, shared: &InputShared, follow
                 None => enumerator.get_default_device(direction(kind))?,
             };
             device_in_use = Some(device.get_id()?);
-            (device.get_iaudioclient()?, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 1_000_000 })
+            // A microphone always sends packets (silence too), every 10 ms: woken when each one
+            // is ready instead of looking every 5 ms. Desktop sound is still looked for: its
+            // loopback sends nothing while nothing plays.
+            let mode = if kind == InputKind::Microphone {
+                StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 1_000_000 }
+            } else {
+                StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 1_000_000 }
+            };
+            (device.get_iaudioclient()?, mode)
         }
     };
     client.initialize_client(&format, Direction::Capture, mode, None)?;
@@ -124,9 +132,11 @@ fn stream(kind: InputKind, device_id: Option<&str>, shared: &InputShared, follow
             }
         }
         match &event {
-            // Times out while the application is silent; that is fine.
+            // Times out while the application is silent; that is fine. A microphone's packet is
+            // looked for after 10 ms at the latest, as the desktop's is in silence, in case its
+            // driver does not signal.
             Some(event) => {
-                let _ = event.wait_for_event(20);
+                let _ = event.wait_for_event(if kind == InputKind::Microphone { 10 } else { 20 });
             }
             // After 50 ms without a packet the system is silent (a loopback delivers nothing
             // then): asked every 10 ms, not 5. Not longer: the first packets of a new sound

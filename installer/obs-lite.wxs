@@ -2,10 +2,10 @@
   Per-user installer for obs-lite: no administrator rights needed. Installs to
   %LOCALAPPDATA%\Programs\obs-lite with a Start menu shortcut and, if chosen, a desktop one.
 
-  Build (see docs/RELEASING.md):
+  Build (installer/build.ps1 runs this; the release build calls it):
     wix build installer/obs-lite.wxs -arch x64 -ext WixToolset.UI.wixext
       -d Version=X.Y.Z -d BinDir=<folder with obs-lite.exe, LICENSE, THIRD-PARTY-LICENSES.html>
-      -d Icon=<icon.ico written by build.rs, in target/release/build/obs-lite-*/out>
+      -d Icon=<icon.ico written by build.rs, in target/release/build/obs-lite/<hash>/out>
       -o obs-lite-X.Y.Z-windows-x64.msi
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">

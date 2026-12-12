@@ -1,7 +1,10 @@
 //! Polish.
 
 pub const TEXT: &[(&str, &str)] = &[
+    ("General", "Ogólne"),
+    ("Audio", "Audio"),
     ("Could not save the settings: {}", "Nie udało się zapisać ustawień: {}"),
+    ("Could not read the settings: {}. The defaults are used until Obs Lite restarts.", "Nie udało się odczytać ustawień: {}. Do ponownego uruchomienia Obs Lite używane są domyślne."),
     ("Check for updates…", "Sprawdź aktualizacje…"),
     ("Checking for updates…", "Sprawdzanie aktualizacji…"),
     ("Obs Lite is up to date.", "Obs Lite jest aktualny."),
@@ -196,7 +199,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("the camera stopped sending pictures", "kamera przestała wysyłać obraz"),
     ("the audio input stopped sending sound", "wejście audio przestało wysyłać dźwięk"),
     ("Standard Quality, Small File Size", "Standardowa jakość, mały rozmiar pliku"),
+    ("Good Quality, Small-Medium File Size", "Dobra jakość, niewielki rozmiar pliku"),
     ("High Quality, Medium File Size", "Wysoka jakość, średni rozmiar pliku"),
+    ("Very High Quality, Medium-Large File Size", "Bardzo wysoka jakość, spory rozmiar pliku"),
     ("Indistinguishable Quality, Large File Size", "Jakość nie do odróżnienia, duży rozmiar pliku"),
     ("Native", "Natywna"),
     (

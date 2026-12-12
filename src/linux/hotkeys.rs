@@ -112,9 +112,21 @@ impl State {
         Poll::Pending
     }
 
+    /// Keeps a failure only for the binding that is still current. The check shares the
+    /// error's lock with supersede, so a late answer cannot restore an old failure after it.
+    fn report_error(&self, generation: u64, message: String) {
+        let mut error = self.error.lock().unwrap();
+        if self.generation.load(Ordering::Acquire) == generation {
+            *error = Some(message);
+        }
+    }
+
     /// Replaces the listeners of earlier bindings; the number of the new one.
     fn supersede(&self) -> u64 {
+        let mut error = self.error.lock().unwrap();
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        *error = None;
+        drop(error);
         if let Some(waker) = self.waker.lock().unwrap().take() {
             waker.wake();
         }
@@ -191,10 +203,8 @@ impl GlobalHotkeys {
             let state = self.state.clone();
             thread::spawn(move || {
                 // A newer binding closes this one's session, which may fail it: not worth telling.
-                if let Err(e) = pollster::block_on(listen(&state, generation, shortcuts, proposed))
-                    && state.generation.load(Ordering::Acquire) == generation
-                {
-                    *state.error.lock().unwrap() = Some(e.to_string());
+                if let Err(e) = pollster::block_on(listen(&state, generation, shortcuts, proposed)) {
+                    state.report_error(generation, e.to_string());
                 }
             });
         }
@@ -294,6 +304,33 @@ fn take_current_session<T>(session: &Mutex<Option<T>>, current: &AtomicU64, gene
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rebinding_discards_the_previous_shortcut_error() {
+        let state = Arc::new(State {
+            generation: AtomicU64::new(1),
+            enabled: AtomicBool::new(true),
+            ids: Mutex::new(Vec::new()),
+            on_key: Box::new(|_, _| {}),
+            session: Mutex::new(None),
+            error: Mutex::new(Some("previous portal request failed".into())),
+            unassigned: Mutex::new(Vec::new()),
+            waker: Mutex::new(None),
+        });
+        let mut hotkeys = GlobalHotkeys { state };
+        // A previous answer can be waiting when Settings closes and binds the new choices.
+        // No shortcuts means no portal or desktop is needed for this rebind.
+        assert!(hotkeys.bind(&[]).is_empty());
+        assert_eq!(hotkeys.take_error(), None, "an old failure would disable the new push-to-talk binding");
+        // The old request can also finish after the rebind, including after the new one failed.
+        hotkeys.state.report_error(1, "late previous failure".into());
+        assert_eq!(hotkeys.take_error(), None);
+        let current = hotkeys.state.generation.load(Ordering::Acquire);
+        hotkeys.state.report_error(current, "current failure".into());
+        hotkeys.state.report_error(1, "late previous failure".into());
+        assert_eq!(hotkeys.take_error().as_deref(), Some("current failure"));
+        assert_eq!(hotkeys.take_error(), None, "a current failure is reported once");
+    }
 
     #[test]
     fn a_late_listener_cannot_take_the_newer_bindings_session() {

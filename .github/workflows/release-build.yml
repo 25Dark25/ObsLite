@@ -6,11 +6,31 @@ name: Release build
 # files, the Linux Flatpak bundle, an SBOM (CycloneDX) of the crates in each, and
 # their SHA-256 as one artifact, with a build provenance attestation for each file
 # and the Sigstore bundle of that attestation.
+#
+# The executable and the MSI are Authenticode-signed through SignPath: the sign job waits for an
+# approval in the signpath environment, then for the owner's approval in SignPath. SignPath
+# signs only what this file builds on main of this repository (see .github/signpath/). A run
+# from another branch builds but does not sign, so it makes no release files.
+#
+# Until SignPath Foundation's release certificate exists, a release is made with sign unticked:
+# the same files, not signed (`gh workflow run release-build.yml --ref main -f sign=false`).
 on:
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign the Windows files through SignPath
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+
+env:
+  # test-signing until SignPath Foundation's release certificate exists. Then release-signing,
+  # and SIGNER becomes that certificate's subject: change both together.
+  SIGNPATH_POLICY: test-signing
+  # The certificate subject every signed file must carry.
+  SIGNER: "CN=Test certificate for 'Obs Lite [OSS]'"
 
 jobs:
   windows:
@@ -49,18 +69,125 @@ jobs:
         run: |
           dotnet tool install --global wix --version 6.0.2
           wix extension add --global WixToolset.UI.wixext/6.0.2
+      # The executable and an MSI with that same executable, both unsigned: SignPath signs the
+      # executable, the copy inside the MSI and the MSI in one request.
       - name: Package
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          New-Item -ItemType Directory pkg, dist | Out-Null
+          New-Item -ItemType Directory pkg, unsigned | Out-Null
           Copy-Item target/release/obs-lite.exe, LICENSE, THIRD-PARTY-LICENSES.html pkg
+          Copy-Item target/release/obs-lite.exe unsigned
+          installer/build.ps1 -BinDir pkg -Out "unsigned/obs-lite-$version-windows-x64.msi" -Version $version
+          Get-ChildItem unsigned | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: unsigned
+        with:
+          name: windows-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-licenses
+          path: |
+            LICENSE
+            THIRD-PARTY-LICENSES.html
+          if-no-files-found: error
+          retention-days: 1
+    outputs:
+      unsigned: ${{ steps.unsigned.outputs.artifact-id }}
+
+  # The only job that can read the SignPath token. Keep it to the pinned SignPath action and the
+  # upload: no checkout, no build steps, no scripts, so no code from the repository runs next to
+  # the token.
+  sign:
+    needs: windows
+    # Only against mistakes: the signpath environment (main only) and SignPath's own branch and
+    # workflow checks are what stop a run from another branch.
+    if: github.ref == 'refs/heads/main' && inputs.sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 135
+    environment: signpath
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      # Waits up to 2 hours for the approval in SignPath, counted from the approval of this job.
+      - name: Sign through SignPath (waits for the approval)
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: 95c59cb6-c1a3-441e-9093-aa4a706918a8
+          project-slug: ObsLite
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          github-artifact-id: ${{ needs.windows.outputs.unsigned }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-signed
+          path: signed/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Checks every signature, then makes the portable zip from the signed executable. With sign
+  # unticked, from the unsigned files instead, still only on main.
+  package:
+    needs: [windows, sign]
+    if: >-
+      ${{ !cancelled() && needs.windows.result == 'success' && (needs.sign.result == 'success' ||
+      (!inputs.sign && github.ref == 'refs/heads/main')) }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.sign && 'windows-signed' || 'windows-unsigned' }}
+          path: files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-licenses
+          path: licenses
+      # The test certificate's root is not trusted by Windows, so only with test-signing an
+      # UnknownError (untrusted root) passes; a changed file (HashMismatch) or a missing
+      # signature never does. A timestamp keeps a signature valid after the certificate expires.
+      - name: Check the signatures
+        if: inputs.sign
+        shell: pwsh
+        run: |
+          $msi = @(Get-ChildItem files/*.msi)
+          if ($msi.Count -ne 1) { throw "expected one MSI, found $($msi.Count)" }
+          $extracted = New-Item -ItemType Directory msi-content
+          $setup = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/a', "`"$($msi[0].FullName)`"", '/qn', "TARGETDIR=`"$($extracted.FullName)`""
+          if ($setup.ExitCode) { throw "msiexec /a failed with exit code $($setup.ExitCode)" }
+          $inner = @(Get-ChildItem $extracted -Recurse -Filter obs-lite.exe)
+          if ($inner.Count -ne 1) { throw "expected one obs-lite.exe in the MSI, found $($inner.Count)" }
+          foreach ($file in @(Get-Item files/obs-lite.exe) + $msi + $inner) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            "{0}: {1}, {2}, timestamp {3}" -f $file.Name, $sig.Status, $sig.SignerCertificate.Subject, $sig.TimeStamperCertificate.Subject
+            $ok = $sig.Status -eq 'Valid' -or ($env:SIGNPATH_POLICY -eq 'test-signing' -and $sig.Status -eq 'UnknownError')
+            if (-not $ok -or $sig.SignerCertificate.Subject -ne $env:SIGNER) {
+              throw "$($file.Name) is not signed by $env:SIGNER ($($sig.Status): $($sig.StatusMessage))"
+            }
+            if (-not $sig.TimeStamperCertificate) { throw "$($file.Name) has no timestamp" }
+          }
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem files/*.msi).Name
+          if ($msi -notmatch '^obs-lite-(.+)-windows-x64\.msi$') { throw "unexpected MSI name $msi" }
+          $version = $Matches[1]
+          New-Item -ItemType Directory pkg, dist | Out-Null
+          Copy-Item files/obs-lite.exe, licenses/LICENSE, licenses/THIRD-PARTY-LICENSES.html pkg
           $zip = "dist/obs-lite-$version-portable-windows-x64.zip"
           Compress-Archive -Path pkg/* -DestinationPath $zip
-          $msi = "dist/obs-lite-$version-windows-x64.msi"
-          installer/build.ps1 -BinDir pkg -Out $msi -Version $version
-          foreach ($file in $zip, $msi) {
-            "{0}  {1}" -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLower(), (Split-Path $file -Leaf)
+          Copy-Item "files/$msi" dist
+          Get-ChildItem dist | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -140,7 +267,11 @@ jobs:
           if-no-files-found: error
 
   checksums:
-    needs: [windows, flatpak, sbom]
+    needs: [package, flatpak, sbom]
+    # By result: with sign unticked the skipped sign job would skip this one too.
+    if: >-
+      ${{ !cancelled() && needs.package.result == 'success' && needs.flatpak.result == 'success' &&
+      needs.sbom.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Only this job signs, and only the attestation: it needs an OIDC token for Sigstore.
@@ -150,10 +281,20 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
+      # By name: the run also holds the files before signing, which must not get into a signed
+      # release.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: windows
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flatpak
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: dist
       - name: SHA256SUMS
         working-directory: dist
         run: |

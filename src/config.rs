@@ -14,17 +14,22 @@ use crate::i18n::{Language, tr};
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Quality {
     Low,
+    /// Added after the first three: an older Obs Lite reads it as the default, Medium.
+    LowMedium,
     Medium,
+    MediumHigh,
     High,
 }
 
 impl Quality {
-    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+    pub const ALL: [Self; 5] = [Self::Low, Self::LowMedium, Self::Medium, Self::MediumHigh, Self::High];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Low => tr!("Calidad estándar, tamaño de archivo pequeño", "Standard Quality, Small File Size"),
+            Self::LowMedium => tr!("Buena calidad, tamaño de archivo pequeño-medio", "Good Quality, Small-Medium File Size"),
             Self::Medium => tr!("Alta calidad, tamaño de archivo medio", "High Quality, Medium File Size"),
+            Self::MediumHigh => tr!("Calidad muy alta, tamaño de archivo medio-grande", "Very High Quality, Medium-Large File Size"),
             Self::High => tr!("Calidad indistinguible, tamaño de archivo grande", "Indistinguishable Quality, Large File Size"),
         }
     }
@@ -33,7 +38,9 @@ impl Quality {
     pub fn bitrate(self, width: u32, height: u32, fps: u32) -> u32 {
         let reference = match self {
             Self::Low => 6_000_000.0,
+            Self::LowMedium => 9_000_000.0,
             Self::Medium => 12_000_000.0,
+            Self::MediumHigh => 18_000_000.0,
             Self::High => 24_000_000.0,
         };
         let pixel_rate = width as f64 * height as f64 * fps as f64 / (1920.0 * 1080.0 * 60.0);
@@ -281,6 +288,11 @@ pub struct WindowPlace {
     pub maximized: bool,
 }
 
+/// The settings, saved as `settings.json`. Files written by older versions must keep loading,
+/// so a key or an enum value is never renamed or removed (`#[serde(alias)]` if one must change),
+/// and a field added to a saved struct without a default of its own (`Region`, `WindowPlace`,
+/// `camera::Place`, `camera::SavedCamera`) is an `Option` or `#[serde(default)]`: otherwise
+/// an older file loses the whole value.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -339,6 +351,10 @@ pub struct Config {
     /// `last_recording` as this obs-lite last read or wrote it (see `save_to`).
     #[serde(skip)]
     last_recording_on_disk: Option<PathBuf>,
+    /// Why the settings file could not be read or kept aside at start (locked by another
+    /// program, access denied): these are the defaults, and saving them would replace it.
+    #[serde(skip)]
+    unreadable: Option<String>,
 }
 
 impl Default for Config {
@@ -378,6 +394,7 @@ impl Default for Config {
             window: None,
             last_recording: None,
             last_recording_on_disk: None,
+            unreadable: None,
         }
     }
 }
@@ -420,7 +437,23 @@ pub fn export_folder() -> Option<PathBuf> {
 
 impl Config {
     pub fn load() -> Self {
-        path().map_or_else(Self::default, Self::load_from)
+        let Some(path) = path() else { return Self::default() };
+        let mut config = Self::load_from(path);
+        // A sync tool or an antivirus may hold the file for a moment, at logon for example.
+        for _ in 0..2 {
+            if config.unreadable.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            config = Self::load_from(path);
+        }
+        config
+    }
+
+    /// Why the settings file could not be read or kept aside at start: the defaults are in
+    /// use and are not saved over it.
+    pub fn unreadable(&self) -> Option<&str> {
+        self.unreadable.as_deref()
     }
 
     /// Writes the settings in use to `target`, for a backup or another copy of Obs Lite (as the
@@ -443,16 +476,18 @@ impl Config {
     }
 
     fn load_from(path: &Path) -> Self {
-        let read = fs::read(path).ok().map(|bytes| String::from_utf8(bytes).ok().and_then(|s| Self::parse(&s)));
+        let read = fs::read(path).map(|bytes| String::from_utf8(bytes).ok().and_then(|s| Self::parse(&s)));
         let mut config = match read {
-            Some(Some(config)) => config.within_range(),
+            Ok(Some(config)) => config.within_range(),
             // Not a settings file any more (a hand edit gone wrong, another encoding): kept aside
             // rather than replaced by the defaults at the next save.
-            Some(None) => {
-                let _ = fs::rename(path, path.with_extension("json.bad"));
-                Self::default()
-            }
-            None => Self::default(),
+            Ok(None) => match fs::rename(path, path.with_extension("json.bad")) {
+                Ok(()) => Self::default(),
+                // Without the backup, saving defaults would destroy the only copy.
+                Err(e) => Self { unreadable: Some(e.to_string()), ..Self::default() },
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) => Self { unreadable: Some(e.to_string()), ..Self::default() },
         };
         config.last_recording_on_disk = config.last_recording.clone();
         config
@@ -498,7 +533,15 @@ impl Config {
     /// one read them: its `last_recording` is kept, unless this one started a recording since
     /// (the newer one), or cleared the very recording still saved there.
     fn save_to(&mut self, path: &Path) -> std::io::Result<()> {
-        let on_disk = Self::load_from(path).last_recording;
+        if let Some(e) = &self.unreadable {
+            return Err(std::io::Error::other(e.clone()));
+        }
+        // Not readable or kept aside now: saving would lose its unknown recording to repair.
+        let on_disk = Self::load_from(path);
+        if let Some(e) = on_disk.unreadable {
+            return Err(std::io::Error::other(e));
+        }
+        let on_disk = on_disk.last_recording;
         let changed = self.last_recording != self.last_recording_on_disk;
         let ours = changed && (self.last_recording.is_some() || on_disk == self.last_recording_on_disk);
         if !ours {
@@ -684,6 +727,17 @@ mod tests {
         assert_eq!(Quality::Medium.bitrate(1920, 1080, 30), 6_000_000);
         assert_eq!(Quality::High.bitrate(3840, 2160, 60), 80_000_000); // clamped
         assert_eq!(Quality::Low.bitrate(640, 360, 30), 1_500_000); // clamped
+        let rates: Vec<u32> = Quality::ALL.iter().map(|q| q.bitrate(1920, 1080, 60)).collect();
+        assert_eq!(rates, [6_000_000, 9_000_000, 12_000_000, 18_000_000, 24_000_000], "the presets are not in order of size");
+    }
+
+    #[test]
+    fn a_quality_this_version_does_not_know_falls_back_to_medium() {
+        // What an older Obs Lite does with LowMedium or MediumHigh, seen from here.
+        let c = Config::parse(r#"{"fps": 30, "quality": "Lowest"}"#).expect("one unknown value drops the settings");
+        assert_eq!((c.fps, c.quality), (30, Quality::Medium));
+        let c = Config::parse(r#"{"quality": "MediumHigh"}"#).unwrap();
+        assert_eq!(c.quality, Quality::MediumHigh);
     }
 
     #[test]
@@ -747,6 +801,141 @@ mod tests {
         assert_eq!(loaded.fps, Config::default().fps);
         assert_eq!(kept.unwrap(), br#"{"fps": 30, "output_dir": "D:\Videos}"#, "the user's file would be overwritten with the defaults");
         assert!(!replaced);
+    }
+
+    #[test]
+    fn a_failed_backup_does_not_replace_damaged_settings_with_defaults() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-backup-blocked-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let backup = path.with_extension("json.bad");
+        let damaged = br#"{"fps": 30, "output_dir": "unfinished"#;
+        write_replacing(&path, damaged).unwrap();
+        // A directory at the backup path makes the rename fail on both platforms.
+        fs::create_dir(&backup).unwrap();
+        let mut loaded = Config::load_from(&path);
+        let warned = loaded.unreadable().is_some();
+        let blocked = loaded.save_to(&path);
+        let before = fs::read(&path).unwrap();
+        fs::remove_dir(&backup).unwrap();
+        // Even after the obstruction goes away, this run has defaults, not the user's settings.
+        let after_unblock = loaded.save_to(&path);
+        let after = fs::read(&path).unwrap();
+        let mut restarted = Config::load_from(&path);
+        let kept = fs::read(&backup);
+        let saved = restarted.save_to(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(before, damaged, "saving lost the damaged file without keeping a backup");
+        assert!(warned, "the failure to preserve the settings was hidden");
+        assert!(blocked.is_err() && after_unblock.is_err());
+        assert_eq!(after, damaged, "defaults overwrote the only copy of the damaged settings");
+        assert_eq!(kept.unwrap(), damaged);
+        assert!(restarted.unreadable().is_none() && saved.is_ok(), "the next start can keep the backup and save");
+    }
+
+    #[test]
+    fn a_save_waits_until_damaged_settings_can_be_kept_aside() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-backup-retry-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let backup = path.with_extension("json.bad");
+        write_replacing(&path, br#"{"fps": 30}"#).unwrap();
+        let mut loaded = Config::load_from(&path);
+        // A hand edit breaks the file after start-up, and its backup cannot be made.
+        let damaged = br#"{"fps": 30,"#;
+        fs::write(&path, damaged).unwrap();
+        fs::create_dir(&backup).unwrap();
+        let blocked = loaded.save_to(&path);
+        let before = fs::read(&path).unwrap();
+        fs::remove_dir(&backup).unwrap();
+        let retried = loaded.save_to(&path);
+        let kept = fs::read(&backup);
+        let saved = Config::load_from(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(before, damaged, "saving lost the damaged file without keeping a backup");
+        assert!(blocked.is_err());
+        assert!(retried.is_ok());
+        assert_eq!(kept.unwrap(), damaged);
+        assert_eq!(saved.fps, 30, "the retry saves the settings in use");
+    }
+
+    /// While it lives, its file cannot be read: another program holds it, letting others only
+    /// replace it (Windows), or it has no read permission (Unix). root reads it anyway.
+    struct Unreadable {
+        #[cfg(windows)]
+        _held: File,
+        #[cfg(unix)]
+        path: PathBuf,
+    }
+
+    impl Unreadable {
+        fn new(path: &Path) -> Self {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                const FILE_SHARE_DELETE: u32 = 4;
+                Self { _held: File::options().read(true).share_mode(FILE_SHARE_DELETE).open(path).unwrap() }
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+                Self { path: path.to_path_buf() }
+            }
+        }
+    }
+
+    impl Drop for Unreadable {
+        fn drop(&mut self) {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(0o644));
+            }
+        }
+    }
+
+    #[test]
+    fn a_settings_file_that_cannot_be_opened_is_not_replaced_by_the_defaults() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-locked-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        write_replacing(&path, br#"{"fps": 30}"#).unwrap();
+        let held = Unreadable::new(&path);
+        let mut loaded = Config::load_from(&path);
+        // Once the other program lets go, the save at exit must not write the defaults over it.
+        drop(held);
+        let saved = loaded.save_to(&path);
+        let on_disk = fs::read(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        if loaded.unreadable.is_none() && loaded.fps == 30 {
+            return; // root
+        }
+        assert_eq!(loaded.fps, Config::default().fps);
+        assert!(saved.is_err());
+        assert_eq!(on_disk.unwrap(), br#"{"fps": 30}"#, "the user's settings were replaced by the defaults");
+    }
+
+    #[test]
+    fn a_save_while_the_file_cannot_be_read_keeps_the_recording_to_repair() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-held-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut config = Config { last_recording: Some(PathBuf::from("cut.mp4")), ..Config::default() };
+        config.save_to(&path).unwrap();
+        // A volume changed while another program holds the file: its recording is unknown.
+        config.fps = 30;
+        let held = Unreadable::new(&path);
+        let readable = fs::read(&path).is_ok();
+        let saved = config.save_to(&path);
+        drop(held);
+        let on_disk = Config::load_from(&path);
+        let retried = config.save_to(&path);
+        let after_retry = Config::load_from(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        if readable {
+            return; // root
+        }
+        assert!(saved.is_err());
+        assert_eq!(on_disk.last_recording, Some(PathBuf::from("cut.mp4")), "the recording to repair was saved away");
+        assert!(retried.is_ok());
+        assert_eq!((after_retry.fps, after_retry.last_recording), (30, Some(PathBuf::from("cut.mp4"))));
     }
 
     #[test]

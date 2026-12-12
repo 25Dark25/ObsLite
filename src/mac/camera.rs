@@ -152,7 +152,9 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
         let mut result = Ok(());
     while !shared.stopped() {
         match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(frame) => shared.deliver(frame, repaint),
+            Ok(frame) => {
+                shared.deliver(frame, repaint);
+            }
             // Unplugged, or taken by another application.
             Err(_) if !unsafe { session.isRunning() } => {
                 result = Err(tr!("la cámara dejó de enviar imágenes", "the camera stopped sending pictures").to_owned());

@@ -236,6 +236,9 @@ pub struct App {
     camera: Option<Camera>,
     camera_texture: Option<TextureHandle>,
     camera_seq: Option<u64>,
+    /// When the camera's next picture is due on screen: with the screen's next picture, or at
+    /// the preview's rate on its own clock while the screen sends none.
+    camera_due: Instant,
     /// The settings as last saved, and when they were last compared with them.
     saved_settings: String,
     settings_checked: Instant,
@@ -336,6 +339,7 @@ impl App {
             camera: None,
             camera_texture: None,
             camera_seq: None,
+            camera_due: Instant::now(),
             saved_settings: serde_json::to_string(&config).unwrap_or_default(),
             settings_checked: Instant::now(),
             settings_error: None,
@@ -429,6 +433,9 @@ impl App {
         app.bind_hotkeys();
         if let Some(e) = hotkey_error {
             app.set_status(tr!("Atajos globales no disponibles: {}", "Global hotkeys unavailable: {}", e), None, true);
+        }
+        if let Some(e) = app.config.unreadable().map(str::to_owned) {
+            app.set_status(tr!("No se pudieron leer los ajustes: {}. Se usan los predeterminados hasta reiniciar Obs Lite.", "Could not read the settings: {}. The defaults are used until Obs Lite restarts.", e), None, true);
         }
         // Another Obs Lite may still be writing that recording.
         if crate::config::first_instance() {
@@ -852,8 +859,10 @@ impl App {
             self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
             return false;
         };
-        // One capture session at a time: the recording session also feeds the preview.
+        // One capture session at a time: the recording session also feeds the preview. Its
+        // pictures are counted from 0 again, so the one on screen is not taken for its first.
         self.preview = None;
+        self.texture_seq = None;
         // A menu left open (the session started from a hotkey) would still change the sources.
         egui::Popup::close_all(ctx);
 
@@ -1075,8 +1084,9 @@ impl App {
         // shows that too, with the webcam placed as in the recording. The recording is
         // even-sized, so an odd-sized source loses its last row or column by cropping:
         // crop the snapshot to the recorded size first, or the resize would resample
-        // the whole picture and blur it.
-        if self.stretch_applies(Some(session), Some((width, height))) {
+        // the whole picture and blur it. A source under 2 pixels on a side has nothing left
+        // after that crop, so it is saved as it is.
+        if width >= 2 && height >= 2 && self.stretch_applies(Some(session), Some((width, height))) {
             let even = (width & !1, height & !1);
             if (width, height) != even {
                 rgba = capture::crop_rgba(&rgba, width, Region { x: 0, y: 0, width: even.0, height: even.1 });
@@ -1356,7 +1366,8 @@ impl App {
         self.cpu.update();
     }
 
-    fn update_camera_texture(&mut self, ctx: &egui::Context) {
+    /// `with_screen`: a new picture of the screen goes on screen in this pass.
+    fn update_camera_texture(&mut self, ctx: &egui::Context, with_screen: bool) {
         let Some(camera) = &self.camera else { return };
         // Not drawn while the preview is disabled; it catches up when enabled again.
         if !self.config.preview && !self.picking_region {
@@ -1366,35 +1377,47 @@ impl App {
         if self.camera_seq == Some(seq) {
             return;
         }
-        self.camera_seq = Some(seq);
         let Some(frame) = camera.shared.latest.lock().unwrap().clone() else {
             // The camera stopped: its last picture goes.
+            self.camera_seq = Some(seq);
             self.camera_texture = None;
             return;
         };
-        let rgba: Vec<u8> = frame.bgra.as_chunks::<4>().0.iter().flat_map(|&[b, g, r, a]| [r, g, b, a]).collect();
-        let image = egui::ColorImage::from_rgba_unmultiplied([frame.width as usize, frame.height as usize], &rgba);
+        // At the preview's rate, like the screen's picture, not the camera's 30 a second, however
+        // often the window is drawn for other reasons (sound in the meters, the mouse).
+        let now = Instant::now();
+        let due = self.camera_texture.is_some().then_some(self.camera_due);
+        let Some(due) = camera_picture_now(due, now, with_screen, preview_interval(self.config.preview_fps)) else { return };
+        self.camera_due = due;
+        // Told now, not at the next pass: `logic` ran before this, with the due time just passed.
+        camera.shared.want_picture_at(Some(self.camera_due));
+        self.camera_seq = Some(seq);
+        let image = camera_image(&frame);
         match &mut self.camera_texture {
             Some(t) => t.set(image, TextureOptions::LINEAR),
             None => self.camera_texture = Some(ctx.load_texture("camera", image, TextureOptions::LINEAR)),
         }
     }
 
-    fn update_texture(&mut self, ctx: &egui::Context) {
-        let Some(session) = self.active_session().or(self.preview.as_ref()) else { return };
+    /// Whether a new picture of the screen went on screen.
+    fn update_texture(&mut self, ctx: &egui::Context) -> bool {
+        let Some(session) = self.active_session().or(self.preview.as_ref()) else { return false };
         let (seq, image) = {
             let guard = session.shared.preview.lock().unwrap();
-            let Some(frame) = guard.as_ref() else { return };
+            let Some(frame) = guard.as_ref() else { return false };
             if self.texture_seq == Some(frame.seq) && self.texture.is_some() {
-                return;
+                return false;
             }
-            (frame.seq, egui::ColorImage::from_rgba_unmultiplied(frame.size, &frame.rgba))
+            // Preview pictures are opaque, so as premultiplied they are the same pixels, without
+            // egui's per-pixel look at the alpha.
+            (frame.seq, egui::ColorImage::from_rgba_premultiplied(frame.size, &frame.rgba))
         };
         self.texture_seq = Some(seq);
         match &mut self.texture {
             Some(t) => t.set(image, TextureOptions::LINEAR),
             None => self.texture = Some(ctx.load_texture("preview", image, TextureOptions::LINEAR)),
         }
+        true
     }
 
     fn open_settings(&mut self) {
@@ -2096,18 +2119,8 @@ impl App {
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        // Reserve the indicators first: a long message must not push them out of the window.
         ui.horizontal(|ui| {
-            if let Some(status) = &self.status {
-                let color = if status.error { RED } else { TEXT_MUTED };
-                let label = ui.add(
-                    egui::Label::new(RichText::new(&status.text).small().color(color)).truncate().sense(Sense::click()),
-                );
-                if let Some(file) = &status.file
-                    && label.on_hover_text(tr!("Mostrar en la carpeta", "Show in folder")).clicked()
-                {
-                    crate::platform::sys::show_in_folder(file);
-                }
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 self.recording_indicator(ui);
@@ -2119,8 +2132,31 @@ impl App {
                         self.update_dialog = true;
                     }
                 }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if let Some(status) = &self.status {
+                        let color = if status.error { RED } else { TEXT_MUTED };
+                        let label = ui.add(
+                            egui::Label::new(RichText::new(&status.text).small().color(color)).truncate().sense(Sense::click()),
+                        );
+                        if let Some(file) = &status.file
+                            && label.on_hover_text(tr!("Mostrar en la carpeta", "Show in folder")).clicked()
+                        {
+                            crate::platform::sys::show_in_folder(file);
+                        }
+                    }
+                });
             });
         });
+    }
+
+    /// The recording's length while the timer is counting it: recording, started and not paused.
+    fn timer(&self) -> Option<Duration> {
+        let (Some(session), RecState::Active { recording: Some(_), .. }) = (self.active_session(), &self.rec) else { return None };
+        if !session.shared.encoder_ready.load(Ordering::Acquire) {
+            return None;
+        }
+        let outputs = session.shared.outputs.lock().unwrap();
+        (!outputs.file_paused()).then(|| outputs.recorded())
     }
 
     fn recording_indicator(&self, ui: &mut egui::Ui) {
@@ -2183,9 +2219,9 @@ impl App {
                 ui.horizontal_top(|ui| {
                     ui.allocate_ui_with_layout(vec2(130.0, body), Layout::top_down(Align::Min), |ui| {
                         for (page, name) in [
-                            (SettingsPage::General, "General"),
+                            (SettingsPage::General, tr!("General", "General")),
                             (SettingsPage::Output, tr!("Salida", "Output")),
-                            (SettingsPage::Audio, "Audio"),
+                            (SettingsPage::Audio, tr!("Audio", "Audio")),
                             (SettingsPage::Video, tr!("Vídeo", "Video")),
                             (SettingsPage::Hotkeys, tr!("Atajos", "Hotkeys")),
                         ] {
@@ -2358,7 +2394,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
     let grid = |id: &str| egui::Grid::new(id).num_columns(2).spacing([16.0, 10.0]);
     match page {
         SettingsPage::General => {
-            group_title(ui, "General");
+            group_title(ui, tr!("General", "General"));
             grid("general").show(ui, |ui| {
                 ui.label(tr!("Idioma", "Language"));
                 let options: Vec<_> = std::iter::once(None).chain(Language::ALL.map(Some)).collect();
@@ -2525,15 +2561,28 @@ impl eframe::App for App {
         let hidden = preview_hidden(ctx.input(|i| i.viewport().visible()), self.last_drawn.elapsed());
         // A disabled preview makes no pictures either, except while a region is being picked on it.
         let no_preview = hidden || (!self.config.preview && !self.picking_region);
+        // Hidden whole by another window, the window is drawn but nothing of the preview shows:
+        // the capture looks at each picture due, the camera and the refresh here at each pass (a
+        // new screen picture, or within a second).
+        #[cfg(windows)]
+        let covered = self.native_window.is_some_and(crate::platform::capture::covered);
+        #[cfg(not(windows))]
+        let covered = false;
         if let Some(session) = self.active_session().or(self.preview.as_ref()) {
             session.shared.preview_hidden.store(no_preview, Ordering::Release);
             #[cfg(windows)]
-            if !no_preview && (self.texture.is_some() || self.active_session().is_some()) {
-                session.refresh_preview_if_needed();
+            {
+                session.shared.window.store(self.native_window.unwrap_or(0), Ordering::Relaxed);
+                if !no_preview && !covered && (self.texture.is_some() || self.active_session().is_some()) {
+                    session.refresh_preview_if_needed();
+                }
             }
         }
         if let Some(camera) = &self.camera {
-            camera.shared.hidden.store(no_preview, Ordering::Relaxed);
+            camera.shared.hidden.store(no_preview || covered, Ordering::Relaxed);
+            camera.shared.set_preview_interval(preview_interval(self.config.preview_fps));
+            // The camera wakes the window when its next picture is due, once per pass.
+            camera.shared.want_picture_at((self.camera_texture.is_some()).then_some(self.camera_due));
         }
         // Shown again without a picture, as when the source was changed with the preview off: a
         // still source sends no new frame, so its capture starts again, which sends one.
@@ -2549,14 +2598,14 @@ impl eframe::App for App {
             self.meter_peak_db = [[-60.0; 2]; 3];
             self.meter_peak_hold = [[0.0; 2]; 3];
         }
-        ctx.request_repaint_after(repaint_interval(self.active_session().is_some(), &self.meters));
+        ctx.request_repaint_after(repaint_interval(self.timer(), &self.meters));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.last_drawn = Instant::now();
         let ctx = ui.ctx().clone();
-        self.update_texture(&ctx);
-        self.update_camera_texture(&ctx);
+        let with_screen = self.update_texture(&ctx);
+        self.update_camera_texture(&ctx, with_screen);
         // No lines between the parts of the window: the docks stand out by being lighter.
         let bar = egui::Frame::new().fill(GREY8).inner_margin(Margin::symmetric(8, 3));
         egui::Panel::top("menu").frame(bar).show_separator_line(false).show(ui, |ui| self.menu_bar(ui, frame));
@@ -2612,7 +2661,9 @@ fn finish_on_exit(rec: RecState) -> Option<PathBuf> {
             let (encoder, _) = session.stop();
             encoder?.finish()?.finish().ok()
         }
-        RecState::Saving(rx) => rx.recv_timeout(Duration::from_secs(10)).ok()?.ok(),
+        // The saving thread owns the MP4 until it sends its result. Exiting on a separate
+        // UI deadline could cut it short while the encoder or writer is still finishing.
+        RecState::Saving(rx) => rx.recv().ok()?.ok(),
         RecState::Idle => None,
     }
 }
@@ -2641,18 +2692,56 @@ fn preview_hidden(visible: Option<bool>, since_drawn: Duration) -> bool {
     visible == Some(false) || since_drawn > Duration::from_secs(3)
 }
 
-/// How soon to draw again. Meters move at 15 fps while there is sound; the recording timer
-/// counts whole seconds, so a quarter of a second keeps it on time; a silent, idle window only
-/// needs the CPU figure, once a second (an input that starts to make sound wakes it at once, and
-/// the preview and camera wake it for new pictures).
-fn repaint_interval(active: bool, meters: &[f32]) -> Duration {
+/// How soon to draw again. Meters move at 15 fps while there is sound. The recording timer, at
+/// `timer` and counting, shows whole seconds: the window wakes just after the next one begins (if
+/// the recording is a little behind then, it wakes again just after, so no second is skipped).
+/// Otherwise only the CPU figure changes, once a second (an input that starts to make sound wakes
+/// it at once, hotkeys and the tray wake it, and the preview and camera wake it for new pictures).
+fn repaint_interval(timer: Option<Duration>, meters: &[f32]) -> Duration {
     if meters.iter().any(|m| *m > METER_FLOOR) {
         Duration::from_millis(66)
-    } else if active {
-        Duration::from_millis(250)
+    } else if let Some(timer) = timer {
+        Duration::from_secs(1) - Duration::from_nanos(timer.subsec_nanos().into()) + TIMER_LATE
     } else {
         Duration::from_secs(1)
     }
+}
+
+/// How long after the timer's next second the window wakes, so that the recording has reached it.
+const TIMER_LATE: Duration = Duration::from_millis(20);
+
+/// A camera picture as egui draws it, made in one go.
+fn camera_image(frame: &CameraFrame) -> egui::ColorImage {
+    let pixels = frame.bgra.as_chunks::<4>().0.iter().map(|&[b, g, r, a]| Color32::from_rgba_unmultiplied(r, g, b, a)).collect();
+    egui::ColorImage::new([frame.width as usize, frame.height as usize], pixels)
+}
+
+/// How early a camera picture may go on screen: the window is woken for it at about the time due.
+const CAMERA_EARLY: Duration = Duration::from_millis(4);
+
+/// When the camera's next picture is due if one goes on screen `now`, or `None` if it waits
+/// until `due` (`None`: none is on screen yet). A camera picture goes with each new picture of the
+/// screen, which come at most at the preview's rate: the two share one pass of the window instead
+/// of one each. Its own clock then waits half an interval more than one, so that it only comes due
+/// while the screen sends no pictures (a still screen sends none).
+fn camera_picture_now(due: Option<Instant>, now: Instant, with_screen: bool, interval: Duration) -> Option<Instant> {
+    let Some(due) = due else { return Some(now + interval) };
+    if with_screen {
+        return Some(now + interval + interval / 2);
+    }
+    (now + CAMERA_EARLY >= due).then(|| next_camera_due(due, now, interval))
+}
+
+/// When the camera's picture after one shown `now` is due, one `interval` after the one that was
+/// `due`, so that a late one does not lower the rate; after more than an interval late it starts
+/// again from `now` instead of catching up.
+fn next_camera_due(due: Instant, now: Instant, interval: Duration) -> Instant {
+    if now < due + interval { due + interval } else { now + interval }
+}
+
+/// The time between two preview pictures.
+fn preview_interval(fps: u32) -> Duration {
+    Duration::from_secs(1) / fps.max(1)
 }
 
 /// A file in `dir` named after the current time (after `prefix`): never one that exists or was
@@ -3205,7 +3294,7 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                     wait = KeyWait { row, ..Default::default() };
                     return None;
                 }
-                wait.frame(&i.events, alone)
+                wait.frame(&i.events, alone, i.key_down(egui::Key::SuperLeft) || i.key_down(egui::Key::SuperRight))
             });
             if pressed.is_some() {
                 ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
@@ -3257,10 +3346,18 @@ impl KeyWait {
     /// What a frame's events end the wait with, if they do. A key alone is not taken when a key
     /// whose press went unseen is let go after it in the same frame: let go after the modifier,
     /// but before Windows could be asked whether it is down.
-    fn frame(&mut self, events: &[egui::Event], alone: bool) -> Option<Option<String>> {
+    fn frame(&mut self, events: &[egui::Event], alone: bool, super_down: bool) -> Option<Option<String>> {
+        // egui's modifier flags omit Super on Windows/Linux. It may have been held before
+        // the wait, or pressed and released in this pass: never save a key without it. Keep
+        // reading the releases while refusing a combination, so the next one still works. On a
+        // Mac, Super is Cmd, which the flags do have.
+        let super_used = !cfg!(target_os = "macos") && (super_down || events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::SuperLeft | egui::Key::SuperRight, .. })));
         let place = |key: &egui::Key, physical_key: &Option<egui::Key>| physical_key.unwrap_or(*key);
         for (i, event) in events.iter().enumerate() {
             let Some(end) = self.event(event, alone) else { continue };
+            if super_used && end.is_some() {
+                continue;
+            }
             let later = &events[i + 1..];
             let pressed_later: Vec<egui::Key> = later
                 .iter()
@@ -3471,6 +3568,7 @@ mod tests {
             camera: None,
             camera_texture: None,
             camera_seq: None,
+            camera_due: Instant::now(),
             saved_settings: String::new(),
             settings_checked: Instant::now(),
             settings_error: None,
@@ -3574,6 +3672,31 @@ mod tests {
         assert_eq!(finish_on_exit(RecState::Saving(rx)), Some(PathBuf::from("rec.mp4")));
         assert!(saved.load(Ordering::SeqCst), "exited before the recording was finalized");
         saver.join().unwrap();
+    }
+
+    #[test]
+    fn exit_waits_for_a_slow_recording_save() {
+        let (tx, rx) = mpsc::channel();
+        let saver = thread::spawn(move || {
+            // The MP4 writer on Linux allows up to a minute to finish; the UI used to give up
+            // after ten seconds and let the process exit while it was still writing.
+            thread::sleep(Duration::from_secs(11));
+            tx.send(Ok(PathBuf::from("slow.mp4")))
+        });
+        let finished = finish_on_exit(RecState::Saving(rx));
+        let delivered = saver.join().unwrap();
+        assert_eq!(finished, Some(PathBuf::from("slow.mp4")), "exited before the recording was finalized");
+        assert!(delivered.is_ok(), "exit dropped the saving thread's receiver");
+    }
+
+    #[test]
+    fn exit_handles_a_failed_or_disconnected_recording_save() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Err("could not finalize the MP4".into())).unwrap();
+        assert_eq!(finish_on_exit(RecState::Saving(rx)), None);
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        assert_eq!(finish_on_exit(RecState::Saving(rx)), None);
     }
 
     #[test]
@@ -3810,6 +3933,84 @@ mod tests {
         app.settings = None;
         app.sync_hotkeys();
         assert!(app.hotkeys_bound);
+    }
+
+    #[test]
+    fn the_camera_picture_is_put_on_screen_at_the_preview_rate() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        assert_eq!(app.config.preview_fps, 5);
+        let camera = Camera::start_with(
+            |shared, _| {
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            },
+            true,
+            None,
+        );
+        let shared = camera.shared.clone();
+        app.camera = Some(camera);
+        let picture = || CameraFrame { width: 2, height: 2, bgra: [10, 20, 30, 255].repeat(4) };
+        shared.deliver(picture(), None);
+        app.update_camera_texture(&ctx, false);
+        assert_eq!(app.camera_seq, Some(1), "the first picture is not shown at once");
+        assert!(app.camera_texture.is_some(), "no camera picture");
+        let image = camera_image(&picture());
+        assert_eq!((image.resolution(), image.pixels()[3]), ([2, 2], Color32::from_rgb(30, 20, 10)), "BGRA read as another order");
+        // The window drawn again before the next is due (the mouse, the meters): it waits.
+        let due = app.camera_due;
+        assert!(due > Instant::now() + Duration::from_millis(150), "the next picture is not due a preview interval later");
+        app.camera_due = Instant::now() + Duration::from_secs(60);
+        shared.deliver(picture(), None);
+        app.update_camera_texture(&ctx, false);
+        assert_eq!(app.camera_seq, Some(1), "camera pictures put on screen faster than the preview's");
+        // Once due it goes.
+        app.camera_due = Instant::now();
+        app.update_camera_texture(&ctx, false);
+        assert_eq!(app.camera_seq, Some(2), "the newer picture never shows");
+        // A camera that stopped loses its picture at once.
+        shared.deliver(picture(), None);
+        *shared.latest.lock().unwrap() = None;
+        app.update_camera_texture(&ctx, false);
+        assert!(app.camera_texture.is_none(), "the stopped camera's last picture stays on screen");
+    }
+
+    #[test]
+    fn the_camera_picture_goes_with_the_screen_picture() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let interval = ms(200);
+        // The first goes at once.
+        assert_eq!(camera_picture_now(None, t, false, interval), Some(t + interval));
+        // With a new screen picture, though not due: its own clock then waits 1.5 intervals.
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(20), true, interval), Some(t + ms(320)));
+        // Without one, on its own clock.
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(120), false, interval), None);
+        assert_eq!(camera_picture_now(Some(t + ms(200)), t + ms(197), false, interval), Some(t + ms(400)));
+        // Its own clock came due just before a screen picture: from then on it goes with the
+        // screen's every time, and its own clock never comes due between them.
+        let mut due = camera_picture_now(Some(t), t, false, interval).unwrap();
+        let mut now = t + ms(10);
+        for _ in 0..10 {
+            due = camera_picture_now(Some(due), now, true, interval).expect("left for a pass of its own");
+            assert!(due > now + interval, "its own clock comes due before the next screen picture");
+            now += interval;
+        }
+    }
+
+    #[test]
+    fn the_camera_picture_keeps_the_preview_rate_on_its_own_clock() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        // Shown on time, or a little late: the next is one interval after the one due.
+        assert_eq!(next_camera_due(t, t, ms(200)), t + ms(200));
+        assert_eq!(next_camera_due(t, t + ms(60), ms(200)), t + ms(200));
+        // Shown a little early (woken just before): still one interval after the one due.
+        assert_eq!(next_camera_due(t + ms(3), t, ms(200)), t + ms(203));
+        // After a long while without pictures, from now, without catching up.
+        assert_eq!(next_camera_due(t, t + ms(900), ms(200)), t + ms(1100));
     }
 
     #[test]
@@ -4090,6 +4291,36 @@ mod tests {
     }
 
     #[test]
+    fn settings_page_names_and_the_general_heading_are_translated() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::Russian);
+        let mut app = test_app();
+        app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::General, capturing: None });
+        let ctx = egui::Context::default();
+        let frame = eframe::Frame::_new_kittest();
+        let mut shapes = Vec::new();
+        for _ in 0..4 {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| app.settings_dialog(ui.ctx(), &frame));
+            output.textures_delta.clear(); // no renderer
+            shapes = output.shapes;
+        }
+        let mut texts = Vec::new();
+        let mut pending: Vec<egui::Shape> = shapes.into_iter().map(|s| s.shape).collect();
+        while let Some(shape) = pending.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => pending.extend(inner),
+                egui::Shape::Text(t) => texts.push(t.galley.text().to_owned()),
+                _ => {}
+            }
+        }
+        i18n::set(Language::Spanish);
+        assert_eq!(texts.iter().filter(|s| *s == "Общие").count(), 2, "the page button and heading: {texts:?}");
+        assert!(texts.iter().any(|s| s == "Аудио"), "the Audio page button: {texts:?}");
+        assert!(!texts.iter().any(|s| s == "General" || s == "Audio"));
+    }
+
+    #[test]
     fn the_settings_dialog_keeps_its_width_on_every_page_in_every_language() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let pages = [SettingsPage::General, SettingsPage::Output, SettingsPage::Audio, SettingsPage::Video, SettingsPage::Hotkeys];
@@ -4126,6 +4357,56 @@ mod tests {
                 }
             }
             assert!(widths.iter().all(|&w| w == widths[0]), "{language:?}: {widths:?}");
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_long_status_keeps_the_timer_and_cpu_inside_the_window() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            for width in [900.0, 1180.0] {
+                for update in [false, true] {
+                    let mut app = test_app();
+                    app.status = Some(failed("A long save error or recording path ".repeat(30)));
+                    app.cpu.percent = 12.3;
+                    if update {
+                        app.update = Some(Release { version: "10.10.10".into(), installer: None });
+                    }
+                    let ctx = egui::Context::default();
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 620.0))),
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| {
+                        egui::Panel::bottom("status")
+                            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 4)))
+                            .show(ui, |ui| app.status_bar(ui));
+                    });
+                    output.textures_delta.clear(); // No renderer in this test.
+                    let mut pending: Vec<_> = output.shapes.into_iter().map(|s| s.shape).collect();
+                    let mut timer = None;
+                    let mut cpu = None;
+                    while let Some(shape) = pending.pop() {
+                        match shape {
+                            egui::Shape::Vec(inner) => pending.extend(inner),
+                            egui::Shape::Text(t) => {
+                                let rect = t.galley.rect.translate(t.pos.to_vec2());
+                                assert!(rect.left() >= 10.0 && rect.right() <= width - 10.0 && rect.top() >= 580.0 && rect.bottom() <= 616.0,
+                                    "{language:?}, width {width}, update {update}: {} at {rect:?}", t.galley.text());
+                                match t.galley.text() {
+                                    "00:00:00" => timer = Some(rect),
+                                    "CPU: 12.3%" => cpu = Some(rect),
+                                    _ => {}
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    assert!(!timer.expect("timer drawn").intersects(cpu.expect("CPU drawn")));
+                }
+            }
         }
         i18n::set(Language::Spanish);
     }
@@ -4368,6 +4649,45 @@ mod tests {
                 assert_eq!(dialog.capturing, Some(row), "still waiting for a combination");
             }
         }
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn a_hotkey_with_super_is_not_saved_without_that_modifier() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for super_key in [egui::Key::SuperLeft, egui::Key::SuperRight] {
+            for held_before in [false, true] {
+                for key in [egui::Key::F9, egui::Key::R] {
+                    let ctx = egui::Context::default();
+                    let mut app = test_app();
+                    app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: None });
+                    let event = |key, pressed, modifiers| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+                    if held_before {
+                        settings_pass(&ctx, &mut app, vec![event(super_key, true, egui::Modifiers::NONE)]);
+                    }
+                    app.settings.as_mut().unwrap().capturing = Some(0);
+                    settings_pass(&ctx, &mut app, Vec::new());
+                    if !held_before {
+                        settings_pass(&ctx, &mut app, vec![event(super_key, true, egui::Modifiers::NONE)]);
+                    }
+                    // egui's modifier flags on Windows/Linux do not include Super.
+                    settings_pass(&ctx, &mut app, vec![event(key, true, egui::Modifiers::CTRL)]);
+                    let dialog = app.settings.as_ref().unwrap();
+                    assert_eq!(dialog.draft.hotkeys.record.as_deref(), Some("Ctrl+Alt+R"), "{super_key:?}, held before: {held_before}, {key:?}");
+                    assert_eq!(dialog.capturing, Some(0));
+                    settings_pass(&ctx, &mut app, vec![event(key, false, egui::Modifiers::CTRL), event(super_key, false, egui::Modifiers::CTRL)]);
+                    settings_pass(&ctx, &mut app, vec![event(key, true, egui::Modifiers::CTRL)]);
+                    let expected = format!("Ctrl+{}", key.name());
+                    assert_eq!(app.settings.as_ref().unwrap().draft.hotkeys.record.as_deref(), Some(expected.as_str()));
+                    assert!(app.settings.as_ref().unwrap().capturing.is_none());
+                }
+            }
+        }
+        // Super and the actual key can be pressed and let go within one window pass.
+        let mut wait = KeyWait::default();
+        let event = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        assert_eq!(wait.frame(&[event(egui::Key::SuperLeft, true), event(egui::Key::F9, true), event(egui::Key::F9, false), event(egui::Key::SuperLeft, false)], false, false), None);
+        assert_eq!(wait.frame(&[event(egui::Key::F9, true)], false, false), Some(Some("F9".into())));
     }
 
     #[test]
@@ -4619,11 +4939,15 @@ mod tests {
     #[test]
     fn a_silent_idle_window_repaints_rarely() {
         let fast = Duration::from_millis(66);
-        assert_eq!(repaint_interval(false, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
-        assert_eq!(repaint_interval(false, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
-        assert_eq!(repaint_interval(false, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
-        assert_eq!(repaint_interval(true, &[0.0; 3]), Duration::from_millis(250), "the recording timer counts whole seconds");
-        assert_eq!(repaint_interval(true, &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
+        let ms = Duration::from_millis;
+        assert_eq!(repaint_interval(None, &[0.0, 0.0, 0.0]), Duration::from_secs(1));
+        assert_eq!(repaint_interval(None, &[0.0, 0.2, 0.0]), fast, "a meter is moving");
+        assert_eq!(repaint_interval(None, &[0.002, 0.0, 0.0]), fast, "a meter is still falling");
+        // The recording timer: just after its next whole second.
+        assert_eq!(repaint_interval(Some(ms(5_250)), &[0.0; 3]), ms(770));
+        assert_eq!(repaint_interval(Some(ms(5_000)), &[0.0; 3]), ms(1_020));
+        assert_eq!(repaint_interval(Some(ms(4_995)), &[0.0; 3]), ms(25), "the recording a little behind");
+        assert_eq!(repaint_interval(Some(ms(5_250)), &[0.2, 0.0, 0.0]), fast, "a meter moves while recording");
     }
 
     #[test]

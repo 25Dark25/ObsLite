@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use crate::i18n::tr;
@@ -123,29 +123,49 @@ pub fn overlay_rect(picture: (u32, u32), camera: (u32, u32), place: Place) -> Pi
     (x, y, w, h)
 }
 
-/// Bilinear resize of a packed 4-bytes-per-pixel image.
+/// Bilinear resize of a packed 4-bytes-per-pixel image. It runs for every webcam picture while
+/// recording, so where each output column samples from is worked out once, not per pixel and
+/// channel, and each pixel's 4 channels are read from two source rows taken as slices.
 pub fn resize(src: &[u8], (sw, sh): (u32, u32), (dw, dh): (u32, u32)) -> Vec<u8> {
     let (sw, sh, dw, dh) = (sw as usize, sh as usize, dw as usize, dh as usize);
-    let mut out = Vec::with_capacity(dw * dh * 4);
+    if dw == 0 || dh == 0 {
+        return Vec::new();
+    }
     let fx = sw as f32 / dw as f32;
     let fy = sh as f32 / dh as f32;
-    for y in 0..dh {
+    // For each output column: the byte offsets of its two source pixels in a row, and the
+    // weight of the second.
+    let columns: Vec<(usize, usize, f32)> = (0..dw)
+        .map(|x| {
+            let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (sw - 1) as f32);
+            let x0 = sx as usize;
+            (x0 * 4, (x0 + 1).min(sw - 1) * 4, sx.fract())
+        })
+        .collect();
+    let mut out = vec![0; dw * dh * 4];
+    for (y, row) in out.chunks_exact_mut(dw * 4).enumerate() {
         let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (sh - 1) as f32);
         let (y0, ty) = (sy as usize, sy.fract());
         let y1 = (y0 + 1).min(sh - 1);
-        for x in 0..dw {
-            let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (sw - 1) as f32);
-            let (x0, tx) = (sx as usize, sx.fract());
-            let x1 = (x0 + 1).min(sw - 1);
-            for c in 0..4 {
-                let p = |x: usize, y: usize| src[(y * sw + x) * 4 + c] as f32;
-                let top = p(x0, y0) + (p(x1, y0) - p(x0, y0)) * tx;
-                let bottom = p(x0, y1) + (p(x1, y1) - p(x0, y1)) * tx;
-                out.push((top + (bottom - top) * ty).round() as u8);
+        let (upper, lower) = (&src[y0 * sw * 4..][..sw * 4], &src[y1 * sw * 4..][..sw * 4]);
+        for (pixel, &(x0, x1, tx)) in row.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
+            let (a, b, c, d) = (&upper[x0..x0 + 4], &upper[x1..x1 + 4], &lower[x0..x0 + 4], &lower[x1..x1 + 4]);
+            for i in 0..4 {
+                let top = a[i] as f32 + (b[i] as f32 - a[i] as f32) * tx;
+                let bottom = c[i] as f32 + (d[i] as f32 - c[i] as f32) * tx;
+                pixel[i] = round_byte(top + (bottom - top) * ty);
             }
         }
     }
     out
+}
+
+/// `v.round() as u8` for `v` from 0 to 255, without the call to the C library that `round`
+/// becomes on x86-64: the whole part, plus one when the rest is a half or more. Both steps are
+/// exact, so the result is always the same as `round`'s.
+fn round_byte(v: f32) -> u8 {
+    let whole = v as u8;
+    whole.saturating_add(u8::from(v - whole as f32 >= 0.5))
 }
 
 /// One camera picture, top-down BGRA.
@@ -165,6 +185,13 @@ pub struct CameraShared {
     pub sink: Mutex<Option<Sink>>,
     /// Set while the window is not shown: pictures are kept but do not wake it.
     pub hidden: AtomicBool,
+    /// When the window next wants a picture (`None`: at once), and whether it was already woken
+    /// for it since it last said: one wake-up per preview picture, not per camera picture.
+    preview_due: Mutex<Option<Instant>>,
+    woken: AtomicBool,
+    /// Half the time between two preview pictures, in nanoseconds (0 until the window says):
+    /// without a recording, camera pictures closer together than that are not needed.
+    picture_gap: AtomicU64,
     /// The camera is open: stopping its thread takes a moment. Before (on Linux, while the user
     /// is asked for access) it could take any time.
     opened: AtomicBool,
@@ -200,6 +227,9 @@ impl Camera {
             error: Mutex::new(None),
             sink: Mutex::new(None),
             hidden: AtomicBool::new(false),
+            preview_due: Mutex::new(None),
+            woken: AtomicBool::new(false),
+            picture_gap: AtomicU64::new(0),
             opened: AtomicBool::new(opened),
             stop: AtomicBool::new(false),
         });
@@ -235,6 +265,27 @@ impl CameraShared {
         self.opened.store(true, Ordering::Relaxed);
     }
 
+    /// Called by the window on every pass: when it wants the next picture (`None`: at once).
+    pub fn want_picture_at(&self, due: Option<Instant>) {
+        *self.preview_due.lock().unwrap() = due;
+        self.woken.store(false, Ordering::Relaxed);
+    }
+
+    /// Called by the window: it shows a camera picture every `interval` at most.
+    pub fn set_preview_interval(&self, interval: Duration) {
+        self.picture_gap.store(u64::try_from((interval / 2).as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
+
+    /// How far apart the camera's pictures need to be at least: two for each preview picture,
+    /// so that a new one is always ready, or all of them while recording.
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+    pub(crate) fn picture_gap(&self) -> Duration {
+        if self.sink.lock().unwrap().is_some() {
+            return Duration::ZERO;
+        }
+        Duration::from_nanos(self.picture_gap.load(Ordering::Relaxed))
+    }
+
     /// The camera stopped by itself; `error` says why.
     pub fn ended(&self) -> bool {
         self.error.lock().unwrap().is_some()
@@ -249,16 +300,24 @@ impl CameraShared {
         }
     }
 
-    /// A captured picture: to the recording (if any), then to the preview.
-    pub(crate) fn deliver(&self, frame: CameraFrame, repaint: Option<&eframe::egui::Context>) {
+    /// A captured picture: to the recording (if any), then to the preview. Gives back the pixels
+    /// of the picture it replaces when nothing else holds them any more, for the next picture to
+    /// be copied into: a new buffer of a picture's size for each one cost as much as the copy.
+    pub(crate) fn deliver(&self, frame: CameraFrame, repaint: Option<&eframe::egui::Context>) -> Option<Vec<u8>> {
         if let Some(sink) = self.sink.lock().unwrap().as_ref() {
             sink(&frame);
         }
-        *self.latest.lock().unwrap() = Some(Arc::new(frame));
+        let replaced = self.latest.lock().unwrap().replace(Arc::new(frame));
         self.seq.fetch_add(1, Ordering::Relaxed);
-        if let Some(ctx) = repaint.filter(|_| !self.hidden.load(Ordering::Relaxed)) {
-            crate::capture::repaint_for_picture(ctx);
+        if let Some(ctx) = repaint.filter(|_| !self.hidden.load(Ordering::Relaxed))
+            && !self.woken.swap(true, Ordering::Relaxed)
+        {
+            let due = *self.preview_due.lock().unwrap();
+            let wait = due.map_or(Duration::ZERO, |d| d.saturating_duration_since(Instant::now()));
+            // At least 1 ms: egui answers an immediate request with two repaints.
+            ctx.request_repaint_after(wait.max(Duration::from_millis(1)));
         }
+        replaced.and_then(|old| Arc::try_unwrap(old).ok()).map(|old| old.bgra)
     }
 }
 
@@ -313,6 +372,24 @@ mod tests {
     }
 
     #[test]
+    fn without_a_recording_camera_pictures_are_needed_twice_per_preview_picture() {
+        let camera = Camera::start_with(|shared, _| {
+            while !shared.stopped() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(())
+        }, true, None);
+        let shared = &camera.shared;
+        assert_eq!(shared.picture_gap(), Duration::ZERO, "before the window says, all of them");
+        shared.set_preview_interval(Duration::from_millis(200));
+        assert_eq!(shared.picture_gap(), Duration::from_millis(100));
+        *shared.sink.lock().unwrap() = Some(Box::new(|_| {}));
+        assert_eq!(shared.picture_gap(), Duration::ZERO, "while recording, all of them");
+        *shared.sink.lock().unwrap() = None;
+        assert_eq!(shared.picture_gap(), Duration::from_millis(100));
+    }
+
+    #[test]
     fn removing_a_camera_still_asking_for_access_does_not_wait_for_the_answer() {
         // Linux asks the user for the cameras: the answer may take any time.
         let (answer, answered) = std::sync::mpsc::channel::<()>();
@@ -353,6 +430,27 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_picture_gives_its_pixels_back_once_nothing_holds_them() {
+        let camera = Camera::start_with(
+            |shared, _| {
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            },
+            true,
+            None,
+        );
+        let shared = &camera.shared;
+        assert_eq!(shared.deliver(picture(), None), None, "nothing replaced");
+        assert_eq!(shared.deliver(picture(), None), Some(vec![9; 16]), "the first picture's pixels");
+        // The window still holds the newest picture: its pixels stay with it.
+        let shown = shared.latest.lock().unwrap().clone();
+        assert_eq!(shared.deliver(picture(), None), None);
+        assert_eq!(shown.map(|p| p.bgra.len()), Some(16));
+    }
+
+    #[test]
     fn a_hidden_window_is_not_woken_for_every_camera_picture() {
         for hidden in [false, true] {
             // A camera that runs until it is removed.
@@ -380,6 +478,41 @@ mod tests {
             assert_eq!(woken.load(Ordering::Relaxed) > 0, !hidden, "hidden: {hidden}");
             assert!(camera.shared.latest.lock().unwrap().is_some(), "kept for when the window shows");
         }
+    }
+
+    #[test]
+    fn the_window_is_woken_at_the_preview_rate_not_the_cameras() {
+        let camera = Camera::start_with(
+            |shared, _| {
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            },
+            true,
+            None,
+        );
+        camera.shared.want_picture_at(Some(Instant::now() + Duration::from_millis(200)));
+        let ctx = eframe::egui::Context::default();
+        let delays = Arc::new(Mutex::new(Vec::new()));
+        ctx.set_request_repaint_callback({
+            let delays = delays.clone();
+            move |info| delays.lock().unwrap().push(info.delay)
+        });
+        // A camera at 30 a second, before the window draws again: woken once, when it is due.
+        for _ in 0..6 {
+            camera.shared.deliver(picture(), Some(&ctx));
+        }
+        let woken = delays.lock().unwrap().clone();
+        assert_eq!(woken.len(), 1, "woken for every camera picture: {woken:?}");
+        assert!(woken[0] > Duration::from_millis(150) && woken[0] <= Duration::from_millis(200), "woken at {:?}", woken[0]);
+        assert_eq!(camera.shared.seq.load(Ordering::Relaxed), 6, "pictures are still all kept");
+        // The window drew again (for another reason) and still wants it then: the next picture
+        // asks again, since that pass may have replaced the wake-up (sooner here, as egui keeps
+        // the soonest one asked for since its last pass).
+        camera.shared.want_picture_at(Some(Instant::now() + Duration::from_millis(100)));
+        camera.shared.deliver(picture(), Some(&ctx));
+        assert_eq!(delays.lock().unwrap().len(), 2, "a wake-up replaced by another pass is lost");
     }
 
     #[test]
@@ -452,6 +585,73 @@ mod tests {
         // A tall picture: the overlay is limited by the height.
         let (_, _, w, h) = overlay_rect((400, 200), (640, 480), Place { x: 0.0, y: 0.0, width: 0.4 });
         assert!(h <= 200 - 2 * 4 && w <= 160, "{w}×{h}");
+    }
+
+    /// The resize as it was written first, one channel at a time: the reference.
+    fn reference_resize(src: &[u8], (sw, sh): (u32, u32), (dw, dh): (u32, u32)) -> Vec<u8> {
+        let (sw, sh, dw, dh) = (sw as usize, sh as usize, dw as usize, dh as usize);
+        let mut out = Vec::with_capacity(dw * dh * 4);
+        let fx = sw as f32 / dw as f32;
+        let fy = sh as f32 / dh as f32;
+        for y in 0..dh {
+            let sy = ((y as f32 + 0.5) * fy - 0.5).clamp(0.0, (sh - 1) as f32);
+            let (y0, ty) = (sy as usize, sy.fract());
+            let y1 = (y0 + 1).min(sh - 1);
+            for x in 0..dw {
+                let sx = ((x as f32 + 0.5) * fx - 0.5).clamp(0.0, (sw - 1) as f32);
+                let (x0, tx) = (sx as usize, sx.fract());
+                let x1 = (x0 + 1).min(sw - 1);
+                for c in 0..4 {
+                    let p = |x: usize, y: usize| src[(y * sw + x) * 4 + c] as f32;
+                    let top = p(x0, y0) + (p(x1, y0) - p(x0, y0)) * tx;
+                    let bottom = p(x0, y1) + (p(x1, y1) - p(x0, y1)) * tx;
+                    out.push((top + (bottom - top) * ty).round() as u8);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn resize_gives_the_same_bytes_as_the_reference() {
+        // Down and up, odd sizes, one pixel wide or high, and the webcam's own sizes.
+        for (src, dst) in [
+            ((1280, 720), (576, 324)),
+            ((1280, 720), (1152, 648)),
+            ((640, 480), (1921, 1081)),
+            ((7, 5), (3, 2)),
+            ((3, 2), (7, 5)),
+            ((1, 1), (4, 4)),
+            ((5, 1), (2, 3)),
+            ((1, 6), (3, 2)),
+            ((2, 2), (2, 2)),
+        ] {
+            let image: Vec<u8> = (0..src.0 as usize * src.1 as usize * 4).map(|i| (i * 7919 % 256) as u8).collect();
+            assert!(resize(&image, src, dst) == reference_resize(&image, src, dst), "{src:?} to {dst:?}");
+        }
+        // Every value from 0 to 255 between two pixels, at many weights, rounds as `round` does.
+        for a in 0..=255u8 {
+            let image = [a, 255 - a, a / 2, 255, 255 - a, a, 128, 0];
+            for w in [2, 3, 5, 9, 17, 100] {
+                assert_eq!(resize(&image, (2, 1), (w, 1)), reference_resize(&image, (2, 1), (w, 1)));
+            }
+        }
+        assert!(resize(&[1, 2, 3, 4], (1, 1), (0, 3)).is_empty());
+    }
+
+    #[test]
+    #[ignore = "timing, run by hand: cargo test --release resize_speed -- --ignored --nocapture"]
+    fn resize_speed() {
+        let image: Vec<u8> = (0..1280 * 720 * 4).map(|i| (i * 7 % 251) as u8).collect();
+        for dst in [(576, 324), (1152, 648), (1920, 1080)] {
+            for (name, f) in [("new", resize as fn(&[u8], (u32, u32), (u32, u32)) -> Vec<u8>), ("reference", reference_resize)] {
+                let start = std::time::Instant::now();
+                for _ in 0..30 {
+                    std::hint::black_box(f(&image, (1280, 720), dst));
+                }
+                println!("1280x720 to {dst:?} {name}: {:.2} ms", start.elapsed().as_secs_f64() * 1e3 / 30.0);
+            }
+        }
     }
 
     #[test]

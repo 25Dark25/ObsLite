@@ -28,6 +28,7 @@ cargo test --locked
 | `media::audio_waiting_for_the_first_keyframe_reports_a_write_failure` | A write failure in audio buffered before the first keyframe fails the recording immediately and is reported at stop even if later writes recover; the partial file is still finalized. |
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
 | `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
+| `win::encoder::a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` | Windows only: when the canvas has not changed, the frame producer queues the last conversion's slot again; a new conversion never takes a slot that is still queued or that the encoder may still be reading, and the queue keeps its limit, also when the encoder falls behind. |
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
@@ -77,13 +78,18 @@ cargo test --locked
 | `audio::a_mix_within_full_scale_is_untouched` | The limiter leaves a mix that fits exactly as it is. |
 | `audio::drops_oldest_samples_beyond_latency_bound` | A backed-up input drops its oldest samples instead of drifting. |
 | `config::stretch_to_16_by_9_widens_only_narrower_sources` | Stretch to 16:9 widens any source narrower than 16:9 to the 16:9 frame at its height (including 4:3 and odd sizes), leaves a 16:9 or wider source alone (also a 5120x2880 one), and scales a portrait frame or one wider than 3840 but narrower than 16:9 (4096x2560) down to 3840x2160, the tallest 16:9 frame within the 36864 macroblocks H.264 level 5.1/5.2 allows; off, the frame is the source, never widened. |
-| `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits. |
+| `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits, and the five are listed from smallest to largest. |
+| `config::a_quality_this_version_does_not_know_falls_back_to_medium` | A quality preset this version does not know (as an older version sees the newer presets) falls back to Medium without dropping the other settings. |
 | `config::resolution_scales_down_only_and_keeps_aspect` | Output scaling never upscales and keeps even dimensions and aspect ratio. |
 | `config::missing_fields_fall_back_to_defaults` | An old or partial `settings.json` still loads. |
 | `config::second_hotkeys_are_kept_and_left_out_while_there_are_none` | Second hotkeys are saved and read back, and left out of `settings.json` while there are none; a file from before them, with only some hotkeys, keeps the defaults of the others and has no second ones; a second one without a first (a hand edit) becomes the first when the file is read, except on Linux; second ones that cannot be read (`null`, a number for a combination, a text) are lost without the first ones. |
 | `config::a_failed_save_does_not_forget_the_recording_before_a_retry` / `config::a_failed_save_retries_clearing_a_repaired_recording` / `config::a_failed_save_does_not_replace_a_newer_recording_from_another_instance` | A failed settings write can be retried without losing a new recording to repair or restoring one already repaired; adopting another instance's recording after a failed save still preserves its later recording. |
 | `config::settings_saved_with_a_utf8_bom_still_load` | A `settings.json` saved with a UTF-8 BOM (e.g. by Windows PowerShell) still loads. |
 | `config::an_unreadable_settings_file_is_kept_aside` | A `settings.json` that no longer reads as settings (a hand edit gone wrong) is renamed `settings.json.bad` and the defaults are used, instead of the defaults being saved over it. |
+| `config::a_failed_backup_does_not_replace_damaged_settings_with_defaults` | If the damaged settings cannot be renamed to their backup, the error is reported and saves leave the original bytes alone, even after the obstruction goes away; the next start can back them up and save normally. |
+| `config::a_save_waits_until_damaged_settings_can_be_kept_aside` | Settings damaged after start-up cannot be overwritten if their backup fails; once the obstruction goes away, saving retries successfully and preserves the damaged file in the backup. |
+| `config::a_settings_file_that_cannot_be_opened_is_not_replaced_by_the_defaults` | A `settings.json` that cannot be read at start-up (held by another program that lets others only replace it on Windows, no read permission on Linux) gives the defaults, and saving them fails instead of writing them over the file once it can be opened again. |
+| `config::a_save_while_the_file_cannot_be_read_keeps_the_recording_to_repair` | A save while `settings.json` cannot be read fails instead of writing the file without the recording to repair it holds; once readable again, the retry saves the change and keeps that recording. |
 | `config::exported_settings_next_to_the_executable_make_it_portable` | Settings exported as `settings.json` next to the executable are found there and load the same settings, without the recording the exporting copy still has to repair (which that copy keeps). |
 | `config::exporting_to_a_folder_that_cannot_be_written_says_so` | An export that cannot be written returns an error, shown in the status bar, instead of failing silently. |
 | `config::exporting_through_a_path_alias_preserves_the_recording_to_repair` | Exporting over the settings through a path alias (`..`, a directory or file symlink on Unix, or different filename case on Windows) preserves even another instance's newer recording to repair; a separate backup still excludes it. |
@@ -98,9 +104,11 @@ cargo test --locked
 | `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Obs Lite). |
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
-| `app::a_silent_idle_window_repaints_rarely` | The window draws once a second when idle and silent, 4 times a second while recording with silent meters (the timer counts whole seconds), and at 15 fps while a meter moves, recording or not. |
+| `app::a_silent_idle_window_repaints_rarely` | A silent, idle window draws once a second; moving meters at 15 fps; while recording, the window wakes 20 ms after the timer's next whole second, and again soon after when the recording is a little behind it. |
 | `app::a_missing_tray_keeps_the_minimized_window_on_the_taskbar` / `app::turning_off_minimize_to_tray_restores_a_hidden_taskbar_button` | With simulated minimized-window input: if no tray icon could be created, the taskbar button stays; turning the option off restores a hidden button even while minimized. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
+| `app::exit_waits_for_a_slow_recording_save` | Closing during a save that takes eleven seconds waits for its result instead of dropping the receiver at ten seconds and exiting while the recording is still being finalized. |
+| `app::exit_handles_a_failed_or_disconnected_recording_save` | A finalization error or a saving thread that drops its sender lets exit finish without reporting a completed recording. |
 | `i18n::every_language_variant_is_recognized` | Each Windows language id picks its language (every Spanish variant is Spanish; zh-TW and zh-HK are Traditional Chinese, zh-CN and zh-SG Simplified; Portuguese from Brazil or Portugal is Brazilian Portuguese), and English for any other. |
 | `i18n::every_locale_is_recognized` | The same for POSIX locales (`es_ES.UTF-8`, `zh_TW`, `es`…), as read on Linux. |
 | `i18n::every_table_translates_every_text_with_the_same_holes` | Each translation table has every text of every `tr!` in the source, with the same `{}` holes, and nothing that is no longer used. |
@@ -136,9 +144,12 @@ cargo test --locked
 | `linux::hotkeys::hotkeys_become_portal_triggers` | Linux only: "Ctrl+Alt+R" becomes the shortcut text the desktop expects ("CTRL+ALT+r"); unknown modifiers are rejected. |
 | `linux::hotkeys::a_shortcut_the_desktop_gave_no_key_is_told` | Linux only: a proposed shortcut that the desktop's answer leaves out, or gives an empty trigger, is reported as having no key (push-to-talk then lets Mic/Aux through). |
 | `linux::hotkeys::a_release_overtaken_by_its_press_is_dropped` | Linux only: presses and releases come in two streams; an event older than the last one passed on for the same shortcut is dropped, so a quick tap cannot leave push-to-talk held. |
+| `linux::hotkeys::rebinding_discards_the_previous_shortcut_error` | Linux only: rebinding clears a queued error from the old portal request, ignores an old request failing afterwards, and still reports a current failure once without an old one overwriting it. No desktop portal is needed. |
 | `linux::hotkeys::a_late_listener_cannot_take_the_newer_bindings_session` | Linux only: a delayed listener from an old binding cannot take and close the current binding's session; the next current listener can still replace it. No desktop portal is needed. |
 | `linux::hotkeys::a_late_poll_cannot_replace_the_current_listeners_wake_up` | Linux only: an old poll registering after its replacement cannot displace the replacement's wake-up; the next rebind wakes the current listener. No desktop portal is needed. |
 | `capture::bgra_rows_with_padding_become_packed_rgba` | Screenshot read-back handles padded GPU rows. |
+| `capture::a_screenshot_does_not_overwrite_an_existing_file` | A screenshot path taken after naming is refused with an error, preserving the existing file's bytes. |
+| `capture::concurrent_screenshots_cannot_take_the_same_file` | Two simultaneous screenshot saves to one path have exactly one successful writer, whose pixels round-trip through the PNG; the other reports an error. No desktop or device is needed. |
 | `capture::png_round_trips` | Screenshots are valid PNG with the right pixels. |
 | `capture::crop_keeps_only_the_region` | Screenshots are cropped to the region. |
 | `capture::preview_downscale_averages_every_pixel` | The preview averages every source pixel when scaling down, and is an exact copy at full size. |
@@ -152,7 +163,9 @@ cargo test --locked
 | `audio::an_unexpected_clean_audio_exit_is_reported_for_retry` / `audio::stopping_an_audio_input_does_not_report_a_failure` | A capture ending without being stopped reports an input error even on success (Linux EOS), allowing the existing retry path to reopen it; a requested stop is quiet, including a teardown error. |
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
 | `camera::resize_keeps_flat_colour_and_identity` | The webcam scaling. |
+| `camera::resize_gives_the_same_bytes_as_the_reference` | The webcam scaling gives the same bytes as it did when written one channel at a time (kept in the test as the reference): down and up, odd sizes, 1 pixel wide or high, and every value from 0 to 255 at many weights, so its own rounding matches `round`. `camera::resize_speed` (ignored, run by hand) times both. |
 | `camera::the_webcam_goes_anywhere_and_stays_inside_the_picture` | The webcam overlay at any place and size stays inside the picture, and where it is drawn gives back its place. |
+| `camera::the_window_is_woken_at_the_preview_rate_not_the_cameras` | Several camera pictures before the window draws again wake it once, for when the window wants the next one, and every picture is still kept; after the window drew again, the next picture wakes it again. |
 | `camera::a_camera_saved_in_a_corner_stays_there` | Settings from before free placement (a corner and a size) give the same place; out-of-range values are brought back. |
 | `app::dragging_the_webcam_moves_or_resizes_it` | Dragging the webcam moves it by as much; dragging its corner resizes it from its top left, keeping its aspect. |
 | `app::a_source_is_changed_by_right_clicking_it` | Right-clicking a row in Sources opens that source's options and no other: the webcam's *Remove Camera* removes it; the display's menu has *Select Region…*. |
@@ -167,7 +180,7 @@ cargo test --locked
 | `linux::tests::a_call_that_does_not_answer_is_waited_for_a_moment_only` | Linux only: a portal call made from the window is waited for a moment at most. |
 | `tray::idle_icon_is_grey_with_the_same_alpha` | The idle tray icon. |
 | `tray::replay_icon_keeps_color_with_half_alpha` | The tray icon while only the replay buffer runs: same colours, half the opacity. |
-| `update::versions_compare_numerically` | Only a strictly newer plain version counts as an update. |
+| `update::versions_compare_numerically` | Only a strictly newer plain version counts as an update, part by part as numbers (0.10.0 and 1.0.0 are newer than 0.9.9). |
 | `update::release_is_read_from_the_github_response` | The version is read from the tag in GitHub's response; an error response gives nothing. |
 | `update::the_installer_and_its_sha256_are_read_from_the_github_response` | The release's `.msi`, its download link and its SHA-256 are read from GitHub's response. |
 | `update::an_installer_is_offered_only_from_this_repository_with_a_valid_sha256` | No installer is offered for another version's file, a link outside this repository's release downloads (another site, plain http), or a missing, non-SHA-256, short or uppercase digest. |
@@ -182,7 +195,9 @@ cargo test --locked
 | `app::desktop_audio_leaves_out_the_application_captured_on_its_own` | With an application captured on its own, desktop audio leaves it out; not with no application, nor with a chosen output device. |
 | `app::a_requested_update_check_reuses_a_pending_check_and_shows_a_skipped_release` / `app::a_requested_update_check_reports_success_failure_and_a_stopped_worker` | An explicit check reuses an in-flight request, shows a skipped release without changing preferences, reports up-to-date and error outcomes, and releases the pending state even if the worker stops; automatic errors stay quiet. |
 | `app::a_new_release_opens_the_dialog_unless_skipped` | A newer release opens the update dialog unless the user chose not to be reminded of that version; the status-bar link shows either way. |
+| `app::a_long_status_keeps_the_timer_and_cpu_inside_the_window` | In every language, at the minimum and default window widths, a long save error or recording path leaves the timer, CPU reading and optional update link within the window, with no overlap between the timer and CPU reading. Headless layout only; no capture or desktop is needed. |
 | `app::update_dialog_buttons_stay_inside_it_in_every_language` | In every language, with and without *Update now* and after a long download error, nothing in the update dialog starts left of its title or ends beyond its maximum width (440 points): the buttons fit and long texts wrap; *Update now* is drawn only when the release has an installer for this copy, and not after a failure. |
+| `app::settings_page_names_and_the_general_heading_are_translated` | The Settings dialog rendered in Russian contains the translated General button, General heading and Audio button, with neither hardcoded label left. The existing table-completeness and dialog-width tests check every language. |
 | `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, the Settings dialog is as wide on every page as on General, also while a hotkey row or a second combination being added waits for a key, and no text in it is cut short. |
 | `app::the_preview_keeps_one_size_and_is_drawn_pixel_for_pixel` | For 1920×1080, 2560×1440, 1366×768 and 1280×1024 sources at screen scales 1, 1.25 and 1.5 in preview areas 300 to 700 points high: the width asked for the preview is the same once its picture comes, the picture fits the area, and one as wide as asked is drawn pixel for pixel on whole pixels; a source smaller than the preview is scaled up to fill it. With the shape taken from the picture first (as before), it fails. |
 | `app::the_window_place_is_kept_while_shown_normally_and_not_while_minimized` | With a 1.5 screen scale, the window's place is kept in desktop pixels (Windows only) and its size in points while it is shown normally; maximized, the place and size to restore to stay and it is marked maximized; minimized, nothing changes. |
@@ -196,9 +211,13 @@ cargo test --locked
 | `app::both_combinations_of_an_action_are_registered_once_each` | The first and second combinations are registered with their own ids and names ("(2)" after the second), push-to-talk's as its first and second, and a combination given twice only once, for the first action that has it. |
 | `app::a_second_combination_is_added_and_moves_up_when_the_first_is_cleared` | In Settings, a second combination waiting for a key is set by it, takes it from another action that had it, moves up when the first is cleared (not on Linux, where the desktop keeps the shortcut under the second one's id), and is not added when Escape is pressed. |
 | `app::a_key_alone_is_one_let_go_with_no_other_pressed_since_the_wait_began` | In Settings, letting go of Shift after a refused Shift+T sets nothing; AltGr whose made-up Left Ctrl is let go first is taken as Right Alt (on Windows); a key held before the wait began and let go during it sets nothing, even after it repeated, and pressed and let go again it is taken; a refused key let go before, or the window left with Alt down (Alt+Tab, with the release that comes with leaving), does not keep a key alone from being taken afterwards, nor is that Alt taken; Ctrl+C (egui's Copy) with Ctrl let go first, and Ctrl+V with nothing to paste (only V let go is told) with V let go first, are not Ctrl alone, nor is Ctrl+V with Ctrl let go just before V in the same frame (with Ctrl let go well before, Windows is asked whether a key is still down, which the tests leave out); Ctrl alone followed by T pressed and let go in the same frame is Ctrl alone; Shift+1 with Shift let go first (the key goes down as "!" and up as "1"), twice, is not Shift alone and does not keep Ctrl alone from being taken after it. |
+| `app::a_hotkey_with_super_is_not_saved_without_that_modifier` | Simulated Settings input with either Super key held before or during the wait does not save Ctrl+F9 or Ctrl+R without Super; a supported combination afterwards still works. Super pressed and released in one pass is rejected too. |
 | `app::a_key_alone_is_taken_only_for_push_to_talk` | In Settings, Right Alt, Left Ctrl or Caps Lock pressed and let go by itself is taken for push-to-talk (on Windows) and for no other hotkey, which keeps waiting for a combination. |
 | `app::hotkeys_stay_registered_while_settings_are_locked` | With Settings open the global hotkeys are let go, except while a recording or the replay buffer runs (every setting is locked then), so Stop and Pause still work. |
 | `app::ok_in_settings_applies_the_preview_rate` | Preview FPS is 5 by default; OK with a new rate keeps it and restarts the preview, and OK with the rate unchanged does not. |
+| `app::the_camera_picture_is_put_on_screen_at_the_preview_rate` | The first camera picture is shown at once, in the right colours, and the next is due a preview interval later; a newer one waits while the window is drawn before then and is shown once due; a camera that stopped loses its picture at once. |
+| `app::the_camera_picture_keeps_the_preview_rate_on_its_own_clock` | The next camera picture is due one preview interval after the one that was due, whether it was shown a little early or late, and after a long gap one interval from then, without catching up. |
+| `capture::a_preview_picture_that_repeats_the_last_one_is_not_shown_again` | A preview picture the same as the one stored, at the same size, is not stored again and asks for no window pass (drawing the window would bring another such picture); a changed pixel or another size is a new picture. |
 | `capture::a_preview_picture_is_due_half_a_capture_frame_early` | A frame up to half a capture frame early still makes the preview picture, so the preview keeps its rate when frames come at that rate or at 60 a second, but not on every frame at 60. |
 | `capture::a_late_frame_does_not_push_the_preview_clock_back` | A frame that comes after a preview picture was due makes the picture, and the next one is due one preview interval after the one that was due, not after the late frame, so late frames do not lower the preview rate. |
 | `capture::a_preview_resuming_after_a_stall_does_not_try_to_catch_up` | After frames stopped for longer than a preview interval, the next frame starts a new schedule instead of making several pictures to catch up. |
@@ -1388,3 +1407,247 @@ Not verified for this release: Windows 10, a 60 Hz screen and other graphics car
 screen or other display scales, Linux outside CI (two shortcuts for one action through a desktop's
 portal, the preview at 30 a second; the Flatpak is built and validated there), and *Update now*
 from 0.9.8 to 0.9.9 (only possible once 0.9.9 is published).
+
+2026-12-11, the camera's picture in the preview at the preview's rate, Windows 11, the same PC,
+release builds, a portable copy with Display Capture, the Integrated Camera (bottom right, 30 %)
+and the preview at 5 fps, window open, not recording. In this dark room the camera sends about
+10 pictures a second, not 30:
+
+| Check | Result |
+|---|---|
+| Pictures put on screen, from a build that logs them, 15 s | Preview at 5 fps: `main` 9.98 camera pictures a second (each one the camera sends) and 15.1 window passes a second; this change 5.00 a second, 198–203 ms apart, and 10.1 passes. With music playing (the meters draw the window 15 times a second): 5.00 a second, 190–210 ms apart. Preview at 30 fps: 9.99 a second for both, all the camera sends |
+| Desktop audio and microphone off, so the meters do not draw the window, 30 s, 4 runs each alternating with `main` | CPU in % of one core: `main` 14.5 / 12.4 / 14.3 / 13.6 (13.7), this change 9.7 / 10.5 / 11.5 / 10.1 (10.5). Private memory 116–123 MB for both |
+| Music playing through desktop audio, 30 s, 3 runs each | `main` 15.9 / 16.1 / 16.7 % (16.2), this change 14.2 / 14.1 / 14.3 % (14.2) |
+| The camera in the preview, enlarged | The same picture and colours as `main` |
+| Executable | 8,344,064 bytes (`main`: 8,342,016) |
+| Automated tests and clippy | 196 passed (four ignored) on Windows; clippy clean |
+
+Not verified: a camera that sends 30 pictures a second (in good light; it saves more there, as
+`main` puts every one on screen), Linux and macOS (the same shared code).
+
+2026-12-11, a preview picture that repeats the last one is not shown again, Windows 11, the same
+PC, release builds, a portable copy with Display Capture, desktop audio and microphone off (so the
+meters do not draw the window), window open and kept on top of a still grey window that covers the
+rest of the screen:
+
+| Check | Result |
+|---|---|
+| Pictures and window passes a second, from a build that logs them, preview at 5 fps | `main`: 5 desktop frames a second, all 5 the same as the picture before, and 5 window passes a second. With Obs Lite under the grey window too: 0 frames and 1 pass a second. So each pass of our own window (hidden from capture) made the desktop present a frame, which made the next picture and the next pass |
+| CPU, 15 s, 3 runs each alternating with `main`, preview at 5 fps | In % of one core: `main` 3.02 / 3.96 / 3.96 (3.65), this change 0.10 / 0.62 / 0.73 (0.48) |
+| The same at 30 fps | `main` 23.65 / 23.23 / 22.40 (23.1), this change 2.71 / 1.67 / 3.33 (2.57) |
+| The preview with the grey window changing between red and blue every 2 s, Obs Lite not hidden from capture, 4 screenshots 1 s apart | The preview follows each change |
+| Self-test 6 s with `preview`, 2 runs each alternating with `main` | 258 and 324 frames encoded, 22 and 27 preview pictures, 0 lagged (`main` 325 and 325, 27 and 28, 0 lagged); the counts follow what moved on the screen |
+| Unit test | A picture the same as the last one, at the same size, is not stored again and asks for no pass; a changed pixel or another size is a new picture |
+| Executable | 8,346,112 bytes (`main`: 8,345,600) |
+| Automated tests and clippy | 198 passed (four ignored) on Windows; clippy clean |
+
+The window also forgets the number of the picture it shows when a recording starts: the recording's
+capture counts its pictures from 0 again, and with pictures no longer counted on a still screen,
+the preview's last one could have the same number as the recording's first, which would not have
+been shown until the screen changed.
+
+Not verified: Linux and macOS (the same shared code; on Linux the window is not hidden from
+capture, so it shows itself and keeps changing while in view), and a second screen.
+2026-12-11, a faster webcam scaling, Windows 11, the same PC, release builds. While recording,
+every webcam picture is scaled to the webcam's place in the recording; the self-test's `webcam`
+mode now does the same with a 1280×720 picture 30 times a second (it used to place one ready-made
+picture once, so earlier webcam figures leave this cost out):
+
+| Check | Result |
+|---|---|
+| `camera::resize_speed`, 1280×720 scaled to the default place at 1080p (576×324), at 4K (1152×648), and to 1920×1080 | 1.05, 4.7 and 12.9 ms a picture, against 3.4, 14.3 and 39.5 ms before |
+| Self-test 20 s 1080p60 with `webcam`, a still grey window over the screen, 3 runs each alternating with the same self-test and the old scaling | CPU seconds: old 4.88 / 5.33 / 5.17 (5.13), this change 3.33 / 4.67 / 3.31 (3.77), about 6 % of one core less; 1099, 1099, 1099 and 1099, 1077, 1099 frames encoded, 0 lagged |
+| The pictures | The same bytes as before (unit test), so recordings and screenshots with the webcam are unchanged |
+| Executable | 8,347,648 bytes (old scaling: 8,348,160) |
+| Automated tests and clippy | 198 passed (five ignored) on Windows; clippy clean |
+
+Not verified: a real webcam (the scaling does not depend on what it sends), Linux (the same shared
+code, also used there to fit a small webcam to the compositor's minimum size).
+2026-12-11, the Linux webcam picture copied row by row. Linux cannot be run on this PC, so the
+packing (plain Rust) was timed on Windows in a temporary test, and correctness is left to the
+existing Linux tests in CI:
+
+| Check | Result |
+|---|---|
+| A 1280×720 picture, rows 5120 and 5184 bytes apart, 50 runs each, release build | Byte by byte (before): 3.07 ms a picture both ways; row by row: 0.72 and 0.73 ms. The same bytes |
+| `linux::camera::row_padding_is_dropped` (CI) | Padded rows are packed, short buffers are rejected, as before |
+
+The same change was tried for the Windows copy and left out: there the compiler already turns the
+byte-by-byte copy into fast code (0.68 ms a picture), and copying rows then setting the fourth bytes
+took 0.85 ms. Keeping last picture's buffer to copy into would bring it to 0.22 ms, but keeps
+another picture (3.7 MB at 1280×720) in memory all the time.
+
+Not verified: a run on Linux (its allocator grows a buffer differently, so the saving there may be
+smaller).
+2026-12-11, the window woken for the recording timer's next second, Windows 11, the same PC,
+release builds with the change that shows a preview picture only when it differs (without it, the
+preview's own passes hide this one), a portable copy with Display Capture, desktop audio and
+microphone off, preview at 5 fps, window open on top of a still grey window, recording 1080p60
+started and stopped with the hotkey:
+
+| Check | Result |
+|---|---|
+| Window passes and the timer, from a build that logs each pass, 18 s of recording | 1.22 passes a second (before: at least 4, one every 250 ms). Seconds 0 to 18 all shown, none skipped; each first shown 16–33 ms after it began |
+| CPU cycles of the process while recording, 15 s, 3 runs each alternating | Millions a second: before 442.5 / 390.0 / 504.2 (445.6), this change 452.0 / 322.3 / 361.0 (378.4). The runs vary more than the passes saved; the change is in the passes above |
+| Executable | 8,346,112 bytes, the same |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+A failed recording (a full disk, an encoder error) is now noticed up to about 1 s after it happens
+instead of 250 ms, unless something else wakes the window first; hotkeys and the tray wake it at
+once, as before.
+
+Not verified: Linux (the same shared code).
+2026-12-11, the preview picture handed to egui as premultiplied, Windows 11, the same PC, release
+builds:
+
+| Check | Result |
+|---|---|
+| An 871×489 opaque picture made into an egui image, 100 runs, release build | 0.39 ms with `from_rgba_unmultiplied` (a look at each pixel's alpha), 0.26 ms with `from_rgba_premultiplied`; the same pixels |
+| Preview at 30 fps, window on top of a window changing colour every 15 ms, process CPU cycles 15 s, 3 runs each alternating with `main` | Millions a second: `main` 625.1 / 644.6 / 670.9 (646.9), this change 604.9 / 655.9 / 652.3 (637.7), within the noise; about 4 ms of CPU a second less at 30 fps by the timing above |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+Replacing the texture's pixels (`set_partial`) instead of making it again for each picture was also
+tried, and left out: no difference in these runs.
+2026-12-11, a frame due on an unchanged canvas reuses the last conversion, Windows 11, the same PC,
+release builds, self-tests of 1080p60 with Quick Sync. CPU cycles of each thread from
+`QueryThreadCycleTime`, over 13 s of each run, 3 runs each alternating with `main`:
+
+| Check | Result |
+|---|---|
+| Screen covered by a still grey window, 20 s, millions of cycles a second | `video-frames` (the frame producer): `main` 117.9 / 106.8 / 111.5, this change 4.7 / 6.0 / 5.9. `video-encoder`: `main` 137.1 / 122.3 / 128.4, this change 153.2 / 173.8 / 165.0. The whole process: `main` 454.3 / 391.2 / 402.0 (415.8), this change 330.3 / 369.8 / 366.6 (355.6), about 15 % less. 1097–1098 frames encoded, 0 lagged, in all |
+| A window changing colour every 15 ms over the screen, 20 s | `video-frames`: `main` 114.5 / 118.0 / 108.8, this change 89.7 / 87.3 / 100.1 (it now sleeps straight to the next frame). The whole process: `main` 521.6 / 505.1 / 475.8 (500.8), this change 496.7 / 476.9 / 546.7 (506.8), the same within the noise. 1095–1098 frames encoded, 0 lagged |
+| A window switching between red and blue every 2 s, 12 s self-test, every frame of the file decoded with Media Foundation and its centre read, 3 runs of this change and 3 of `main` | The colour changes every 2.0 s in the file, as on the screen, with no frame left over from the other colour and no gap over 20 ms between frames, the same as `main`; 616–619 frames each |
+| Unit test | See `a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` above |
+| Executable | 8,346,112 bytes (`main`: 8,345,600) |
+| Automated tests and clippy | 198 passed (four ignored) on Windows; clippy clean |
+
+The encoder's thread used somewhat more cycles on the still screen with this change; the process as
+a whole used less. Not verified: NVIDIA and AMD encoders (they get the same surface for several
+frames in a row, as Quick Sync did here, and only read it) and the software encoder outside its
+unit test.
+2026-12-11, the microphone read when Windows signals a packet, Windows 11, the same PC, release
+builds, a portable copy with the laptop's microphone on (desktop audio off), Display Capture,
+preview at 5 fps, window open:
+
+| Check | Result |
+|---|---|
+| CPU cycles of each thread (`QueryThreadCycleTime`), 20 s, 3 runs each alternating with `main` | `audio-Microphone`, millions a second: `main` 21.8 / 21.0 / 16.9 (19.9), this change 10.4 / 11.2 / 10.0 (10.5). The whole process: `main` 135.0 / 131.4 / 119.2, this change 112.7 / 114.5 / 110.3 |
+| Packets handed to the mixer, from builds that log the longest wait between two in each second, 20 s, 2 runs each alternating | Both 100–101 a second. Longest wait in a second, median and worst: `main` 13.4 and 14.1 ms, 15.3 and 15.6 ms; this change 10.4 and 11.1 ms, 10.4 and 10.7 ms. The mixer keeps a 10 ms cushion, so packets that come more evenly are less likely to have sound cut |
+| Recording 10 s with the hotkey, microphone on | 13.8 s file, 1920×1080, stereo audio at about 190 kbit/s |
+| Automated tests and clippy | 197 passed (four ignored) on Windows; clippy clean |
+
+Desktop sound is still looked for (every 5 ms, every 10 ms in silence): a loopback stream sends
+nothing while nothing plays. Not verified: other microphones and USB audio interfaces (a driver that
+never signals is still read every 10 ms).
+
+2026-12-11, the webcam converted by Media Foundation's advanced converter, Windows 11, the same PC,
+release builds, a portable copy with the laptop's webcam (1280×720 NV12 at 30 fps; it says BT.601,
+full range 0-255, BT.709 primaries) at the bottom right, Display Capture, preview at 5 fps, window
+open and covered by a still window, not recording:
+
+| Check | Result |
+|---|---|
+| CPU of the process (`QueryProcessCycleTime`), 15 s, 3 runs each alternating with `main` | Millions of cycles a second: `main` 584.5 / 568.0 / 570.0, this change 357.5 / 327.2 / 337.7. One core: `main` 19.0 / 19.8 / 18.8 %, this change 11.0 / 10.8 / 11.4 % |
+| Private memory at the end of the same runs | `main` 123.5 / 118.8 / 114.8 MB, this change 126.7 / 129.8 / 130.0 MB |
+| Colours of one flat NV12 picture, described as this webcam describes it, through both converters | The simple converter always takes BT.601 with 16-235. The advanced one takes its formula from the primaries (BT.709 here) and honours full range: (100, 90, 200) came out as RGB (213, 73, 30) instead of (211, 54, 20). Told BT.601, SMPTE 170M primaries and 16-235, it gives the simple one's colours within 2 levels (now a unit test) |
+| Mean colour of the webcam's pictures (frames 30-39), a room lit by a white screen, alternating | Simple converter B G R 56.8 64.4 56.2; advanced with the change 59.1 65.0 56.2 and 56.7 65.1 59.8; advanced without it 63.1 70.8 63.3 and 71.2 71.4 57.8 (the camera's own exposure moves a few levels between runs) |
+| A picture from each converter through the camera's capture code, looked at | Upright and alike in colour and brightness |
+| The camera's mode | Still its native NV12 1280×720 at 30 fps. Changing the camera's own media type instead made it pick MJPG, so the change is made on the converter |
+| Automated tests and clippy | 201 passed (five ignored) on Windows; clippy clean |
+
+Not verified: cameras that send YUY2 or MJPG at the mode chosen, or RGB (left as it was), and a
+camera changing its picture size mid-stream (the colours are set again then; if that fails the
+pictures still come, only a little lighter).
+
+2026-12-11, the webcam's picture put on screen with the screen's, Windows 11, the same PC, release
+builds before the advanced converter (above), a portable copy with the laptop's webcam at the bottom
+right, Display Capture, preview at 5 fps, window open and covered, not recording. Moving screen: a
+window changing colour every 15 ms; still screen: the same window in one colour:
+
+| Check | Result |
+|---|---|
+| Passes of the window a second, from builds that count them, 15 s | Moving screen: `main` 10 (2 runs), this change 5 (3 runs). Still screen: 5 in both (the webcam's own clock) |
+| An earlier try (a camera picture with the screen's only if the last went half an interval before) | Some runs stayed at 10: when the webcam's own clock came due just before each screen picture, the two never met. Now every new screen picture takes the webcam's |
+| CPU of the process, moving screen, 15 s, 3 runs each alternating with `main` | Millions of cycles a second: `main` 333.4 / 358.0 / 345.6, this change 297.9 / 308.5 / 307.0. One core: `main` 11.6 / 11.9 / 13.2 %, this change 9.8 / 10.1 / 10.2 % |
+| Private memory at the end of the same runs | `main` 119-122 MB, this change 122-127 MB (the camera's pictures vary; nothing more is kept) |
+| Automated tests and clippy | 202 passed (five ignored) on Windows; clippy clean |
+
+The webcam sent fewer pictures in the dark room than in the lit one above, so these runs used less
+CPU than those. Not verified: Linux, which uses the same code in the window.
+
+2026-12-11, no preview pictures while another window hides the whole window, Windows 11, the same
+PC, release builds, a portable copy with no webcam and no audio, Display Capture, preview at 5 fps.
+The screen was covered by a topmost window changing colour every 15 ms, the Obs Lite window under it
+(covered), then put above it (shown), then put back under it:
+
+| Check | Result |
+|---|---|
+| CPU of the process (`QueryProcessCycleTime`), 12 s per phase, millions of cycles a second | Covered: `main` 126.3 / 130.4, this change 36.5 / 37.5. Shown: `main` 131.0 / 131.4, this change 142.3 / 134.5. Covered again: `main` 127.9 / 130.8, this change 35.4 / 38.1 |
+| Passes of the window a second, from builds that count them | Covered: `main` 5, this change 1 (the CPU figure). Shown: 5 in both, from the first second after it was put above. A first version went on at 2 a second once covered again: the window's refresh of a stale preview made a picture at each pass. It no longer refreshes while covered |
+| Recording 10 s with the hotkey while covered | 13.3 s file, 1920×1080 |
+| Unit test with real windows | Covered by one window over all of it or over exactly it; not by one over part of it, two over half each, a layered window, a tool window, a window of the same program, a window under it, or when closed |
+| Automated tests and clippy | 203 passed (five ignored) on Windows; clippy clean |
+
+Not covered on purpose (the preview keeps going): windows that can be seen through (layered,
+click-through, drawn by composition as many Store apps and the Alt+Tab view), tool windows, windows
+cut to a shape, and several windows that cover it only together. A still screen made no picture
+while covered, so the one shown when the window comes back may be up to a second old (the window's
+next pass refreshes it). Not verified: games in exclusive full screen over the window, and other
+setups of several screens.
+2026-12-11, Linux, the frame with the webcam on top made again only when the screen or the webcam
+changed (CPU path): tested by CI only, no Linux PC at hand.
+
+| Check | Result |
+|---|---|
+| Unit test `a_composed_picture_is_made_again_only_when_the_screen_or_the_webcam_changed` | The same frame while neither changes; made again for a new webcam picture, a new screen picture or the webcam moved, with the right pixels; in the last one's memory once nothing else holds it |
+| CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |
+
+Not verified: a real recording with a webcam on Linux, and its CPU use.
+2026-12-11, Linux, the webcam's pictures converted only as often as the preview can use them when
+not recording: tested by CI only, no Linux PC at hand.
+
+| Check | Result |
+|---|---|
+| Unit test `the_gate_lets_through_pictures_at_least_its_gap_apart` | A camera at 30 fps: all 30 a second with no gap, 10 with a 100 ms gap (preview at 5 fps), all 30 again once recording |
+| Unit test `without_a_recording_camera_pictures_are_needed_twice_per_preview_picture` | Half the preview's interval apart, none apart while recording or before the window says |
+| Windows tests and clippy | 204 passed (five ignored); clippy clean. Windows does not use the gap |
+| CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |
+
+Not verified: a real webcam on Linux, and its CPU use.
+
+2026-12-12, the webcam's last picture buffer reused for the next one on Windows, Windows 11, the
+same PC, release builds with the advanced converter (above), a portable copy with the laptop's
+webcam (1280×720) at the bottom right, Display Capture, preview at 5 fps, window open above a
+window changing colour every 15 ms, not recording, 20 s, 3 runs each alternating with `main`:
+
+| Check | Result |
+|---|---|
+| CPU cycles of the `camera` thread, millions a second | `main` 90.8 / 94.8 / 96.4, this change 39.7 / 39.6 / 40.2, 58 % less. The whole process: `main` 281.0 / 305.5 / 311.4, this change 232.2 / 256.0 / 243.9 |
+| Private memory at the end | `main` 137.4 / 134.0 / 133.5 MB, this change 136.7 / 136.9 / 137.1 MB |
+| Unit test `a_replaced_picture_gives_its_pixels_back_once_nothing_holds_them` | A replaced picture's pixels come back only when nothing else holds them |
+| Automated tests and clippy | 214 passed (five ignored) on Windows; clippy clean |
+
+A first measurement on 2026-12-11, with the simple converter, gave 6 % less in the camera thread
+and about 7 MB more memory: with the advanced converter, a new buffer for each picture was most of
+the thread's work.
+
+2026-12-12, release 0.9.10, Windows 11 (the release build of that branch), same PC as release 0.9.9,
+encoding on its Intel GPU (Quick Sync):
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60, 3 runs | Quick Sync; 471, 470 and 471 frames encoded, 0 lagged |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 356 frames, 0 lagged; replay saved; 21 preview pictures, the last 640×360 (the count follows what moved on the screen); a 1920×1080 screenshot |
+| Window open, preview on (5 fps), desktop audio and microphone off, 15 s each, 3 runs each alternating with the published 0.9.9 portable copy; CPU cycles of the process, millions a second | On a still screen: 0.9.9 145.0 / 152.1 / 149.9, 0.9.10 44.3 / 45.6 / 43.5, 70 % less; 93–95 MB private for 0.9.9, 88 MB for 0.9.10. Above a window changing colour every 15 ms: 0.9.9 130.9 / 129.4 / 125.6, 0.9.10 130.6 / 132.0 / 125.7, the same; 99 MB private for 0.9.9, 95 MB for 0.9.10 |
+| The same, recording 1080p60 above that window | 0.9.9 526.4 / 494.9 / 538.6, 0.9.10 485.3 / 473.5 / 524.1, the same within the noise; 190–194 MB private for 0.9.9, 192–199 MB for 0.9.10. Each run left an MP4 of 3.7 to 4.1 MB |
+| The same with *Enable Preview* unticked | Still screen: 0.9.9 28.3 / 28.9 / 28.0, 0.9.10 30.9 / 27.7 / 25.9. Changing window: 0.9.9 28.5 / 27.6 / 32.6, 0.9.10 27.5 / 28.9 / 29.8. 76–77 MB private for both: with desktop audio off and something moving on the screen, about a fifth of the CPU with the preview on |
+| 0.9.10 on a still screen with desktop audio on, preview on, 3 runs | 201.8 / 194.6 / 140.5 million cycles a second (0.3 to 0.4 % of 16 threads, as the README's ~0.3 %), 93–94 MB private (README ~100 MB) |
+| 0.9.10 above the changing window with desktop audio on, preview on and off alternating, 3 runs each | On: 205.1 / 200.0 / 162.5, 98–100 MB private. Off: 123.0 / 123.8 / 133.0, 82 MB private. With the default desktop audio, unticking *Enable Preview* saves about a third of the CPU (README) |
+| Flatpak in CI, `flatpak info --show-size` | 14,063,104 bytes installed, 13.4 MB (0.9.9: 14,023,168) |
+| Executable | 8,355,328 bytes (0.9.9 as published: 8,331,264) |
+| Automated tests and clippy | 214 passed (five ignored) on Windows; clippy clean |
+
+Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, a second
+screen or other display scales, Linux outside CI (the webcam changes on Linux; the Flatpak is
+built and validated there), a hand test of this build by the owner, and *Update now* from 0.9.9
+to 0.9.10 (only possible once 0.9.10 is published).
