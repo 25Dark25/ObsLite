@@ -39,7 +39,7 @@
   "alt_msi": "Installateur Windows (.msi, {{MSI_SIZE}})",
   "alt_zip": "Windows portable (.zip, {{ZIP_SIZE}})",
   "alt_flatpak": "Linux (Flatpak, {{FLATPAK_SIZE}})",
-  "note_mac": "Obs Lite est disponible pour Windows et Linux ; il n'existe pas de version macOS.",
+  "note_mac": "Il n'y a pas de téléchargement pour macOS. Une version macOS expérimentale peut être compilée à partir du code source sur GitHub.",
   "note_mobile": "Obs Lite est un logiciel pour Windows et Linux. Ouvrez cette page sur votre PC pour le télécharger.",
   "next_title": "Votre téléchargement a commencé",
   "next_msi_1": "Ouvrez <strong>obs-lite-{{VERSION}}-windows-x64.msi</strong>. Il s'installe pour vous seul, sans droits d'administrateur.",

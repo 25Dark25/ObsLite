@@ -69,15 +69,18 @@ Out of scope:
 
 obs-lite has not been audited. Most of the code was written with an AI coding assistant and has had
 no independent review. It uses `unsafe` Rust to call Windows APIs directly (Direct3D 11, Media
-Foundation, COM and a few Win32 functions), all in `src/win/`, plus one `getrusage` call in
-`src/linux/sys.rs`.
+Foundation, COM and a few Win32 functions), all in `src/win/`; in the experimental macOS build,
+Apple's frameworks (ScreenCaptureKit, VideoToolbox, AudioToolbox, AVFoundation, Core Audio, Core
+Media, Core Video and Core Foundation) through the `objc2` crates, all in `src/mac/`; plus one
+`getrusage` call in `src/linux/sys.rs`.
 
 Automated checks, none of which replaces a review:
 
 - Dependencies: RustSec advisories (vulnerable, unmaintained, unsound or yanked releases) and
-  licenses with `cargo deny` on every pull request, and advisories again once a week.
-- Code: GitHub CodeQL static analysis of the Rust code, compiled for Windows and for Linux, and
-  of the workflows, on every pull request and once a week.
+  licenses with `cargo deny` on every pull request, and advisories again once a week. The crates
+  only the macOS build uses are checked in a separate job, on pull requests only.
+- Code: GitHub CodeQL static analysis of the Rust code, compiled for Windows and for Linux (not
+  the macOS code), and of the workflows, on every pull request and once a week.
 - The start-up repair of a recording (`src/mp4.rs`) is fuzzed with cargo-fuzz: on pull requests
   that change it and twenty minutes once a week (`fuzz/`).
 - The CI workflows are linted with `zizmor`, and the repository is scored by
