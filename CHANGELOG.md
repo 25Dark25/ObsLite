@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now also wakes the
   window for a sound too quiet to show at 100 %.
 
+- On Windows, a screen being captured is no longer copied a second time on the graphics card
+  for screenshots: the screenshot reads the captured picture itself. In a test on a 1080p screen
+  with an integrated graphics card, Obs Lite used about 8 MB less memory, idle (85 MB instead of
+  93 MB) and recording; on a 4K screen the copy was 33 MB.
+
 ### Fixed
 
 - On Linux, a connection from the camera portal that has already closed is no longer handed to
