@@ -1071,6 +1071,10 @@ mod tests {
 
     use super::*;
 
+    /// Held by the tests that put windows on top of the screen: run together, each would see the
+    /// other's windows over its own.
+    static ON_TOP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn the_executable_of_a_process_is_named() {
         let exe = std::env::current_exe().unwrap();
@@ -1139,6 +1143,7 @@ mod tests {
     fn a_window_is_covered_only_by_one_solid_window_over_all_of_it() {
         // Skipped where no window can show on top (a session with no desktop). Small windows
         // flash in a corner of the screen for a moment.
+        let _on_top = ON_TOP.lock().unwrap_or_else(|e| e.into_inner());
         use windows::Win32::UI::WindowsAndMessaging::{
             CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow,
             WINDOW_EX_STYLE, WS_EX_TOPMOST, WS_POPUP, HWND_TOPMOST,
@@ -1213,6 +1218,7 @@ mod tests {
         // Its screen is duplicated instead of the window only then: another window on that screen
         // would be in the recording. Skipped where no window can show on top (a session with no
         // desktop). A full-screen window flashes for a moment.
+        let _on_top = ON_TOP.lock().unwrap_or_else(|e| e.into_inner());
         use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
         use windows::Win32::UI::WindowsAndMessaging::{
             CreateWindowExW, DestroyWindow, SW_HIDE, SW_MINIMIZE, SW_RESTORE, ShowWindow, WINDOW_EX_STYLE, WS_EX_TOOLWINDOW,
