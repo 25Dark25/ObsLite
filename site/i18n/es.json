@@ -94,7 +94,7 @@
   "cmp_cpu_idle": "CPU, en reposo",
   "cmp_cpu_rec": "CPU, grabando",
   "cmp_one_core": "% de un núcleo",
-  "cmp_note": "Mientras graba, OBS Studio usa algo menos de CPU; Obs Lite usa menos memoria y una fracción del disco. Tamaños: OBS Studio 33.0 de Flathub y Obs Lite 0.9.9 sobre el mismo runtime, medidos con <span class='mono'>flatpak info</span> el 2026-10-27 (OBS Studio) / 2026-12-07 (Obs Lite). Memoria y CPU: 2026-10-29, a 12 Mbit/s con un fotograma clave cada 2 s. Detalles en el <a href='https://github.com/25Dark25/ObsLite#obs-lite-vs-obs-studio'>README</a>.",
+  "cmp_note": "Mientras graba, OBS Studio usa algo menos de CPU; Obs Lite usa menos memoria y una fracción del disco. Tamaños: OBS Studio 33.0 de Flathub y Obs Lite 0.9.10 sobre el mismo runtime, medidos con <span class='mono'>flatpak info</span> el 2026-10-27 (OBS Studio) / 2026-12-12 (Obs Lite). Memoria y CPU: 2026-10-29, a 12 Mbit/s con un fotograma clave cada 2 s. Detalles en el <a href='https://github.com/25Dark25/ObsLite#obs-lite-vs-obs-studio'>README</a>.",
   "tbl_caption": "Qué pueden hacer Obs Lite y OBS Studio",
   "tbl_feature": "Función",
   "tbl_record": "Grabar la pantalla o una ventana, con audio del escritorio y micrófono",
