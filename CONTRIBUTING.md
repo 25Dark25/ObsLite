@@ -29,7 +29,9 @@ and describe the problem it solves, so no work is lost on a pull request that ca
   ```
 
   CI runs the same on Windows and Linux, with Rust 1.95 and stable, plus `cargo deny`, the MSI
-  and the Flatpak.
+  and the Flatpak. It also runs them on macOS, in separate jobs that do not block a pull
+  request: macOS support is experimental and maintained by its own contributor (see the
+  README's macOS section).
 - New behaviour comes with a test where it can be tested without a screen or a device, and every
   test is listed in [docs/TESTING.md](docs/TESTING.md) with what it checks. Changes that only a
   person can check (capture, encoding, the interface) say in the pull request what was tried by

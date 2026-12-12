@@ -39,7 +39,7 @@
   "alt_msi": "Windows 安装程序（.msi，{{MSI_SIZE}}）",
   "alt_zip": "Windows 便携版（.zip，{{ZIP_SIZE}}）",
   "alt_flatpak": "Linux（Flatpak，{{FLATPAK_SIZE}}）",
-  "note_mac": "Obs Lite 支持 Windows 和 Linux，暂无 macOS 版本。",
+  "note_mac": "没有 macOS 版下载。可以从 GitHub 上的源代码构建实验性的 macOS 版本。",
   "note_mobile": "Obs Lite 是 Windows 和 Linux 的桌面软件。请在电脑上打开本页下载。",
   "next_title": "已开始下载",
   "next_msi_1": "打开 <strong>obs-lite-{{VERSION}}-windows-x64.msi</strong>。它只为你当前的账户安装，不需要管理员权限。",
