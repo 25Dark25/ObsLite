@@ -29,6 +29,7 @@ cargo test --locked
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
 | `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
 | `win::encoder::a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` | Windows only: when the canvas has not changed, the frame producer queues the last conversion's slot again; a new conversion never takes a slot that is still queued or that the encoder may still be reading, and the queue keeps its limit, also when the encoder falls behind. |
+| `win::encoder::an_encoder_that_keeps_up_uses_only_the_slots_in_flight_and_one_more` | Windows only: when the encoder takes each frame as soon as it is queued, only the first five NV12 slots are ever handed out (the four the encoder may still be reading and one more), so only their textures are made. |
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
@@ -119,7 +120,7 @@ cargo test --locked
 | `i18n::every_table_translates_every_text_with_the_same_holes` | Each translation table has every text of every `tr!` in the source, with the same `{}` holes, and nothing that is no longer used. |
 | `i18n::fill_puts_the_arguments_in_order` / `i18n::a_translated_format_fills_its_holes` | A translated text with `{}` and `{:.1}` holes gets its values in order. |
 | `app::chinese_or_japanese_without_a_font_shows_in_english` | With no system font for Japanese or Chinese, obs-lite shows in English and says why; other languages need no extra font. |
-| `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). |
+| `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). On Windows the font is the system file mapped into memory, not read into it. |
 | `linux::encoder::stretch_fills_the_frame_as_the_resize_does` | Linux only: a frame stretched into the wider canvas matches the bilinear resize of the same picture, and a region stretches from where it starts. |
 | `linux::encoder::stretch_matches_the_resize_on_a_wide_frame` | Linux only: the stretch matches the resize within 2 bytes on a 1350x1080 frame to 1920x1080, on an odd 1351x1081 frame to 1921x1081, on a tall 3840x2400 frame scaled down to 3840x2160, and on a portrait 1440x2560 frame scaled to 3840x2160. |
 | `linux::encoder::a_region_is_copied_and_what_is_missing_is_black` | Linux only: a region (or a shrunk window) is copied into the canvas, padded with black. |
@@ -168,6 +169,7 @@ cargo test --locked
 | `audio::denoiser_keeps_silence_silent` | Noise suppression adds nothing to silence. |
 | `audio::only_sound_after_silence_wakes_the_ui` | An input wakes the window only when it goes from silence (below −60 dB) to sound as its meter shows it: never while muted (or waiting for push-to-talk), not for a sound turned down below the floor, and for a quiet sound turned up above it. |
 | `app::meters_out_of_sight_stay_at_silence` | While the window is hidden or covered, an input making sound leaves its meter at silence (so the window does not draw 15 times a second); in sight, the sound shows. |
+| `app::the_window_asks_for_textures_at_most_4096_wide` | The window tells egui that textures can be at most 4096 pixels wide, or less if the graphics card says so, so the font atlas is not made as wide as 16384. |
 | `audio::an_ended_input_leaves_both_meters_silent` | An audio capture thread that ends normally or with a device error clears both stereo meters, while keeping the error available to the interface. |
 | `audio::an_unexpected_clean_audio_exit_is_reported_for_retry` / `audio::stopping_an_audio_input_does_not_report_a_failure` | A capture ending without being stopped reports an input error even on success (Linux EOS), allowing the existing retry path to reopen it; a requested stop is quiet, including a teardown error. |
 | `camera::overlay_sits_in_the_corner_with_the_camera_aspect` | The webcam overlay's position and size. |
@@ -196,6 +198,7 @@ cargo test --locked
 | `update::an_installer_is_offered_only_from_this_repository_with_a_valid_sha256` | No installer is offered for another version's file, a link outside this repository's release downloads (another site, plain http), or a missing, non-SHA-256, short or uppercase digest. |
 | `update::the_latest_installer_is_downloaded_and_checked` | Windows, ignored by default (needs the network; `cargo test the_latest_installer -- --ignored`): the latest release's installer is downloaded and matches its SHA-256; with a wrong SHA-256 it is refused and no file is left to run. |
 | `update::installed_copies_are_told_apart_from_portable_ones` | A copy in `%LOCALAPPDATA%\Programs\obs-lite` (in any letter case) counts as installed, so the update link offers the installer; anywhere else, a subfolder there included, counts as portable. |
+| `win::sys::a_mapped_file_reads_as_its_bytes` | Windows only: a file mapped into memory reads as its bytes, and can be deleted once unmapped; an empty or missing file is not mapped. |
 | `win::sys::a_second_start_shows_the_first_window_until_it_closes` | Windows only: a second start with the same settings (any case of the path) does not run and asks the first to show its window; once the first is closing, a start runs and the closing one is not asked; a portable copy with other settings runs beside it. |
 | `win::sys::explorer_is_started_from_the_windows_folder_with_the_path_in_quotes` | Windows only: Explorer is started by its full path in the Windows folder, and paths are given to it in quotes, so a comma in a folder name does not cut it. |
 | `win::sys::sha256_matches_the_standard_test_vector` | Windows only: SHA-256 from Windows' own cryptography gives the standard result for "abc". |
@@ -1730,6 +1733,54 @@ change, portable copies, Display Capture, preview at 5 fps, no audio, alternatin
 
 Not verified: a 4K screen (the copy saved there is 33 MB), and a graphics card with its own
 memory, where the saving is in its memory rather than the computer's.
+
+2026-12-12, NV12 frames for the encoder made as they are first needed, and the first free one
+reused, Windows 11, the same laptop (1920×1080 screen, Intel UHD with Quick Sync), release builds
+of `main` and of the change, portable copies, Display Capture, preview at 5 fps, alternating:
+
+| Check | Result |
+|---|---|
+| Whether the encoder still holds a frame when its slot is reused: a temporary build counting the references to the slot's texture, recording a moving screen for 30 s | Quick Sync: right after a frame is handed over its texture always has 2 references more (2209 of 2209 frames), so holding is seen; when a slot is reused it never has (0 of 1799 reuses, with `main`'s order and with the first free slot). The Windows software encoder holds none, even right after (it copies the frame). With the first free slot, 5 of the 12 slots were used |
+| Private memory recording 1080p60 for 20 s, no audio, 3 runs each | `main` 261.0 / 261.2 / 262.2 MB, this change 237.0 / 236.5 / 236.3 MB |
+| The same with the microphone and desktop audio | `main` 273.4 MB, this change 247.6 MB |
+| CPU recording a moving screen, 15 s, 3 runs each (millions of cycles a second) | `main` 450 / 453 / 499, this change 454 / 462 / 487: the same within the noise |
+| Size of `obs-lite.exe` | 1 KB more |
+| Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
+
+Not verified: NVIDIA and AMD hardware encoders (here the screen is on the Intel card, so its
+encoder is used). The protection of the last four frames the encoder took is unchanged; before,
+slots were also reused only after all twelve had been, which these encoders did not need.
+
+2026-12-12, egui's textures (its font atlas) at most 4096 pixels wide, Windows 11, the same laptop
+(Intel UHD, which allows 16384), release builds of `main` and of the change, portable copies,
+Display Capture, preview at 5 fps, English, alternating:
+
+| Check | Result |
+|---|---|
+| Private memory idle, 15 s after start, 3 runs each | `main` 93.6 / 93.2 / 93.5 MB, this change 92.3 / 92.0 / 92.3 MB; the memory our code allocates 4.2 against 2.7 MB |
+| Japanese, 2 runs each (a temporary build with the same limit) | `main` 106.6 / 106.8 MB, the limit 105.8 / 105.4 MB |
+| Screenshot of the whole window, `main` against this change | The same pixels except the CPU figure in the status bar (0.2 % against 0.0 %) |
+| Size of `obs-lite.exe` | The same |
+| Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
+
+The preview is no longer asked wider than 4096 pixels (only reached with the window maximized on
+a screen wider than 4K).
+
+2026-12-12, the Chinese or Japanese system font mapped into memory instead of read into it, on
+Windows, the same laptop, release builds of `main` and of the change, portable copies, Display
+Capture, preview at 5 fps, alternating, 2 runs each; private memory idle, 15 s after start:
+
+| Check | Result |
+|---|---|
+| Japanese (Yu Gothic) | `main` 106.2 / 106.5 MB, this change 93.6 / 93.5 MB |
+| Simplified Chinese (Microsoft YaHei) | `main` 112.3 / 112.1 MB, this change 93.2 / 93.2 MB |
+| Traditional Chinese (Microsoft JhengHei) | `main` 113.5 / 113.6 MB, this change 93.3 / 93.6 MB |
+| English (no extra font), 1 run each | `main` 93.4 MB, this change 93.7 MB |
+| Screenshot of the whole window in Japanese, `main` against this change | The same pixels except the CPU figure in the status bar |
+| Size of `obs-lite.exe` | The same |
+| Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
+
+Not changed: Linux and macOS still read the font file into memory.
 
 2026-12-12, MP4 files on Windows written by our own writer (the one macOS uses) instead of Media
 Foundation's, Windows 11, the same laptop (1920×1080 screen, Intel UHD with Quick Sync), release

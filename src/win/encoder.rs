@@ -32,8 +32,9 @@ use crate::media::{self, Clock, TICKS_PER_SECOND};
 use super::mf::{AAC_BITRATE, Aac, Converter, H264, Media, Scaler, VideoEvent};
 pub use super::mf::list_hardware_encoders_early;
 
-/// Queued NV12 frames (200 ms at 60 fps, about 3 MB each at 1080p). If the encoder falls
-/// further behind, the oldest queued frame is dropped and counted as lagged.
+/// Queued NV12 frames (200 ms at 60 fps, about 3 MB each at 1080p), made as they are first
+/// needed. If the encoder falls further behind, the oldest queued frame is dropped and counted
+/// as lagged.
 const FRAME_TEXTURES: usize = 12;
 /// Frames kept out of reuse after the encoder takes them: it reads them on another GPU engine
 /// and does not report when it is done.
@@ -598,22 +599,20 @@ struct FrameQueue {
     frames: VecDeque<(u64, usize)>,
     /// Slots of the last `IN_FLIGHT` frames the encoder took: it may still be reading them.
     taken: VecDeque<usize>,
-    next: usize,
 }
 
 impl FrameQueue {
-    /// A slot no queued or in-flight frame uses, dropping the oldest queued frames if the encoder
-    /// is that far behind; also how many were dropped. At most `FRAME_TEXTURES - IN_FLIGHT - 1`
-    /// frames stay queued, so with the in-flight ones a slot is always free.
+    /// The first slot no queued or in-flight frame uses, dropping the oldest queued frames if the
+    /// encoder is that far behind; also how many were dropped. At most
+    /// `FRAME_TEXTURES - IN_FLIGHT - 1` frames stay queued, so with the in-flight ones a slot is
+    /// always free. The first, so that while the encoder keeps up the same few are used (and only
+    /// those are made).
     fn free_slot(&mut self) -> (usize, u64) {
         let dropped = self.make_room();
-        loop {
-            let slot = self.next;
-            self.next = (slot + 1) % FRAME_TEXTURES;
-            if !self.taken.contains(&slot) && !self.frames.iter().any(|&(_, s)| s == slot) {
-                return (slot, dropped);
-            }
-        }
+        let slot = (0..FRAME_TEXTURES)
+            .find(|slot| !self.taken.contains(slot) && !self.frames.iter().any(|&(_, s)| s == *slot))
+            .expect("with at most FRAME_TEXTURES - 1 slots in use, one is free");
+        (slot, dropped)
     }
 
     /// Drops the oldest queued frames while there are too many to queue one more; how many.
@@ -834,6 +833,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_encoder_that_keeps_up_uses_only_the_slots_in_flight_and_one_more() {
+        // Each frame is taken as soon as it is queued: only these slots' textures are ever made.
+        let mut queue = FrameQueue::default();
+        let mut used = std::collections::BTreeSet::new();
+        for n in 0..1000u64 {
+            let (slot, dropped) = queue.free_slot();
+            assert_eq!(dropped, 0);
+            used.insert(slot);
+            queue.frames.push_back((n, slot));
+            queue.take();
+        }
+        assert_eq!(used, (0..=IN_FLIGHT).collect());
     }
 
     #[test]

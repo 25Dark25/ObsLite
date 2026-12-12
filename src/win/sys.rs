@@ -6,7 +6,12 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use windows::Win32::Foundation::HWND;
+use std::os::windows::io::AsRawHandle;
+use std::sync::Arc;
+
+use eframe::egui::epaint::text::Blob;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
+use windows::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READONLY, UnmapViewOfFile};
 
 use crate::i18n::Language;
 
@@ -104,7 +109,7 @@ pub fn system_language() -> Language {
 }
 
 /// A system font with the characters of Chinese or Japanese, as the file and the face in it.
-pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
+pub fn cjk_font(language: Language) -> Option<(Blob, u32)> {
     // Each language's own UI font first: the same characters are drawn differently in each.
     let files: &[&str] = match language {
         Language::Japanese => &["YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"],
@@ -113,7 +118,45 @@ pub fn cjk_font(language: Language) -> Option<(Vec<u8>, u32)> {
         _ => return None,
     };
     let fonts = PathBuf::from(std::env::var_os("WINDIR")?).join("Fonts");
-    files.iter().find_map(|file| std::fs::read(fonts.join(file)).ok()).map(|bytes| (bytes, 0))
+    files.iter().find_map(|file| Mapped::open(&fonts.join(file))).map(|font| (Arc::new(font) as Blob, 0))
+}
+
+/// A file mapped into memory, read only: its pages are read from the file as they are used and
+/// are not memory of the process's own. A Chinese or Japanese font is 13 to 21 MB, of which the
+/// interface draws a small part.
+struct Mapped {
+    view: MEMORY_MAPPED_VIEW_ADDRESS,
+    len: usize,
+}
+
+// Nothing writes to the view, and it lives until dropped.
+unsafe impl Send for Mapped {}
+unsafe impl Sync for Mapped {}
+
+impl Mapped {
+    fn open(path: &Path) -> Option<Self> {
+        let file = std::fs::File::open(path).ok()?;
+        let len = usize::try_from(file.metadata().ok()?.len()).ok().filter(|&len| len > 0)?;
+        unsafe {
+            let mapping = CreateFileMappingW(HANDLE(file.as_raw_handle()), None, PAGE_READONLY, 0, 0, None).ok()?;
+            // The view keeps the mapping, and the mapping the file, open.
+            let view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+            let _ = CloseHandle(mapping);
+            (!view.Value.is_null()).then_some(Self { view, len })
+        }
+    }
+}
+
+impl AsRef<[u8]> for Mapped {
+    fn as_ref(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.view.Value as *const u8, self.len) }
+    }
+}
+
+impl Drop for Mapped {
+    fn drop(&mut self) {
+        let _ = unsafe { UnmapViewOfFile(self.view) };
+    }
 }
 
 /// Release builds use the GUI subsystem; reattach to the parent console for selftest output.
@@ -653,6 +696,22 @@ fn system_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mapped_file_reads_as_its_bytes() {
+        let path = std::env::temp_dir().join(format!("obs-lite-mapped-{}.bin", std::process::id()));
+        let bytes: Vec<u8> = (0..100_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let mapped = Mapped::open(&path).unwrap();
+        assert_eq!(mapped.as_ref(), bytes.as_slice());
+        drop(mapped);
+        // Unmapped: the file can go.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, []).unwrap();
+        assert!(Mapped::open(&path).is_none(), "an empty file cannot be mapped");
+        std::fs::remove_file(&path).unwrap();
+        assert!(Mapped::open(&path).is_none());
+    }
 
     #[test]
     fn a_second_start_shows_the_first_window_until_it_closes() {
