@@ -39,7 +39,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
 /// `HLSL` compiled (`vs` as vs_4_0, `ps` as ps_4_0) by the compiler that comes with Windows,
 /// d3dcompiler_47.dll; a test checks that it still gives these bytes. Built in instead of compiled
 /// when needed: loading the compiler left about 5 MB of memory behind.
-const VS: &[u8] = &[
+pub(super) const VS: &[u8] = &[
     68, 88, 66, 67, 53, 98, 221, 212, 186, 157, 245, 96, 19, 95, 165, 87, 229, 177, 102, 204,
     1, 0, 0, 0, 100, 2, 0, 0, 5, 0, 0, 0, 52, 0, 0, 0, 128, 0, 0, 0,
     180, 0, 0, 0, 232, 0, 0, 0, 232, 1, 0, 0, 82, 68, 69, 70, 68, 0, 0, 0,

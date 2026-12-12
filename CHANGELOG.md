@@ -54,6 +54,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   memory until the replay buffer was turned off: in a test with a 2-minute replay buffer, Obs
   Lite used 279 MB after four saves instead of 372 MB, and at most 279 MB while saving instead of
   392 MB. Recording uses 2 to 3 MB less memory and the same CPU; the files are the same size.
+- On Windows, when a recording is the screen's size, the picture is turned into the encoder's
+  format by two small shaders on the graphics card, as OBS Studio does, instead of the graphics
+  card's video processor, which took about 35 MB of memory. Recording 1080p60 used 208 to 213 MB
+  instead of 242 to 248 MB in a test, and the replay buffer 220 to 223 MB instead of 255 to
+  259 MB; the graphics card did less work, and the picture is the same. A recording of another
+  size is still scaled by the video processor, as is a card whose shaders draw it wrong.
 
 ### Fixed
 
