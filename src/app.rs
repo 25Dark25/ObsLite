@@ -920,7 +920,7 @@ impl App {
                 let Some(rect) = shared.encoder.lock().unwrap().as_ref().and_then(|e| e.overlay_rect(size)) else { return };
                 let pixels = camera::resize(&frame.bgra, size, (rect.2, rect.3));
                 if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                    enc.push_overlay(rect, &pixels);
+                    enc.push_overlay(rect, pixels);
                 }
             }));
         }

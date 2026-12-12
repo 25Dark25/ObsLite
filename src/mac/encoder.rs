@@ -5,8 +5,8 @@
 //! producer thread hands the newest picture to the encoder every 1/fps of recording time. The
 //! pictures stay in GPU memory (IOSurfaces) all the way: ScreenCaptureKit's own frame goes to the
 //! encoder as it is, which converts and scales it on the GPU's media engine. Only a region or a
-//! webcam needs a picture of its own, which VideoToolbox crops into on the GPU too; the webcam is
-//! then written over its own small rectangle.
+//! webcam needs a picture of its own, which VideoToolbox crops and scales into, at the
+//! recording's size, on the GPU too; the webcam is then written over its own small rectangle.
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -108,7 +108,7 @@ struct Delivery {
 }
 
 /// The webcam picture (BGRA, already scaled), where it goes, and how many came before it.
-type Overlay = (Arc<[u8]>, PixelRect, u64);
+type Overlay = (Arc<Vec<u8>>, PixelRect, u64);
 
 struct Inner {
     /// The newest captured frame, and how many came before it (so a new one is told apart).
@@ -121,6 +121,8 @@ struct Inner {
     fps: u64,
     origin: (u32, u32),
     input: (u32, u32),
+    /// The size recorded, which a region or a webcam is composed at.
+    output: (u32, u32),
     session: Session,
     delivery: Arc<Delivery>,
 }
@@ -162,6 +164,7 @@ impl Encoder {
             fps: fps as u64,
             origin: s.origin,
             input: s.input,
+            output: s.output,
             session,
             delivery,
         });
@@ -191,9 +194,10 @@ impl Encoder {
         *latest = Some((picture, count));
     }
 
-    /// Where a `camera`-sized webcam picture goes on the recording, if there is an overlay.
+    /// Where a `camera`-sized webcam picture goes on the recording, if there is an overlay: in
+    /// the recording's own pixels, as the webcam is drawn after the screen is scaled to them.
     pub fn overlay_rect(&self, camera: (u32, u32)) -> Option<PixelRect> {
-        self.overlay.lock().unwrap().map(|place| camera::overlay_rect(self.inner.input, camera, place))
+        self.overlay.lock().unwrap().map(|place| camera::overlay_rect(self.inner.output, camera, place))
     }
 
     /// Moves or resizes the webcam on the recording: the next webcam picture goes to `place`.
@@ -209,11 +213,11 @@ impl Encoder {
         *self.inner.overlay.lock().unwrap() = None;
     }
 
-    /// Takes a webcam picture (BGRA) already scaled to `rect` (see `overlay_rect`).
-    pub fn push_overlay(&self, rect: PixelRect, pixels: &[u8]) {
+    /// Takes a webcam picture (BGRA) already scaled to `rect` (see `overlay_rect`), as it is.
+    pub fn push_overlay(&self, rect: PixelRect, pixels: Vec<u8>) {
         let mut overlay = self.inner.overlay.lock().unwrap();
         let count = overlay.as_ref().map_or(0, |(_, _, n)| n + 1);
-        *overlay = Some((pixels.into(), rect, count));
+        *overlay = Some((Arc::new(pixels), rect, count));
     }
 
     /// Interleaved 16-bit stereo PCM from the mixer.
@@ -399,13 +403,13 @@ unsafe fn video_format(sample: &CMSampleBuffer) -> Result<Format, String> {
     }
 }
 
-/// Makes the pictures a region or the webcam needs: the recorded part of a frame, cropped (and
-/// converted, if need be) by VideoToolbox on the GPU into a picture from a pool, with the webcam
-/// written over its rectangle.
+/// Makes the pictures a region or the webcam needs: the recorded part of a frame, cropped and
+/// scaled to the recording's size (and converted, if need be) by VideoToolbox on the GPU, in one
+/// pass, into a picture from a pool of that size, with the webcam written over its rectangle.
+/// A smaller recording so never holds pictures the size of the screen.
 struct Composer {
     transfer: CFRetained<VTPixelTransferSession>,
     pool: CFRetained<CVPixelBufferPool>,
-    size: (u32, u32),
 }
 
 impl Composer {
@@ -415,7 +419,8 @@ impl Composer {
         let status = unsafe { VTPixelTransferSession::create(None, NonNull::from(&mut transfer)) };
         let transfer = NonNull::new(transfer).filter(|_| status == 0).ok_or_else(|| failed("transfer", status))?;
         let transfer = unsafe { CFRetained::from_raw(transfer) };
-        // The source's clean aperture (set for each frame) is the part that is kept.
+        // The source's clean aperture (set for each frame) is the part that is kept, stretched to
+        // the picture's size.
         let mode: &CFType = unsafe { kVTScalingMode_CropSourceToCleanAperture }.as_ref();
         let status = unsafe { VTSessionSetProperty(&transfer, kVTPixelTransferPropertyKey_ScalingMode, Some(mode)) };
         if status != 0 {
@@ -431,11 +436,11 @@ impl Composer {
         let mut pool: *mut CVPixelBufferPool = std::ptr::null_mut();
         let status = unsafe { CVPixelBufferPool::create(None, None, Some(attributes.as_opaque()), NonNull::from(&mut pool)) };
         let pool = NonNull::new(pool).filter(|_| status == kCVReturnSuccess).ok_or_else(|| failed("pool", status))?;
-        Ok(Self { transfer, pool: unsafe { CFRetained::from_raw(pool) }, size })
+        Ok(Self { transfer, pool: unsafe { CFRetained::from_raw(pool) } })
     }
 
-    /// The part of `frame` at `origin` (`self.size`), with `overlay` drawn on it.
-    fn compose(&self, frame: &CVPixelBuffer, origin: (u32, u32), overlay: Option<(&[u8], PixelRect)>) -> Result<Picture, String> {
+    /// The `area` (origin and size) of `frame`, scaled to the pool's size, with `overlay` drawn on it.
+    fn compose(&self, frame: &CVPixelBuffer, area: ((u32, u32), (u32, u32)), overlay: Option<(&[u8], PixelRect)>) -> Result<Picture, String> {
         let failed = |what: &str, status: i32| format!("{} ({what} {status})", tr!("no se pudo preparar la imagen", "could not prepare the picture"));
         let mut out: *mut CVPixelBuffer = std::ptr::null_mut();
         let status = unsafe { CVPixelBufferPool::create_pixel_buffer(None, &self.pool, NonNull::from(&mut out)) };
@@ -443,8 +448,8 @@ impl Composer {
         let out = unsafe { CFRetained::from_raw(out) };
         // The clean aperture is given by its size and its centre's offset from the frame's.
         let (fw, fh) = (CVPixelBufferGetWidth(frame) as f64, CVPixelBufferGetHeight(frame) as f64);
-        let (w, h) = (f64::from(self.size.0), f64::from(self.size.1));
-        let (x, y) = (f64::from(origin.0), f64::from(origin.1));
+        let ((x, y), (w, h)) = area;
+        let (x, y, w, h) = (f64::from(x), f64::from(y), f64::from(w), f64::from(h));
         let float = |v: f64| CFNumber::new_f64(v);
         let aperture = unsafe {
             CFDictionary::<CFString, CFType>::from_slices(
@@ -537,7 +542,7 @@ fn produce_frames(inner: &Inner) {
                 Some((picture, f, o)) if (*f, *o) == key => picture.clone(),
                 _ => {
                     if composer.is_none() {
-                        match Composer::new(inner.input) {
+                        match Composer::new(inner.output) {
                             Ok(c) => composer = Some(c),
                             Err(e) => {
                                 fail(e);
@@ -546,7 +551,7 @@ fn produce_frames(inner: &Inner) {
                         }
                     }
                     let composer = composer.as_ref().expect("made above");
-                    match composer.compose(&frame.0, inner.origin, overlay.as_ref().map(|(p, r, _)| (&p[..], *r))) {
+                    match composer.compose(&frame.0, (inner.origin, inner.input), overlay.as_ref().map(|(p, r, _)| (&p[..], *r))) {
                         Ok(picture) => {
                             composed = Some((picture.clone(), key.0, key.1));
                             picture
@@ -847,7 +852,7 @@ mod tests {
         // The region 16×8 at (10, 4), a 2×2 white webcam at (3, 5) in it.
         let composer = Composer::new((16, 8)).unwrap();
         let webcam = [255u8; 2 * 2 * 4];
-        let out = composer.compose(&frame.0, (10, 4), Some((&webcam, (3, 5, 2, 2)))).unwrap();
+        let out = composer.compose(&frame.0, ((10, 4), (16, 8)), Some((&webcam, (3, 5, 2, 2)))).unwrap();
         assert_eq!((CVPixelBufferGetWidth(&out.0), CVPixelBufferGetHeight(&out.0)), (16, 8));
         assert_eq!(pixel(&out, 0, 0), [10, 4, 7, 255]);
         assert_eq!(pixel(&out, 15, 7), [25, 11, 7, 255]);
@@ -857,6 +862,39 @@ mod tests {
         // The captured frame is left as it was, without the crop on it.
         assert!(unsafe { frame.0.attachment(kCVImageBufferCleanApertureKey, std::ptr::null_mut()) }.is_none());
         assert_eq!(pixel(&frame, 13, 9), [13, 9, 7, 255]);
+    }
+
+    #[test]
+    fn a_region_is_scaled_to_a_smaller_recording_in_the_same_pass() {
+        let frame = picture((64, 32));
+        // The region 32×16 at (8, 8), recorded at half its size, a 2×2 white webcam at (5, 3).
+        let composer = Composer::new((16, 8)).unwrap();
+        let webcam = [255u8; 2 * 2 * 4];
+        let out = composer.compose(&frame.0, ((8, 8), (32, 16)), Some((&webcam, (5, 3, 2, 2)))).unwrap();
+        assert_eq!((CVPixelBufferGetWidth(&out.0), CVPixelBufferGetHeight(&out.0)), (16, 8));
+        // Each picture pixel covers two of the region's in each direction: (x, y) comes from
+        // around (8 + 2x + 0.5, 8 + 2y + 0.5), whatever filter VideoToolbox uses.
+        for (x, y) in [(0, 0), (15, 7), (10, 1)] {
+            let [b, g, r, a] = pixel(&out, x, y);
+            let near = |got: u8, want: f32| (f32::from(got) - want).abs() <= 1.5;
+            assert!(near(b, 8.5 + 2.0 * x as f32) && near(g, 8.5 + 2.0 * y as f32), "({x}, {y}): {b}, {g}");
+            assert_eq!((r, a), (7, 255));
+        }
+        // The webcam goes on after scaling, at its own size.
+        assert_eq!(pixel(&out, 5, 3), [255; 4]);
+        assert_eq!(pixel(&out, 6, 4), [255; 4]);
+        assert_ne!(pixel(&out, 7, 3), [255; 4]);
+    }
+
+    #[test]
+    fn the_webcam_is_placed_in_the_recordings_pixels() {
+        let outputs: Arc<Mutex<Outputs>> = Arc::default();
+        let settings =
+            EncoderSettings { origin: (0, 0), input: (640, 480), output: (320, 240), fps: 30, bitrate: 1_000_000, audio: false, overlay: Some(Place::default()) };
+        let encoder = Encoder::new(settings, Arc::new(Clock::new()), Arc::new(AtomicBool::new(false)), outputs).unwrap();
+        let rect = encoder.overlay_rect((640, 480)).unwrap();
+        assert_eq!(rect, camera::overlay_rect((320, 240), (640, 480), Place::default()));
+        assert!(rect.0 + rect.2 <= 320 && rect.1 + rect.3 <= 240, "{rect:?}");
     }
 
     #[test]

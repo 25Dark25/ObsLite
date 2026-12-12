@@ -151,7 +151,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
             && let Some(rect) = enc.overlay_rect((320, 240))
         {
             let magenta = [255u8, 0, 255, 255].repeat(rect.2 as usize * rect.3 as usize);
-            enc.push_overlay(rect, &magenta);
+            enc.push_overlay(rect, magenta);
         }
     }
     std::thread::sleep(third);

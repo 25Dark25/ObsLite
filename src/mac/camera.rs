@@ -93,7 +93,10 @@ fn to_frame(buffer: &CFRetained<CVPixelBuffer>) -> Option<CameraFrame> {
         let (width, height, stride) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), CVPixelBufferGetBytesPerRow(buffer));
         let frame = (!base.is_null() && stride >= width * 4 && height > 0).then(|| {
             let data = std::slice::from_raw_parts(base, stride * (height - 1) + width * 4);
-            let bgra = data.chunks(stride).take(height).flat_map(|r| &r[..width * 4]).copied().collect();
+            let mut bgra = Vec::with_capacity(width * 4 * height);
+            for row in data.chunks(stride).take(height) {
+                bgra.extend_from_slice(&row[..width * 4]);
+            }
             CameraFrame { width: width as u32, height: height as u32, bgra }
         });
         CVPixelBufferUnlockBaseAddress(buffer, CVPixelBufferLockFlags::ReadOnly);
