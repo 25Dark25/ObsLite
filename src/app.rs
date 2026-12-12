@@ -4876,7 +4876,7 @@ mod tests {
         app.mic = Some(Input::idle(InputKind::Microphone));
         app.mic.as_ref().unwrap().shared.deliver(vec![0.5; 960]);
         let pass = |app: &mut App| {
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.mixer_channels(ui));
+            ctx.run_ui(egui::RawInput::default(), |ui| app.mixer_channels(ui)).textures_delta.clear();
             app.meters[1]
         };
         app.meters_shown = false;
