@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The preview pictures made on the CPU (on Linux, and on Windows where the graphics card cannot
+  make them) are scaled about 25 % faster, with the same pixels.
+
 - On Windows, the preview pictures are made small on the graphics card, and only the small
   picture is read back, instead of reading the whole screen back and averaging it on the CPU. The
   pixels are the same. With the window open and something moving on the screen, Obs Lite used

@@ -135,7 +135,7 @@ cargo test --locked
 | `capture::preview_downscale_averages_every_pixel` | The preview averages every source pixel when scaling down, and is an exact copy at full size. |
 | `win::preview::the_graphics_card_averages_exactly_as_the_cpu` | Windows only: the preview picture made on the graphics card (software device, and the real one where there is one) has exactly the pixels the CPU's averaging gives, at sizes that do not divide evenly, at full size, and again after another size. |
 | `win::preview::the_built_in_shaders_are_the_source_compiled` | Windows only: the shader bytes built into the program are the shader's source compiled by the compiler that comes with Windows. |
-| `capture::preview_downscale_matches_the_straightforward_average` | The faster preview scaling gives exactly the same pixels as adding each source pixel one by one, at odd sizes and with padded rows. |
+| `capture::preview_downscale_matches_the_straightforward_average` | The faster preview scaling gives exactly the same pixels as adding each source pixel one by one, at odd sizes and with padded rows, and for the largest blocks a preview has (16384×300 to 64×1, 300×16384 to 64×3495, 4096×2160 to 64×33), all white and varied. |
 | `config::region_is_clipped_to_the_source_with_even_sides` | A region survives the source changing size and keeps even sides for H.264. |
 | `app::a_selection_on_the_preview_maps_to_source_pixels` | A rectangle dragged on the preview becomes the right region, and a click selects nothing. |
 | `audio::denoiser_keeps_the_stream_length_in_whole_frames` | Noise suppression neither loses nor invents samples. |
@@ -1601,3 +1601,15 @@ portable copies, Display Capture of the 1920×1080 screen, preview at 5 fps, win
 
 Not verified: other graphics cards (the unit test also ran on the real Intel one); a graphics card
 that cannot run the shader, where the CPU makes the picture as before.
+
+2026-12-12, the preview's CPU scaling without divisions (Linux, and Windows where the graphics card
+cannot make the picture), Windows 11, the same PC, release build, `preview_downscale_speed`
+(1920×1080 to 868×488, 50 pictures a run), 3 runs each:
+
+| Check | Result |
+|---|---|
+| Time a picture | Before 2.56 / 2.54 / 2.50 ms, this change 1.88 / 1.87 / 1.93 ms (25 % less) |
+| Unit tests `preview_downscale_averages_every_pixel`, `preview_downscale_matches_the_straightforward_average` | The same pixels, to the byte, in debug (with the bounds checked) and release builds |
+| Automated tests and clippy | Pass on Windows; clippy clean |
+
+Not verified: the Linux app itself (no Linux PC here); CI runs the tests there.

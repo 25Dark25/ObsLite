@@ -131,26 +131,41 @@ pub(crate) fn downscale(bgra: &[u8], (w, h): (usize, usize), pitch: usize, size:
     // Source column x belongs to output column x * pw / w; `starts[c]..starts[c + 1]` are
     // the source columns of output column c (empty when the preview is wider than the source).
     let starts: Vec<usize> = (0..=pw).map(|c| (c * w).div_ceil(pw)).collect();
+    // The mean is the sum divided by the rows, then by the columns (each rounded down, the same
+    // as dividing by both at once), by multiplying: a division per colour took half the time.
+    let column_magic: Vec<u64> = starts.windows(2).map(|span| magic(span[1] - span[0])).collect();
     let mut rows = vec![0u32; w * 4];
     let mut rgba = Vec::with_capacity(pw * ph * 4);
     for y in 0..ph {
         let (top, bottom) = (y * h / ph, ((y + 1) * h / ph).max(y * h / ph + 1));
+        // A preview is at least 64 pixels wide (or as wide as the source) and keeps its shape, so
+        // an output pixel covers fewer than 512 source rows and 257 columns: `magic` is exact.
+        debug_assert!(bottom - top < 512 && starts.windows(2).all(|s| s[1] - s[0] < 257));
+        let row_magic = magic(bottom - top);
         rows.fill(0);
         for sy in top..bottom {
             for (sum, &v) in rows.iter_mut().zip(&bgra[sy * pitch..sy * pitch + w * 4]) {
                 *sum += v as u32;
             }
         }
-        for span in starts.windows(2) {
+        for (span, &column_magic) in starts.windows(2).zip(&column_magic) {
             let mut bgr = [0u32; 3];
             for px in rows[span[0] * 4..span[1] * 4].as_chunks::<4>().0 {
                 bgr = [bgr[0] + px[0], bgr[1] + px[1], bgr[2] + px[2]];
             }
-            let n = (((bottom - top) * (span[1] - span[0])) as u32).max(1);
-            rgba.extend_from_slice(&[(bgr[2] / n) as u8, (bgr[1] / n) as u8, (bgr[0] / n) as u8, 255]);
+            let mean = |sum: u32| ((((sum as u64 * row_magic) >> MAGIC_SHIFT) * column_magic) >> MAGIC_SHIFT) as u8;
+            rgba.extend_from_slice(&[mean(bgr[2]), mean(bgr[1]), mean(bgr[0]), 255]);
         }
     }
     rgba
+}
+
+const MAGIC_SHIFT: u32 = 36;
+
+/// `(x * magic(d)) >> MAGIC_SHIFT` is `x / d` (rounded down) for every `x` with `x * d` below
+/// 2^36: a sum of `r` rows of `c` pixels is at most 255·r·c, and 255·512²·257 is below that.
+fn magic(d: usize) -> u64 {
+    (1u64 << MAGIC_SHIFT).div_ceil(d.max(1) as u64)
 }
 
 /// Converts BGRA rows (`pitch` bytes apart) into tightly packed opaque RGBA.
@@ -352,6 +367,13 @@ mod tests {
         let bgra: Vec<u8> = (0..pitch * h).map(|i| (i * 7 % 251) as u8).collect();
         for size in [(37, 23), (36, 22), (20, 11), (13, 8), (5, 3), (1, 1)] {
             assert_eq!(downscale(&bgra, (w, h), pitch, size), reference_downscale(&bgra, (w, h), pitch, size), "{size:?}");
+        }
+        // The largest blocks a preview has: a very wide or very tall source at 64 pixels wide,
+        // all white (the largest sums) and varied.
+        for ((w, h), size) in [((16384, 300), (64, 1)), ((300, 16384), (64, 3495)), ((4096, 2160), (64, 33))] {
+            for pixels in [vec![255; w * h * 4], (0..w * h * 4).map(|i| (i * 7 % 251) as u8).collect()] {
+                assert_eq!(downscale(&pixels, (w, h), w * 4, size), reference_downscale(&pixels, (w, h), w * 4, size), "{w}x{h} to {size:?}");
+            }
         }
     }
 
