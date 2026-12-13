@@ -160,6 +160,17 @@ pub fn resize(src: &[u8], (sw, sh): (u32, u32), (dw, dh): (u32, u32)) -> Vec<u8>
     out
 }
 
+/// Hands a new `encoder` the camera's newest picture, once, before its first frame. Otherwise
+/// the webcam only came with the camera's next picture, up to 33 ms later at 30 fps, and the
+/// first frames of a recording had no webcam.
+pub(crate) fn first_overlay(camera: &CameraShared, encoder: &crate::platform::encoder::Encoder) {
+    let Some(frame) = camera.latest.lock().unwrap().clone() else { return };
+    let size = (frame.width, frame.height);
+    if let Some(rect) = encoder.overlay_rect(size) {
+        encoder.push_overlay(rect, resize(&frame.bgra, size, (rect.2, rect.3)));
+    }
+}
+
 /// `v.round() as u8` for `v` from 0 to 255, without the call to the C library that `round`
 /// becomes on x86-64: the whole part, plus one when the rest is a half or more. Both steps are
 /// exact, so the result is always the same as `round`'s.

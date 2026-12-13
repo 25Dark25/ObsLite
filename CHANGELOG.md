@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The webcam is in a recording from its first frame. It used to come only with the camera's next
+  picture after the recording started, so the first frames (about 50 ms at 60 fps) showed the
+  screen alone.
 - On Linux, a connection from the camera portal that has already closed is no longer handed to
   GStreamer's PipeWire device provider, which sometimes waited forever on one (it hung the tests
   now and then); the camera list is empty that time instead.

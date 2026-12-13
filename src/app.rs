@@ -905,6 +905,7 @@ impl App {
                 audio: !inputs.is_empty(),
                 region: self.config.region,
                 overlay: self.overlay(),
+                camera: self.overlay().and(self.camera.as_ref()).map(|c| c.shared.clone()),
             }),
         };
         let session = match Session::start(opts, Some(ctx.clone())) {

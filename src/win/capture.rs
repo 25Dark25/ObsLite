@@ -646,6 +646,9 @@ impl Sink {
                     shared.encoder_ready.clone(),
                     shared.outputs.clone(),
                 )?;
+                if let Some(camera) = &rec.camera {
+                    crate::camera::first_overlay(camera, &created);
+                }
                 *shared.encoder.lock().unwrap() = Some(created);
                 *shared.sizes.lock().unwrap() = Some((input, output));
                 *shared.recorded_area.lock().unwrap() = Some(area);
