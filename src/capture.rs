@@ -222,12 +222,18 @@ pub(crate) fn placement(frame: (u32, u32), input: (u32, u32), region: Option<(u3
 /// Writes an RGBA image as a new PNG, refusing a path another save already took.
 pub fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
     let file = std::fs::File::create_new(path).map_err(|e| e.to_string())?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-    writer.write_image_data(rgba).map_err(|e| e.to_string())?;
-    writer.finish().map_err(|e| e.to_string())
+    let result = (|| {
+        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(rgba).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    result
 }
 
 #[cfg(test)]
@@ -436,6 +442,14 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert!(result.is_err(), "the save must report that the path is already taken");
         assert_eq!(contents, original);
+    }
+
+    #[test]
+    fn a_failed_screenshot_does_not_leave_a_partial_file() {
+        let path = std::env::temp_dir().join(format!("obs-lite-failed-shot-{}.png", std::process::id()));
+        let result = write_png(&path, 2, 2, &[255; 4]);
+        assert!(result.is_err());
+        assert!(!path.exists(), "a failed save left a partial PNG");
     }
 
     #[test]

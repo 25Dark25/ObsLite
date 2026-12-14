@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A screenshot that cannot be written no longer leaves a partial PNG in the recordings folder.
+
 - On Linux, a connection from the camera portal that has already closed is no longer handed to
   GStreamer's PipeWire device provider, which sometimes waited forever on one (it hung the tests
   now and then); the camera list is empty that time instead.
