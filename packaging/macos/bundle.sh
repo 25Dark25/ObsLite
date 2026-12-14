@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds "Obs Lite.app" (in target/release/) from a release build: the executable, its Info.plist
 # and its icon, signed ad hoc so that macOS keeps the Screen Recording, Camera and Microphone
-# permissions given to it from one launch to the next.
+# permissions given to it from one launch to the next (not after another build, which macOS asks
+# for them again).
 #
 # Usage: packaging/macos/bundle.sh [--universal]
 #   --universal  builds for Apple silicon and Intel and joins both into one executable (needs

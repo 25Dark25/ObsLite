@@ -234,6 +234,20 @@ Experimental and built from source only: there is no signed or notarized app and
 release. macOS support is maintained by [DavidsonRafaelK](https://github.com/DavidsonRafaelK);
 please mention them in macOS issues, as the project's maintainer has no Mac to check them on.
 
+To install it, paste this in *Terminal*. It installs the Xcode Command Line Tools (macOS asks
+first) and Rust when they are missing, builds the latest release (about 5 to 15 minutes, with
+3 GB of free disk space) and puts *Obs Lite* in *Applications*. Run it again to update:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/25Dark25/ObsLite/main/packaging/macos/install.sh | sh
+```
+
+Built on the Mac itself, the app is not quarantined, so it opens without a Gatekeeper warning
+although it is not notarized. It is signed ad hoc, which macOS ties to one build, so after each
+update it asks again for the Screen Recording, Camera and Microphone permissions. To remove it,
+delete *Obs Lite* from *Applications* and `~/Library/Application Support/obs-lite` (its
+settings), and run `rustup self uninstall` if Rust is not used for anything else.
+
 Native, without GStreamer: ScreenCaptureKit captures displays, windows and desktop audio,
 VideoToolbox encodes H.264 and AudioToolbox AAC, written to the same fragmented MP4 that is
 repaired after a crash.
@@ -424,7 +438,8 @@ cargo build --release
 It uses the first H.264 encoder that is installed and encodes a test picture: VA-API (Intel/AMD),
 NVENC, x264, then OpenH264.
 
-On macOS only Rust and the Xcode Command Line Tools (`xcode-select --install`) are needed.
+On macOS only Rust and the Xcode Command Line Tools (`xcode-select --install`) are needed (the
+[macOS section](#macos-experimental) has one command that installs them and builds the app).
 `packaging/macos/bundle.sh` builds `target/release/Obs Lite.app`, signed ad hoc so that macOS
 remembers its permissions (`--universal` builds one for Apple silicon and Intel, though the
 Intel half is not tested; it needs `rustup target add x86_64-apple-darwin`):

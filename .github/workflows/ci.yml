@@ -126,6 +126,27 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Release build
         run: cargo build --locked --release
+      # The install script on this checkout (its release build is the one above), twice: the app
+      # is installed signed ad hoc, installing the same build again keeps its permissions, and
+      # macOS runs the app so installed (a signature it refuses kills it with SIGKILL, exit 137).
+      - name: Install script
+        if: matrix.toolchain == 'stable'
+        shell: bash
+        env:
+          OBSLITE_SOURCE: ${{ github.workspace }}
+        run: |
+          /bin/dash -n packaging/macos/install.sh
+          sh packaging/macos/install.sh
+          app="/Applications/Obs Lite.app"
+          codesign --verify --strict "$app"
+          codesign -d -r- "$app" 2>/dev/null | grep 'designated => cdhash'
+          sh packaging/macos/install.sh | tee second.log
+          codesign --verify --strict "$app"
+          if grep -q 'asks again' second.log; then exit 1; fi
+          status=0
+          perl -e 'alarm 30; exec @ARGV or die "exec: $!"' "$app/Contents/MacOS/obs-lite" --selftest 1 "$RUNNER_TEMP/run.mp4" || status=$?
+          echo "exit status: $status"
+          [ "$status" -ne 137 ]
 
   deny:
     name: cargo-deny
