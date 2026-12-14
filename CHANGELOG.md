@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picture after the recording started, so the first frame or two (up to 33 ms with a 30 fps
   webcam) showed the screen alone.
 - A screenshot that cannot be written no longer leaves a partial PNG in the recordings folder.
+- A recording or replay no longer overwrites a file created after its name was chosen; the save
+  reports an error instead.
 - On Linux, a connection from the camera portal that has already closed is no longer handed to
   GStreamer's PipeWire device provider, which sometimes waited forever on one (it hung the tests
   now and then); the camera list is empty that time instead.
