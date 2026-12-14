@@ -1,9 +1,8 @@
 //! Capture sources, recording settings and picture helpers shared by every platform. The
 //! capture session itself is platform code (`platform::capture`).
 
-use std::time::{Duration, Instant};
-
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::camera::{CameraShared, Place};
 use crate::config::{Quality, Region, Resolution};
