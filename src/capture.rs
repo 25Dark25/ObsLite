@@ -1,9 +1,10 @@
 //! Capture sources, recording settings and picture helpers shared by every platform. The
 //! capture session itself is platform code (`platform::capture`).
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::camera::Place;
+use crate::camera::{CameraShared, Place};
 use crate::config::{Quality, Region, Resolution};
 use crate::i18n::tr;
 
@@ -95,6 +96,9 @@ pub struct RecordConfig {
     pub audio: bool,
     pub region: Option<Region>,
     pub overlay: Option<Place>,
+    /// The camera whose picture goes there: its newest picture is handed to the encoder as soon
+    /// as it is made (see `camera::first_overlay`).
+    pub camera: Option<Arc<CameraShared>>,
 }
 
 pub struct PreviewFrame {

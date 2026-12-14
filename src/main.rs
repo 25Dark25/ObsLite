@@ -126,6 +126,8 @@ fn selftest(args: &[String]) -> Result<(), String> {
                 audio: true,
                 region,
                 overlay: webcam.then_some(camera::Place::default()),
+                // Its pictures come from the thread below.
+                camera: None,
             }),
         },
         None,

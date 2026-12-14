@@ -211,6 +211,9 @@ impl Handler {
         };
         let shared = &self.shared;
         let encoder = Encoder::new(settings, shared.clock.clone(), shared.encoder_ready.clone(), shared.outputs.clone())?;
+        if let Some(camera) = &rec.camera {
+            crate::camera::first_overlay(camera, &encoder);
+        }
         *shared.sizes.lock().unwrap() = Some((input, output));
         *shared.recorded_area.lock().unwrap() = Some(area);
         Ok(encoder)
@@ -558,7 +561,7 @@ mod tests {
     #[test]
     fn a_recording_takes_frames_on_the_gpu() {
         gst::init().unwrap();
-        let recording = |region, overlay| RecordConfig { quality: Quality::Medium, resolution: Resolution::Native, stretch_16_9: false, audio: false, region, overlay };
+        let recording = |region, overlay| RecordConfig { quality: Quality::Medium, resolution: Resolution::Native, stretch_16_9: false, audio: false, region, overlay, camera: None };
         let handler = |record| Handler::new(Arc::new(Shared::new(None)), record, 30, 5);
         // Where VA-API can record them (not in CI), in as many formats as it reads, with a region
         // and the webcam too.
