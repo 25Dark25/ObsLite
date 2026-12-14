@@ -1305,7 +1305,7 @@ impl Muxer for Mp4 {
 /// recording cut short and repairing it while it is written. A pipeline that cannot start leaves
 /// no empty file behind.
 fn start_writing(pipeline: &gst::Pipeline, path: &Path) -> Result<std::fs::File, String> {
-    let lock = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let lock = std::fs::File::create_new(path).map_err(|e| e.to_string())?;
     let _ = lock.try_lock();
     if let Err(e) = play(pipeline) {
         drop(lock);
@@ -1773,5 +1773,19 @@ mod tests {
         let left = path.exists();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!left, "a 0-byte recording was left behind");
+    }
+
+    #[test]
+    fn a_muxer_does_not_overwrite_a_file_created_after_naming() {
+        gst::init().unwrap();
+        let dir = std::env::temp_dir().join(format!("obs-lite-muxer-existing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rec.mp4");
+        let original = b"existing recording";
+        std::fs::write(&path, original).unwrap();
+        let pipeline = launch("fakesrc ! fakesink").unwrap();
+        assert!(start_writing(&pipeline, &path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

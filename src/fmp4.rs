@@ -193,12 +193,12 @@ impl Muxer for Mp4 {
         #[cfg(windows)]
         let file = {
             let mut options = std::fs::OpenOptions::new();
-            options.write(true).create(true).truncate(true);
+            options.write(true).create_new(true);
             std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 1); // FILE_SHARE_READ
             options.open(path)
         };
         #[cfg(not(windows))]
-        let file = File::create(path).inspect(|file| {
+        let file = File::create_new(path).inspect(|file| {
             let _ = file.try_lock();
         });
         let file = file.map_err(|e| e.to_string())?;
@@ -410,6 +410,19 @@ mod tests {
         let video = Format::Video { width: 640, height: 360, avcc: vec![1, 0x64, 0, 0x1F, 0xFF, 0xE0, 0] };
         let audio = Format::Audio { config: vec![0x11, 0x90], bitrate: 192_000 };
         (video, audio)
+    }
+
+    #[test]
+    fn a_muxer_does_not_overwrite_a_file_created_after_naming() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-existing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("out.mp4");
+        let original = b"existing recording";
+        std::fs::write(&path, original).unwrap();
+        let (video, audio) = formats();
+        assert!(Mp4::create(&path, &video, Some(&audio), 0).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
