@@ -50,6 +50,7 @@ cargo test --locked
 | `fmp4::a_cut_short_recording_is_repaired` | Windows and macOS: a file whose writing stopped inside a fragment is repaired as one cut short by a crash. |
 | `fmp4::a_file_being_written_can_be_read_but_not_moved_or_deleted` | Windows: while the MP4 writer has a file open, other programs can read it but not rename or delete it (as with Media Foundation's writer before), and the start-up repair leaves it alone as busy. |
 | `fmp4::a_gap_in_the_times_goes_into_the_sample_before_it` | Windows and macOS: each sample lasts until the next one starts, so a gap in the times (a pause) does not shift the samples after it; a fragment leaves the last sample for the next one, whose time it needs. |
+| `fmp4::a_muxer_does_not_overwrite_a_file_created_after_naming` | Windows and macOS: the MP4 writer refuses a path where a file was created after the name was chosen, and leaves that file's bytes as they were. |
 | `mac::encoder::a_new_encoder_gets_the_cameras_newest_picture_at_once` | macOS: a new encoder is handed the camera's newest picture at once, scaled to the webcam's place, so the first frames of a recording have the webcam; with no picture yet, nothing is handed over. |
 | `mac::encoder::a_region_is_cropped_and_the_webcam_drawn_on_the_gpu_picture` | macOS: VideoToolbox crops a region out of a frame in GPU memory pixel for pixel, the webcam is drawn over its rectangle, and the captured frame is left as it was. |
 | `mac::encoder::finishing_the_aac_encoder_keeps_the_last_samples` | macOS: at the end the AAC encoder is given the rest of the samples and hands over what it still holds, so the packets cover every sample. |
@@ -132,6 +133,7 @@ cargo test --locked
 | `linux::encoder::the_webcam_is_put_on_frames_on_the_gpu` | Linux only, skipped without VA-API: a red webcam picture given once, before the frames, is in its place on the last decoded picture, and the bars show beside it; stopping takes under 5 s (10 s before the fix: the webcam's input never ended). |
 | `linux::encoder::the_recorded_part_is_cropped_from_what_the_frame_has` | Linux only: the crop for frames on the GPU: none for a whole frame, the even size for an odd one, the region, what is left of it when a window shrank into it, and nothing when it shrank past it (before the fix, the whole window was recorded). |
 | `linux::encoder::a_webcam_smaller_than_the_compositor_takes_is_still_recorded` | Linux only, skipped without VA-API: a 12×8 webcam picture (a small webcam in a small region) is recorded in its place; before the fix, VA-API's compositor refused it and the recording stopped. |
+| `linux::encoder::a_muxer_does_not_overwrite_a_file_created_after_naming` | Linux only: starting to write a recording refuses a path where a file was created after the name was chosen, and leaves that file's bytes as they were. |
 | `linux::encoder::a_first_frame_that_does_not_get_through_fails_at_once` | Linux only: starting a recording on the GPU waits for the first frame's surface, and fails at once when the conversion refuses the frame, or after 3 s when nothing comes back, so frames are taken in memory instead of recording without video. |
 | `linux::encoder::the_webcam_is_placed_at_the_recordings_size` | Linux only: the webcam's place, worked out at the captured size, is scaled to the recording's. |
 | `linux::capture::a_recording_takes_frames_on_the_gpu` | Linux only: frames are asked for on the GPU when recording, with or without a region and the webcam, and not for the preview alone or again after the GPU failed to encode them. |
@@ -157,6 +159,7 @@ cargo test --locked
 | `capture::bgra_rows_with_padding_become_packed_rgba` | Screenshot read-back handles padded GPU rows. |
 | `capture::a_screenshot_does_not_overwrite_an_existing_file` | A screenshot path taken after naming is refused with an error, preserving the existing file's bytes. |
 | `capture::concurrent_screenshots_cannot_take_the_same_file` | Two simultaneous screenshot saves to one path have exactly one successful writer, whose pixels round-trip through the PNG; the other reports an error. No desktop or device is needed. |
+| `capture::a_failed_screenshot_does_not_leave_a_partial_file` | A screenshot whose PNG cannot be written reports an error and leaves no partial file behind. |
 | `capture::png_round_trips` | Screenshots are valid PNG with the right pixels. |
 | `capture::crop_keeps_only_the_region` | Screenshots are cropped to the region. |
 | `capture::preview_downscale_averages_every_pixel` | The preview averages every source pixel when scaling down, and is an exact copy at full size. |
