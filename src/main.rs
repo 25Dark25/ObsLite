@@ -130,6 +130,8 @@ fn selftest(args: &[String]) -> Result<(), String> {
         },
         None,
     )?;
+    // Replaced on each run, since a recording never overwrites a file.
+    let _ = std::fs::remove_file(&out);
     {
         let mut outputs = session.shared.outputs.lock().unwrap();
         outputs.start_file(out.clone());
@@ -175,7 +177,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
     if shot {
         let (width, height, rgba) = session.snapshot()?;
         let path = out.with_file_name(format!("{}-shot.png", out.file_stem().unwrap_or_default().display()));
-        // Replaced on each run, like `out.mp4`: a screenshot never takes a name already used.
+        // Replaced on each run, like `out.mp4`.
         let _ = std::fs::remove_file(&path);
         capture::write_png(&path, width, height, &rgba)?;
         println!("screenshot: {} ({width}x{height})", path.display());
@@ -200,6 +202,8 @@ fn selftest(args: &[String]) -> Result<(), String> {
     encoder.finish().ok_or("nothing was recorded")?.finish()?;
     if let Some(replay) = replay {
         let path = out.with_file_name(format!("{}-replay.mp4", out.file_stem().unwrap_or_default().display()));
+        // Replaced on each run, like `out.mp4`.
+        let _ = std::fs::remove_file(&path);
         println!("replay: {}", replay?.save(path)?.display());
     }
     println!("source: {}", source.label);
