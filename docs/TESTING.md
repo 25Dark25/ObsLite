@@ -1837,13 +1837,14 @@ alternating:
 
 | Step | Result |
 |---|---|
-| Self-test 8 s 1080p60, 4 runs each alternating with 0.9.10 | Quick Sync, 0 lagged in every run; 0.9.10 377, 443, 442 and 443 frames encoded, 0.9.11 444, 444, 445 and 444. A first run alone gave 0.9.11 378, 443 and 444: the first run of a series gives fewer frames with either version |
+| Self-test 8 s 1080p60, 4 runs each alternating with 0.9.10 | Quick Sync, 0 lagged in every run; 0.9.10 377, 443, 442 and 443 frames encoded, 0.9.11 444, 444, 445 and 444. An earlier series of 0.9.11 alone gave 378, 443 and 444: the first run of a series gives fewer frames with either version. Both encode fewer than on 2026-12-12 (471), the same for both |
 | Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 329 frames, 0 lagged; replay saved; 28 preview pictures, the last 640×360; a 1920×1080 screenshot |
 | Window open, preview on (5 fps), desktop audio and microphone off, 15 s each, 3 runs each; CPU cycles of the process, millions a second | On a still screen: 0.9.10 43.6 / 42.4 / 42.7, 0.9.11 31.3 / 31.6 / 35.0, about a quarter less; 88–89 MB private for 0.9.10, 77 MB for 0.9.11. Above a window changing colour every 15 ms: 0.9.10 119.0 / 106.4 / 124.4, 0.9.11 79.4 / 86.2 / 91.0, about a quarter less; 96 MB private for 0.9.10, 84 MB for 0.9.11 |
 | The same, recording 1080p60 above that window | 0.9.10 691.2 / 583.4 / 593.2, 0.9.11 529.5 / 524.9 / 600.7, about a tenth less but within the noise; 173–178 MB private for 0.9.10, 108–111 MB for 0.9.11. Each run left an MP4 of 3.9 to 4.0 MB |
 | The same with *Enable Preview* unticked | Still screen: 0.9.10 26.3 / 28.2 / 28.2, 0.9.11 27.3 / 24.1 / 28.6. Changing window: 0.9.10 29.7 / 26.5 / 29.0, 0.9.11 28.5 / 27.9 / 26.3, the same. 77 MB private for 0.9.10, 64 MB for 0.9.11 |
 | Still screen with desktop audio on, preview on, 3 runs each | 0.9.10 60.0 / 52.1 / 58.1, 0.9.11 48.7 / 55.0 / 42.6; 89 MB private for 0.9.10, 78 MB for 0.9.11 (README ~80 MB). Both used less CPU than 0.9.10 did on 2026-12-12 (140 to 202), with no sound playing this time; the README's ~0.3 % is kept |
 | Recording 1080p60 with desktop audio on above the changing window, 3 runs each | 0.9.10 614.9 / 729.7 / 772.6, 0.9.11 614.0 / 650.4 / 548.3 (1.1 to 1.4 % of 16 threads by process time; README ~1.5 %); 176–179 MB private for 0.9.10, 108–109 MB for 0.9.11 (README ~110 MB). Each run left an MP4 of 4.3 to 4.5 MB |
+| Flatpak in CI, `flatpak info --show-size` | 14,090,752 bytes installed, 13.4 MB (0.9.10: 14,063,104) |
 | Executable | 8,416,256 bytes (0.9.10 as published: 8,357,376) |
 | Automated tests and clippy | 239 passed (five ignored) on Windows; clippy clean |
 

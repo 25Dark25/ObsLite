@@ -23,7 +23,8 @@ follows OBS Studio, so OBS users find everything where they expect it.
 
 Measured on Windows 11 on a laptop with an RTX 4060 GPU, encoding on its Intel integrated GPU
 (Quick Sync), without a webcam; your numbers will vary. About 15 MB of the recording figure is the
-converted frames waiting for the encoder, which keep it from dropping frames when it briefly stalls.
+converted frames the encoder is reading; if it briefly falls behind, up to about 22 MB more is set
+aside so that it does not drop frames.
 
 | Linux | Idle (preview + audio) | Recording 1080p60 + audio |
 |---|---|---|
@@ -57,7 +58,7 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Formats | H.264 + AAC in MP4 | H.264, HEVC, AV1… in MP4, MKV, MOV… |
 | Interface languages | 11 | many |
 
-The sizes are OBS Studio 33.0 from Flathub (2026-10-27) and Obs Lite 0.9.10 (2026-12-12), both on
+The sizes are OBS Studio 33.0 from Flathub (2026-10-27) and Obs Lite 0.9.11 (2026-12-14), both on
 the same runtime (`org.freedesktop.Platform` 26.08), measured with `flatpak info`. Memory and CPU were
 measured on 2026-10-29 on the laptop above, Obs Lite built from `main`: both showing and then
 recording the whole screen with its audio, with VA-API on the Intel GPU at 12 Mbit/s, a keyframe
@@ -482,7 +483,8 @@ screen (Duplication) / window (WGC) ─┐
 webcam (Media Foundation) ───────────┴─► GPU canvas (region crop + webcam overlay)
                                                 │
 recording clock ───────────────────► video thread converts the canvas every 1/fps
-                                     to NV12 (GPU video processor, scaling) into a queue
+                                     to NV12 (GPU shaders, or the video processor when scaling)
+                                     into a queue
 WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
                                                 │
       H.264 encoder (hardware, or software) + AAC encoder ─► packets ─┬─► MP4 writer
