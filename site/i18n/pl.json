@@ -172,7 +172,7 @@
   "faq1_q": "Jaki program do nagrywania ekranu jest najlepszy na słaby komputer?",
   "faq1_a": "Taki, który zostawia kodowanie karcie graficznej i nie wnosi niczego, czego nie używasz. Obs Lite powstał właśnie po to: nagrywa sprzętowym enkoderem GPU (NVENC, Quick Sync, AMF lub VA-API), do pobrania ma {{MSI_SIZE}} i z włączonym podglądem zużywa ok. 80 MB pamięci. Potrzebuje karty graficznej lub zintegrowanej grafiki z działającym sterownikiem; większość układów Intel, AMD i NVIDIA z ostatniej dekady ma sprzętowy enkoder H.264.",
   "faq2_q": "Czy Obs Lite to lżejsza alternatywa dla OBS Studio?",
-  "faq2_a": "Do nagrywania tak. Obs Lite ma ten sam układ co OBS Studio (podgląd, Źródła, Mikser audio, Sterowanie) i te same nazwy, ale tylko nagrywa: bez streamingu, scen i wtyczek. W zamian jego instalator dla Windows waży {{MSI_SIZE}} zamiast 185 MB i zużywa mniej niż połowę pamięci. Jeśli streamujesz albo budujesz sceny, właściwym narzędziem jest OBS Studio.",
+  "faq2_a": "Do nagrywania tak. Obs Lite ma ten sam układ co OBS Studio (podgląd, Źródła, Mikser audio, Sterowanie) i te same nazwy, ale tylko nagrywa: bez streamingu, scen i wtyczek. W zamian jego instalator dla Windows waży {{MSI_SIZE}} zamiast 185 MB, a sam program zużywa mniej niż połowę pamięci. Jeśli streamujesz albo budujesz sceny, właściwym narzędziem jest OBS Studio.",
   "faq3_q": "Czy Obs Lite tworzy projekt OBS?",
   "faq3_a": "Nie. Obs Lite to niezależny projekt, napisany od zera w Rust. Nie zawiera kodu OBS i nie jest powiązany z projektem OBS ani przez niego wspierany czy sponsorowany. Naśladuje interfejs OBS Studio, żeby użytkownicy OBS czuli się jak u siebie.",
   "faq4_q": "Czy naprawdę jest darmowy?",

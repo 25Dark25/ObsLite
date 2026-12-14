@@ -45,7 +45,7 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | | Obs Lite | OBS Studio |
 |---|---|---|
 | Windows installer: download / on disk | 3.3 MB / 8.3 MB | 185 MB / 588 MB |
-| Windows, idle: memory / CPU (one core) | 89 MB / 3.2 % | 239 MB / 15.7 % |
+| Windows, idle: memory / CPU (one core) | 89 MB / 3.2 % | 238 MB / 15.7 % |
 | Windows, recording 1080p60: memory / CPU (one core) | 198 MB / 19 % | 477 MB / 18 % |
 | Record the screen or a window, with desktop audio and microphone | ✓ | ✓ |
 | Replay buffer | ✓ | ✓ |
