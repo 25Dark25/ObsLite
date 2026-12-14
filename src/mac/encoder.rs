@@ -839,6 +839,29 @@ mod tests {
     }
 
     #[test]
+    fn a_new_encoder_gets_the_cameras_newest_picture_at_once() {
+        let settings =
+            EncoderSettings { origin: (0, 0), input: (640, 480), output: (320, 240), fps: 30, bitrate: 1_000_000, audio: false, overlay: Some(Place::default()) };
+        let encoder = Encoder::new(settings, Arc::new(Clock::new()), Arc::new(AtomicBool::new(false)), Arc::default()).unwrap();
+        // No picture yet: nothing to hand over.
+        let camera = camera::Camera::start_with(|shared, _| {
+            while !shared.stopped() {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Ok(())
+        }, true, None);
+        camera::first_overlay(&camera.shared, &encoder);
+        assert!(encoder.inner.overlay.lock().unwrap().is_none());
+        // One picture, kept as the newest: the encoder has it, scaled to its place, at once.
+        camera.shared.deliver(camera::CameraFrame { width: 64, height: 48, bgra: vec![200; 64 * 48 * 4] }, None);
+        camera::first_overlay(&camera.shared, &encoder);
+        let (pixels, rect, _) = encoder.inner.overlay.lock().unwrap().clone().expect("handed over");
+        assert_eq!(rect, encoder.overlay_rect((64, 48)).unwrap());
+        assert_eq!(pixels.len(), rect.2 as usize * rect.3 as usize * 4);
+        assert!(pixels.iter().all(|&v| v == 200));
+    }
+
+    #[test]
     fn the_webcam_is_placed_in_the_recordings_pixels() {
         let outputs: Arc<Mutex<Outputs>> = Arc::default();
         let settings =

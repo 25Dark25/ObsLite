@@ -361,6 +361,9 @@ impl Handler {
         };
         let shared = &self.shared;
         let encoder = Encoder::new(settings, shared.clock.clone(), shared.encoder_ready.clone(), shared.outputs.clone())?;
+        if let Some(camera) = &rec.camera {
+            crate::camera::first_overlay(camera, &encoder);
+        }
         *shared.sizes.lock().unwrap() = Some((input, output));
         *shared.recorded_area.lock().unwrap() = Some(input);
         *shared.encoder.lock().unwrap() = Some(encoder);
