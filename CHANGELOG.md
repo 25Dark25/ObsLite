@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-14
+
 ### Added
 
 - Experimental macOS support, built from source (no signed app): Display and Window Capture and
@@ -28,14 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thread about a third of its time before; with a microphone on and the screen still, 6.6 %
   instead of 8.2 %. With Display Capture it also uses about 2 MB less memory; with Window Capture
   of a small window, about 5 MB more (the graphics driver's share for the shader).
-- The audio meters no longer keep the window drawing when they cannot be seen or show nothing.
-  While another window covers Obs Lite whole (a game in front, for example), the meters rest, as
-  when it is minimized, and start again when it shows. Sound starting on a muted input, or on a
-  microphone waiting for its push-to-talk key, no longer wakes the window, and sound starting
-  wakes it once instead of twice. In a test with the microphone on and a quiet room, Obs Lite
-  used 1.3 % of one core instead of 7.8 % while covered, 2.1 % instead of 8.0 % with push-to-talk
-  waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now also wakes the
-  window for a sound too quiet to show at 100 %.
+- The audio meters no longer keep the window drawing when they cannot be seen or show nothing. On
+  Windows, while another window covers Obs Lite whole (a game in front, for example), the meters
+  rest, as when it is minimized, and start again when it shows. Sound starting on a muted input,
+  or on a microphone waiting for its push-to-talk key, no longer wakes the window, and sound
+  starting wakes it once instead of twice. In a test with the microphone on and a quiet room, Obs
+  Lite used 1.3 % of one core instead of 7.8 % while covered, 2.1 % instead of 8.0 % with
+  push-to-talk waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now
+  also wakes the window for a sound too quiet to show at 100 %.
 - On Windows, the frames waiting for the hardware encoder are made as they are needed, instead of
   twelve at the start of every recording: while the encoder keeps up, five are used. Recording
   1080p60 used about 25 MB less memory in a test (236 MB instead of 261 MB); at 4K the seven
@@ -869,7 +871,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.10...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.11...HEAD
+[0.9.11]: https://github.com/25Dark25/ObsLite/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/25Dark25/ObsLite/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...v0.9.8
