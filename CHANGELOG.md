@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-14
+
 ### Added
 
 - Experimental macOS support, built from source (no signed app): Display and Window Capture and
@@ -869,7 +871,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.10...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.11...HEAD
+[0.9.11]: https://github.com/25Dark25/ObsLite/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/25Dark25/ObsLite/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...v0.9.8

@@ -170,7 +170,7 @@
   "faq_kicker": "FAQ",
   "faq_title": "Vos questions, nos réponses.",
   "faq1_q": "Quel est le meilleur enregistreur d'écran pour un PC peu puissant ?",
-  "faq1_a": "Un enregistreur qui confie l'encodage à la carte graphique et n'embarque rien d'inutile. Obs Lite est fait pour ça : il enregistre avec l'encodeur matériel du GPU (NVENC, Quick Sync, AMF ou VA-API), pèse {{MSI_SIZE}} à télécharger et utilise environ 100 Mo de mémoire avec l'aperçu actif. Il faut un GPU ou une puce graphique intégrée avec un pilote fonctionnel ; la plupart des puces Intel, AMD et NVIDIA de la dernière décennie ont un encodeur H.264 matériel.",
+  "faq1_a": "Un enregistreur qui confie l'encodage à la carte graphique et n'embarque rien d'inutile. Obs Lite est fait pour ça : il enregistre avec l'encodeur matériel du GPU (NVENC, Quick Sync, AMF ou VA-API), pèse {{MSI_SIZE}} à télécharger et utilise environ 80 Mo de mémoire avec l'aperçu actif. Il faut un GPU ou une puce graphique intégrée avec un pilote fonctionnel ; la plupart des puces Intel, AMD et NVIDIA de la dernière décennie ont un encodeur H.264 matériel.",
   "faq2_q": "Obs Lite est-il une alternative plus légère à OBS Studio ?",
   "faq2_a": "Pour enregistrer, oui. Obs Lite a la même disposition qu'OBS Studio (aperçu, Sources, Mixeur audio, Commandes) et ses termes, mais il ne fait qu'enregistrer : pas de streaming, de scènes ni de plugins. En échange, son Flatpak pèse {{N:4.2}} Mo contre 225 Mo, et il utilise moins de mémoire. Pour streamer ou créer des scènes, OBS Studio est le bon outil.",
   "faq3_q": "Obs Lite est-il fait par le projet OBS ?",

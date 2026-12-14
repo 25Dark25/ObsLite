@@ -170,7 +170,7 @@
   "faq_kicker": "FAQ",
   "faq_title": "Fragen und Antworten.",
   "faq1_q": "Welcher Bildschirmrekorder ist der beste für einen schwachen PC?",
-  "faq1_a": "Einer, der das Kodieren der Grafikkarte überlässt und nichts mitschleppt, was du nicht nutzt. Genau dafür ist Obs Lite gemacht: Es nimmt mit dem Hardware-Encoder der GPU auf (NVENC, Quick Sync, AMF oder VA-API), ist ein {{MSI_SIZE}}-Download und braucht mit laufender Vorschau etwa 100 MB Speicher. Nötig ist eine GPU oder integrierte Grafik mit funktionierendem Treiber; fast alle Grafikchips von Intel, AMD und NVIDIA aus dem letzten Jahrzehnt haben einen H.264-Hardware-Encoder.",
+  "faq1_a": "Einer, der das Kodieren der Grafikkarte überlässt und nichts mitschleppt, was du nicht nutzt. Genau dafür ist Obs Lite gemacht: Es nimmt mit dem Hardware-Encoder der GPU auf (NVENC, Quick Sync, AMF oder VA-API), ist ein {{MSI_SIZE}}-Download und braucht mit laufender Vorschau etwa 80 MB Speicher. Nötig ist eine GPU oder integrierte Grafik mit funktionierendem Treiber; fast alle Grafikchips von Intel, AMD und NVIDIA aus dem letzten Jahrzehnt haben einen H.264-Hardware-Encoder.",
   "faq2_q": "Ist Obs Lite eine leichtere Alternative zu OBS Studio?",
   "faq2_a": "Zum Aufnehmen, ja. Obs Lite hat denselben Aufbau wie OBS Studio (Vorschau, Quellen, Audiomixer, Steuerung) und die Begriffe von OBS, nimmt aber nur auf: kein Streaming, keine Szenen, keine Plugins. Dafür ist sein Flatpak {{N:4.2}} MB groß statt 225 MB, und es braucht weniger Speicher. Wer streamt oder Szenen baut, ist mit OBS Studio richtig.",
   "faq3_q": "Wird Obs Lite vom OBS-Projekt entwickelt?",

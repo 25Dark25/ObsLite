@@ -49,6 +49,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.9.11" date="2026-12-14">
+      <description>
+        <p>Experimental macOS support, built from source with one Terminal command. Obs Lite uses less memory and CPU: on Windows the preview pictures are made small on the graphics card, the picture is turned into the encoder's format by shaders, Obs Lite writes the MP4 files itself (a saved replay no longer leaves memory held), and the audio meters rest while another window covers Obs Lite. Fixes: the webcam is in a recording from its first frame; a screenshot that cannot be written no longer leaves a partial file; a recording no longer overwrites a file created after its name was chosen; on Linux, the camera list no longer sometimes waits forever.</p>
+      </description>
+    </release>
     <release version="0.9.10" date="2026-12-12">
       <description>
         <p>A Stretch to 16:9 checkbox for a source narrower than 16:9, and two more recording quality presets. Obs Lite uses less CPU: the preview no longer redraws a screen where nothing moves, the webcam costs much less, and on Windows no preview is made while another window covers Obs Lite. Fixes: closing Obs Lite while a recording is being saved waits for the save; settings that cannot be read, or damaged ones that cannot be set aside, are no longer saved over; push-to-talk keeps working after its hotkey is changed; Settings no longer saves a hotkey with the Super key as one without it; the Settings page names follow the chosen language; on Windows, starting Obs Lite again brings back the open window instead of a second copy.</p>

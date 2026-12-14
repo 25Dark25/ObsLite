@@ -170,7 +170,7 @@
   "faq_kicker": "Preguntas frecuentes",
   "faq_title": "Preguntas, respondidas.",
   "faq1_q": "¿Cuál es el mejor grabador de pantalla para un PC de bajos recursos?",
-  "faq1_a": "Uno que deje la codificación a la tarjeta gráfica y no cargue nada que no uses. Obs Lite está hecho justo para eso: graba con el codificador por hardware de la GPU (NVENC, Quick Sync, AMF o VA-API), pesa {{MSI_SIZE}} de descarga y usa unos 100 MB de memoria con la vista previa en marcha. Necesita una GPU o gráficos integrados con su driver funcionando; casi todos los gráficos Intel, AMD y NVIDIA de la última década tienen un codificador H.264 por hardware.",
+  "faq1_a": "Uno que deje la codificación a la tarjeta gráfica y no cargue nada que no uses. Obs Lite está hecho justo para eso: graba con el codificador por hardware de la GPU (NVENC, Quick Sync, AMF o VA-API), pesa {{MSI_SIZE}} de descarga y usa unos 80 MB de memoria con la vista previa en marcha. Necesita una GPU o gráficos integrados con su driver funcionando; casi todos los gráficos Intel, AMD y NVIDIA de la última década tienen un codificador H.264 por hardware.",
   "faq2_q": "¿Es Obs Lite una alternativa más ligera a OBS Studio?",
   "faq2_a": "Para grabar, sí. Obs Lite tiene la misma distribución que OBS Studio (vista previa, Fuentes, Mezclador de audio, Controles) y usa las palabras de OBS, pero solo graba: sin streaming, escenas ni plugins. A cambio, su Flatpak pesa {{N:4.2}} MB frente a 225 MB, y usa menos memoria. Si haces streaming o montas escenas, OBS Studio es la herramienta adecuada.",
   "faq3_q": "¿Obs Lite está hecho por el proyecto OBS?",

@@ -170,7 +170,7 @@
   "faq_kicker": "FAQ",
   "faq_title": "Questions, answered.",
   "faq1_q": "What is the best screen recorder for a low-end PC?",
-  "faq1_a": "One that hands the encoding to the graphics card and carries nothing you don't use. Obs Lite was made for exactly that: it records with the GPU's hardware encoder (NVENC, Quick Sync, AMF or VA-API), is a {{MSI_SIZE}} download, and uses about 100 MB of memory with the preview running. It needs a GPU or integrated graphics with a working driver; most Intel, AMD and NVIDIA graphics from the last decade have a hardware H.264 encoder.",
+  "faq1_a": "One that hands the encoding to the graphics card and carries nothing you don't use. Obs Lite was made for exactly that: it records with the GPU's hardware encoder (NVENC, Quick Sync, AMF or VA-API), is a {{MSI_SIZE}} download, and uses about 80 MB of memory with the preview running. It needs a GPU or integrated graphics with a working driver; most Intel, AMD and NVIDIA graphics from the last decade have a hardware H.264 encoder.",
   "faq2_q": "Is Obs Lite a lighter alternative to OBS Studio?",
   "faq2_a": "For recording, yes. Obs Lite has the same layout as OBS Studio (preview, Sources, Audio Mixer, Controls) and uses OBS's wording, but it only records: no streaming, scenes or plugins. In exchange, its Flatpak is {{N:4.2}} MB against 225 MB, and it uses less memory. If you stream or build scenes, OBS Studio is the right tool.",
   "faq3_q": "Is Obs Lite made by the OBS Project?",
