@@ -2,12 +2,12 @@
 //! Reading a whole screen back and averaging it on the CPU took most of the capture thread's time
 //! (about 7 ms a picture for 1920x1080 on an Intel GPU).
 
-use windows::Win32::Graphics::Direct3D::{D3D_FEATURE_LEVEL_10_0, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
+use windows::Win32::Graphics::Direct3D::{D3D_FEATURE_LEVEL_10_0, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D11_SRV_DIMENSION_TEXTURE2D};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_IMMUTABLE,
+    D3D11_MAPPED_SUBRESOURCE, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_SUBRESOURCE_DATA, D3D11_TEX2D_SRV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_IMMUTABLE,
     D3D11_USAGE_STAGING, D3D11_VIEWPORT, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread,
-    ID3D11PixelShader, ID3D11RenderTargetView, ID3D11Texture2D, ID3D11VertexShader,
+    ID3D11PixelShader, ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::core::Interface;
@@ -161,6 +161,9 @@ pub struct Shrinker {
     ps: ID3D11PixelShader,
     /// The output picture, its CPU-readable copy and the sizes, for one pair of sizes.
     sized: Option<Sized>,
+    /// The last picture read and the view it is read through, kept while the same picture comes
+    /// again (a duplication's always does) instead of made for every preview picture.
+    source: Option<(ID3D11Texture2D, ID3D11ShaderResourceView)>,
 }
 
 struct Sized {
@@ -182,7 +185,7 @@ impl Shrinker {
             device.CreateVertexShader(VS, None, Some(&mut vs)).ok()?;
             device.CreatePixelShader(PS, None, Some(&mut ps)).ok()?;
         }
-        Some(Self { device: device.clone(), vs: vs?, ps: ps?, sized: None })
+        Some(Self { device: device.clone(), vs: vs?, ps: ps?, sized: None, source: None })
     }
 
     pub fn is_for(&self, device: &ID3D11Device) -> bool {
@@ -200,9 +203,21 @@ impl Shrinker {
             self.sized = None;
             self.sized = Some(self.make_sized(sizes)?);
         }
+        if self.source.as_ref().is_none_or(|(t, _)| t != texture) {
+            self.source = None;
+            // The format given, not left to the driver: an older Intel driver read the picture as
+            // two bytes a pixel now and then (half the screen, twice as wide, wrong colours).
+            let desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                ViewDimension: D3D11_SRV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1 } },
+            };
+            let mut view = None;
+            unsafe { self.device.CreateShaderResourceView(texture, Some(&desc), Some(&mut view))? };
+            self.source = Some((texture.clone(), view.ok_or_else(windows::core::Error::empty)?));
+        }
         let s = self.sized.as_ref().expect("made above");
-        let mut source = None;
-        unsafe { self.device.CreateShaderResourceView(texture, None, Some(&mut source))? };
+        let source = self.source.as_ref().map(|(_, view)| view.clone());
         let lock = context.cast::<ID3D11Multithread>()?;
         unsafe {
             // The encoder's threads use the same context while recording: none of its calls may
@@ -371,6 +386,22 @@ mod tests {
                 let cpu = crate::capture::downscale(&bgra, (source.0 as usize, source.1 as usize), source.0 as usize * 4, (output.0 as usize, output.1 as usize));
                 assert_eq!(gpu, cpu, "{source:?} to {output:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_same_picture_read_again_gives_its_new_pixels() {
+        for (device, context) in devices() {
+            let mut shrinker = Shrinker::new(&device).expect("runs Direct3D 10 shaders");
+            let (w, h) = (64u32, 36u32);
+            let (texture, desc) = picture(&device, (w, h), &[10, 20, 30, 255].repeat((w * h) as usize));
+            let first = shrinker.shrink(&context, &texture, &desc, (16, 9)).unwrap();
+            assert_eq!(first[..4], [30, 20, 10, 255]);
+            // Drawn into again, as a duplication's picture is: its view is kept, the pixels are new.
+            let again = [200u8, 100, 50, 255].repeat((w * h) as usize);
+            unsafe { context.UpdateSubresource(&texture, 0, None, again.as_ptr().cast(), w * 4, 0) };
+            let second = shrinker.shrink(&context, &texture, &desc, (16, 9)).unwrap();
+            assert_eq!(second, [50u8, 100, 200, 255].repeat(16 * 9));
         }
     }
 }
