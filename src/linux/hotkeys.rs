@@ -234,13 +234,14 @@ fn without_a_key<'a>(proposed: &[&'a str], answer: &[(&str, &str)]) -> Vec<&'a s
 }
 
 /// Whether an event of shortcut `id` at `time` is newer than the last one passed on for it, and
-/// so is passed on. Presses and releases come in two streams, and a quick tap can have both
+/// so is passed on. For push-to-talk, a release wins a tie. Presses and releases
+/// come in two streams, and a quick tap can have both
 /// waiting at once, in either order: a release overtaken by its press would keep Mic/Aux on.
-fn in_order(last: &mut HashMap<String, Duration>, id: &str, time: Duration) -> bool {
-    if last.get(id).is_some_and(|&newest| time < newest) {
+fn in_order(last: &mut HashMap<String, (Duration, bool)>, id: &str, time: Duration, down: bool) -> bool {
+    if last.get(id).is_some_and(|&(newest, was_down)| time < newest || (time == newest && !was_down && down && matches!(id, crate::hotkeys::PUSH_TO_TALK | crate::hotkeys::PUSH_TO_TALK_2))) {
         return false;
     }
-    last.insert(id.to_owned(), time);
+    last.insert(id.to_owned(), (time, down));
     true
 }
 
@@ -280,7 +281,7 @@ async fn listen(state: &State, generation: u64, shortcuts: Vec<NewShortcut>, pro
     // Until a newer binding replaces this one (and closes its session): waiting for the next
     // activation alone kept the thread, and the stream, until the next shortcut press.
     while let Either::Left((Some((id, time, down)), _)) = select(events.next(), Superseded { state, generation }).await {
-        if !state.enabled.load(Ordering::Acquire) || !in_order(&mut last, &id, time) {
+        if !state.enabled.load(Ordering::Acquire) || !in_order(&mut last, &id, time, down) {
             continue;
         }
         let index = state.ids.lock().unwrap().iter().position(|known| *known == id);
@@ -370,11 +371,25 @@ mod tests {
     fn a_release_overtaken_by_its_press_is_dropped() {
         let mut last = HashMap::new();
         // A tap whose release came out of its stream first: the late press is older, dropped.
-        assert!(in_order(&mut last, "push-to-talk", Duration::from_millis(120)));
-        assert!(!in_order(&mut last, "push-to-talk", Duration::from_millis(100)));
+        assert!(in_order(&mut last, "push-to-talk", Duration::from_millis(120), false));
+        assert!(!in_order(&mut last, "push-to-talk", Duration::from_millis(100), true));
         // The next press is newer; another shortcut keeps its own order.
-        assert!(in_order(&mut last, "push-to-talk", Duration::from_millis(300)));
-        assert!(in_order(&mut last, "record", Duration::from_millis(50)));
+        assert!(in_order(&mut last, "push-to-talk", Duration::from_millis(300), true));
+        assert!(in_order(&mut last, "record", Duration::from_millis(50), true));
+    }
+
+    #[test]
+    fn a_release_wins_over_a_press_with_the_same_timestamp() {
+        let mut last = HashMap::new();
+        let time = Duration::from_millis(120);
+        assert!(in_order(&mut last, crate::hotkeys::PUSH_TO_TALK, time, false));
+        assert!(!in_order(&mut last, crate::hotkeys::PUSH_TO_TALK, time, true));
+        assert!(in_order(&mut last, crate::hotkeys::PUSH_TO_TALK_2, time, true));
+        assert!(in_order(&mut last, crate::hotkeys::PUSH_TO_TALK_2, time, false));
+        assert!(in_order(&mut last, crate::hotkeys::PUSH_TO_TALK, time + Duration::from_millis(1), true));
+        // Other actions act only on press, so an equally timed press must still reach them.
+        assert!(in_order(&mut last, "record", time, false));
+        assert!(in_order(&mut last, "record", time, true));
     }
 
     #[test]

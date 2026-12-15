@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Linux, a quick push-to-talk tap whose press and release share a timestamp no longer leaves the microphone on.
+
 - The webcam is in a recording from its first frame. It used to come only with the camera's next
   picture after the recording started, so the first frame or two (up to 33 ms with a 30 fps
   webcam) showed the screen alone.
