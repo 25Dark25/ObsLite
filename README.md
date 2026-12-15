@@ -18,11 +18,12 @@ follows OBS Studio, so OBS users find everything where they expect it.
 
 | Windows | Idle (preview + audio) | Recording 1080p60 + audio |
 |---|---|---|
-| Private memory | ~80 MB | ~110 MB |
+| Private memory | ~80 MB | ~200 MB |
 | CPU (16 threads) | ~0.3 % | ~1.5 % |
 
 Measured on Windows 11 on a laptop with an RTX 4060 GPU, encoding on its Intel integrated GPU
-(Quick Sync), without a webcam; your numbers will vary. About 15 MB of the recording figure is the
+(Quick Sync), without a webcam, idle on a still screen and recording with the window open; your
+numbers will vary. About 15 MB of the recording figure is the
 converted frames the encoder is reading; if it briefly falls behind, up to about 22 MB more is set
 aside so that it does not drop frames.
 
@@ -43,9 +44,9 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 
 | | Obs Lite | OBS Studio |
 |---|---|---|
-| Linux Flatpak: download / installed | 4.2 MB / 13.4 MB | 225 MB / 593 MB |
-| Linux, idle: memory / CPU (one core) | 115 MB / 3.5 % | 279 MB / 5.2 % |
-| Linux, recording 1080p60: memory / CPU (one core) | 225 MB / 11 % | 294 MB / 9 % |
+| Windows installer: download / on disk | 3.3 MB / 8.3 MB | 185 MB / 588 MB |
+| Windows, idle: memory / CPU (one core) | 89 MB / 3.2 % | 238 MB / 15.7 % |
+| Windows, recording 1080p60: memory / CPU (one core) | 198 MB / 19 % | 477 MB / 18 % |
 | Record the screen or a window, with desktop audio and microphone | ✓ | ✓ |
 | Replay buffer | ✓ | ✓ |
 | Recording kept after a crash | ✓ (fragmented MP4, repaired at the next start) | ✓ (MKV, or hybrid MP4) |
@@ -58,11 +59,15 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Formats | H.264 + AAC in MP4 | H.264, HEVC, AV1… in MP4, MKV, MOV… |
 | Interface languages | 11 | many |
 
-The sizes are OBS Studio 33.0 from Flathub (2026-10-27) and Obs Lite 0.9.11 (2026-12-14), both on
-the same runtime (`org.freedesktop.Platform` 26.08), measured with `flatpak info`. Memory and CPU were
-measured on 2026-10-29 on the laptop above, Obs Lite built from `main`: both showing and then
-recording the whole screen with its audio, with VA-API on the Intel GPU at 12 Mbit/s, a keyframe
-every 2 s and no B-frames. Recording, OBS takes a little less CPU; Obs Lite less memory.
+Measured on 2026-12-14 on the Windows laptop above (Intel Core i7-13620H), Obs Lite 0.9.11 and
+OBS Studio 33.0.3, 3 runs each, alternating: the private memory and CPU time of all of each app's
+processes over 15 s, with the window open and a window changing colour on the screen, desktop
+audio on, idle with the preview and then recording the whole 1920×1080 screen at 60 fps, 12 Mbit/s,
+a keyframe every 2 s and no B-frames. OBS Studio renders on the RTX 4060 and records with NVENC,
+its default on this laptop (its Quick Sync encoder does not start here: `MFX_ERR_NOT_FOUND`); Obs
+Lite records with Quick Sync on the Intel GPU that drives the screen. The sizes are the installers
+and the files each puts on disk (for OBS Studio, its portable zip unpacked). Obs Lite uses less
+than half the memory and much less CPU idle; recording, about the same CPU.
 
 > **Status: early (0.9.11).** Obs Lite has been tested on Windows on a single machine
 > (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in a virtual machine (Ubuntu
