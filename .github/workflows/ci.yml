@@ -19,13 +19,16 @@ env:
 jobs:
   # Pull requests that change only text (*.md), docs/ (pictures for the README) or site/ (the
   # website, published by pages.yml) cannot change what the jobs below check, so those jobs are
-  # skipped there. Pushes to main and runs by hand always run everything.
+  # skipped there. The macOS jobs are also skipped for pull requests that change only what the
+  # macOS build does not use (Windows or Linux code, the MSI, the Flatpak, other workflows,
+  # GitHub's forms). Pushes to main and runs by hand always run everything.
   changes:
     name: changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       code: ${{ steps.files.outputs.code }}
+      mac: ${{ steps.files.outputs.mac }}
     steps:
       # A pull request is checked out as its merge commit; its first parent is the base branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,12 +36,13 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Anything besides text, docs/ and site/?
+      - name: Anything besides text, docs/ and site/? Anything the macOS build uses?
         id: files
         env:
           EVENT: ${{ github.event_name }}
         run: |
           code=false
+          mac=false
           if [ "$EVENT" = pull_request ]; then
             # Without renames, a file moved into docs/ also counts where it came from. An empty
             # list counts as code too.
@@ -49,11 +53,21 @@ jobs:
                 *.md | docs/* | site/*) ;;
                 *) code=true ;;
               esac
+              # Anything not listed here counts for macOS, ci.yml included.
+              case "$f" in
+                *.md | docs/* | site/* | src/win/* | src/linux/* | installer/* | packaging/flatpak/*) ;;
+                .github/ISSUE_TEMPLATE/* | .github/signpath/* | .github/dependabot.yml) ;;
+                .github/workflows/ci.yml) mac=true ;;
+                .github/workflows/*) ;;
+                *) mac=true ;;
+              esac
             done <<< "$files"
           else
             code=true
+            mac=true
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
@@ -100,7 +114,7 @@ jobs:
   macos:
     name: macos (${{ matrix.toolchain }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.mac == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
@@ -170,7 +184,7 @@ jobs:
   macos-deny:
     name: cargo-deny (macos)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.mac == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
