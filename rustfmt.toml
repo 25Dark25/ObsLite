@@ -1,0 +1,3 @@
+# Obs Lite is not formatted with rustfmt: this keeps `cargo fmt` and format-on-save from
+# reformatting it. Please do not reformat code you do not change.
+disable_all_formatting = true
