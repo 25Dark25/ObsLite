@@ -2262,6 +2262,10 @@ impl App {
                     if ui.add(ok.min_size(vec2(90.0, 26.0))).clicked() {
                         decision = Some(true);
                     }
+                    // The version, the same in every language, in the row's free space on the left.
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.label(RichText::new(concat!("Obs Lite ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
+                    });
                 });
             });
         if response.should_close() && decision.is_none() && !capturing {
