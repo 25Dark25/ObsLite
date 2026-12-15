@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- On Windows, the preview could show stripes of wrong colours while recording at another size
-  than the source's on some Intel graphics (seen with an older Iris Xe driver; the recording was
-  fine) (#305). The preview picture is now drawn with all of its settings sent to the driver
-  again each time, after anything the video encoder left waiting.
+- On Windows, the preview could show stripes of wrong colours while recording on some Intel
+  graphics (seen with an older Iris Xe driver: half the screen, twice as wide; the recording was
+  fine) (#305). The preview now reads the captured picture through one view made with its format
+  given, kept while the same picture comes again, instead of a new one for every preview picture,
+  and draws with all of its settings sent to the driver again each time.
 
 ## [0.9.11] - 2026-12-14
 
