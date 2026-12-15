@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the preview could show stripes of wrong colours while recording at another size
+  than the source's on some Intel graphics (seen with an older Iris Xe driver; the recording was
+  fine) (#305). The preview picture is now drawn with all of its settings sent to the driver
+  again each time, after anything the video encoder left waiting.
+
 ## [0.9.11] - 2026-12-14
 
 ### Added

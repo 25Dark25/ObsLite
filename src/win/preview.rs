@@ -208,6 +208,12 @@ impl Shrinker {
             // The encoder's threads use the same context while recording: none of its calls may
             // come between these.
             lock.Enter();
+            // What the encoder's video processor queued goes to the graphics card first, and
+            // every setting below reaches the driver again instead of being skipped as unchanged:
+            // after the video processor, an older Intel driver drew this with stale settings
+            // (stripes of wrong colours in the preview while recording).
+            context.Flush();
+            context.ClearState();
             context.IASetInputLayout(None);
             context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             context.VSSetShader(&self.vs, None);
