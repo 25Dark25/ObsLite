@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Settings dialog shows the version of Obs Lite in small text at the bottom left.
+
 ### Fixed
 
 - On Windows, the preview could show stripes of wrong colours while recording on some Intel
