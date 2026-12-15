@@ -32,6 +32,7 @@ const ITEMS: [(&str, TrayCommand); 7] = [
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TrayState {
     pub recording: bool,
+    pub can_pause: bool,
     pub paused: bool,
     pub replay: bool,
     pub language: crate::i18n::Language,
@@ -108,7 +109,7 @@ impl Tray {
         let pause = if state.paused { tr!("Reanudar Grabación", "Resume Recording") } else { tr!("Pausar Grabación", "Pause Recording") };
         self.record.set_text(record);
         self.pause.set_text(pause);
-        self.pause.set_enabled(state.recording);
+        self.pause.set_enabled(state.can_pause);
         let replay = if state.replay {
             tr!("Detener búfer de repetición", "Stop Replay Buffer")
         } else {
@@ -171,5 +172,13 @@ mod tests {
     #[test]
     fn replay_icon_keeps_color_with_half_alpha() {
         assert_eq!(translucent(&[255, 0, 0, 200, 10, 20, 30, 0]), [255, 0, 0, 100, 10, 20, 30, 0]);
+    }
+
+    #[test]
+    fn tray_state_tracks_whether_recording_can_pause() {
+        let preparing = TrayState { recording: true, can_pause: false, paused: false, replay: false, language: crate::i18n::Language::English };
+        let live = TrayState { can_pause: true, ..preparing };
+        assert!(preparing.recording && !preparing.can_pause);
+        assert!(live.can_pause && preparing != live);
     }
 }
