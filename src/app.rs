@@ -1283,6 +1283,7 @@ impl App {
         }
         let state = TrayState {
             recording: self.is_recording(),
+            can_pause: self.is_live(),
             paused: self.is_paused(),
             replay: self.is_replaying(),
             language: i18n::current(),

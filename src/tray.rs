@@ -32,6 +32,7 @@ const ITEMS: [(&str, TrayCommand); 7] = [
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TrayState {
     pub recording: bool,
+    pub can_pause: bool,
     pub paused: bool,
     pub replay: bool,
     pub language: crate::i18n::Language,
@@ -108,7 +109,7 @@ impl Tray {
         let pause = if state.paused { tr!("Reanudar Grabación", "Resume Recording") } else { tr!("Pausar Grabación", "Pause Recording") };
         self.record.set_text(record);
         self.pause.set_text(pause);
-        self.pause.set_enabled(state.recording);
+        self.pause.set_enabled(state.can_pause);
         let replay = if state.replay {
             tr!("Detener búfer de repetición", "Stop Replay Buffer")
         } else {
