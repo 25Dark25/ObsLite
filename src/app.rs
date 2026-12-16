@@ -4787,6 +4787,8 @@ mod tests {
 
     #[test]
     fn clearing_a_waiting_hotkey_cancels_key_capture() {
+        // The names column, and so where the × is, follows the language other tests change.
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let ctx = egui::Context::default();
         let mut app = test_app();
         app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(0) });
