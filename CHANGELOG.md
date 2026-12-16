@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Settings dialog shows the version of Obs Lite in small text at the bottom left.
 
+### Fixed
+
+- Pause Recording in the tray menu stays disabled until the recording can be paused, as the Pause
+  button does. Thanks to @louisdibiasi.
+- Clicking × next to a hotkey that is waiting for a key press now stops the wait, so a later key
+  press is not taken as the new hotkey. Thanks to @louisdibiasi.
+- An audio input that sends an invalid sample (not a number, or infinite) no longer silences the
+  mixed sound for a moment: that sample is made silent. Thanks to @louisdibiasi.
+
 ## [0.9.11] - 2026-12-14
 
 ### Added
