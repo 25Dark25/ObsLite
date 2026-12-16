@@ -123,6 +123,11 @@ impl InputShared {
 
     /// Captured interleaved stereo samples, for the meter and the mixer (denoised if asked).
     pub(crate) fn deliver(&self, mut samples: Vec<f32>) {
+        // A NaN or infinite sample would silence the whole mix in the limiter. Written without a
+        // branch, so the compiler can check several samples at once.
+        for s in &mut samples {
+            *s = if s.is_finite() { *s } else { 0.0 };
+        }
         let mut denoiser = self.denoiser.lock().unwrap();
         if self.denoise.load(Ordering::Relaxed) {
             samples = denoiser.get_or_insert_with(Denoiser::new).process(&samples);
@@ -596,5 +601,25 @@ mod tests {
         // Six oldest samples dropped, then four consumed.
         assert_eq!(out[0], 6.0);
         assert_eq!(a.buffer.lock().unwrap().len(), MAX_LATENCY);
+    }
+
+    #[test]
+    fn non_finite_samples_are_sanitized_to_silence() {
+        let shared = InputShared::new(1.0, None);
+        shared.deliver(vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.25]);
+        assert_eq!(shared.stereo_peaks(), (0.0, 0.25));
+        let buf: Vec<f32> = shared.buffer.lock().unwrap().iter().copied().collect();
+        assert_eq!(buf, vec![0.0, 0.0, 0.0, 0.25]);
+    }
+
+    #[test]
+    fn non_finite_input_does_not_silence_or_poison_the_mix() {
+        let shared = Arc::new(InputShared::new(1.0, None));
+        shared.deliver(vec![f32::INFINITY, 0.5, 0.5, 0.5]);
+        let mut out = Vec::new();
+        mix_block(&[shared], 4, &mut out, &mut [Backlog::default()]);
+        let mut limiter = Limiter::new();
+        limiter.process(&mut out);
+        assert_eq!(out, [0.0, 0.5, 0.5, 0.5]);
     }
 }

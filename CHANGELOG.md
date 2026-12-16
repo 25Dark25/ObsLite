@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pause Recording in the tray menu stays disabled until the recording can be paused, as the Pause
+  button does. Thanks to @louisdibiasi.
+- Clicking × next to a hotkey that is waiting for a key press now stops the wait, so a later key
+  press is not taken as the new hotkey. Thanks to @louisdibiasi.
+- An audio input that sends an invalid sample (not a number, or infinite) no longer silences the
+  mixed sound for a moment: that sample is made silent. Thanks to @louisdibiasi.
 - On Windows, the preview could show stripes of wrong colours while recording, and the recording
   could stutter, on some Intel graphics (seen with an Iris Xe and an older driver, with HDR off)
   (#305). The screen was sometimes handed over in a 16-bit HDR format that Obs Lite read as 8-bit.
