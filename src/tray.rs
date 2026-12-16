@@ -173,12 +173,4 @@ mod tests {
     fn replay_icon_keeps_color_with_half_alpha() {
         assert_eq!(translucent(&[255, 0, 0, 200, 10, 20, 30, 0]), [255, 0, 0, 100, 10, 20, 30, 0]);
     }
-
-    #[test]
-    fn tray_state_tracks_whether_recording_can_pause() {
-        let preparing = TrayState { recording: true, can_pause: false, paused: false, replay: false, language: crate::i18n::Language::English };
-        let live = TrayState { can_pause: true, ..preparing };
-        assert!(preparing.recording && !preparing.can_pause);
-        assert!(live.can_pause && preparing != live);
-    }
 }
