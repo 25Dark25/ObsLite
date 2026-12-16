@@ -3305,11 +3305,15 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
         }
         if ui.add_enabled(slot.is_some(), Button::new("×")).on_hover_text(tr!("Quitar", "Clear")).clicked() {
             *slot = None;
+            if waiting {
+                *capturing = None;
+                ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
+            }
         }
         if add && ui.button("+").on_hover_text(tr!("Añadir otra combinación", "Add another combination")).clicked() {
             added = true;
         }
-        if waiting {
+        if waiting && *capturing == Some(row) {
             let mut wait = match ui.data(|d| d.get_temp::<KeyWait>(waited_on)) {
                 Some(wait) if wait.row == row => wait,
                 _ => KeyWait { row, ..Default::default() },
@@ -4780,6 +4784,52 @@ mod tests {
         settings_pass(&ctx, &mut app, vec![key(ShiftLeft, true)]);
         settings_pass(&ctx, &mut app, vec![key(ShiftLeft, false)]);
         assert_eq!(app.settings.as_ref().unwrap().draft.hotkeys.push_to_talk.as_deref(), cfg!(windows).then_some("ShiftLeft"));
+    }
+
+    #[test]
+    fn clearing_a_waiting_hotkey_cancels_key_capture() {
+        // The names column, and so where the × is, follows the language other tests change.
+        let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(0) });
+        let frame = eframe::Frame::_new_kittest();
+        let mut clear_pos = None;
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| app.settings_dialog(ui.ctx(), &frame));
+            output.textures_delta.clear();
+            let mut shapes: Vec<egui::Shape> = output.shapes.into_iter().map(|c: egui::epaint::ClippedShape| c.shape).collect();
+            while let Some(shape) = shapes.pop() {
+                match shape {
+                    egui::Shape::Vec(inner) => shapes.extend(inner),
+                    egui::Shape::Text(t) if t.galley.text() == "×" => {
+                        let pos = t.pos + t.galley.rect.center().to_vec2();
+                        if clear_pos.is_none_or(|current: egui::Pos2| pos.y < current.y) {
+                            clear_pos = Some(pos);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let pos = clear_pos.expect("clear button visible");
+        settings_pass(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+            ],
+        );
+        let dialog = app.settings.as_ref().unwrap();
+        assert_eq!(dialog.draft.hotkeys.record, None);
+        assert_eq!(dialog.capturing, None);
+        assert!(ctx.data(|d| d.get_temp::<KeyWait>(egui::Id::unique(KEYS_WAITED_ON))).is_none());
     }
 
     #[test]
