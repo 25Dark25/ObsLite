@@ -36,7 +36,7 @@ gstreamer = "0.25.4"
 gstreamer-app = "0.25.2"
 gstreamer-video = "0.25.4"
 libc = "0.2"
-pollster = "0.4.0"
+pollster = "1.0.3"
 # Already used by the portals' D-Bus crate: a look at a socket without unsafe code.
 socket2 = "0.6.5"
 # StatusNotifierItem over D-Bus, without GTK.
