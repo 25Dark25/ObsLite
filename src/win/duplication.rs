@@ -179,10 +179,10 @@ impl Output {
     }
 }
 
-/// Duplicates `output` in 8-bit BGRA. A screen in HDR, or with Windows' automatic colour
-/// management, is composed in 16-bit floating point, and the older `DuplicateOutput` handed those
-/// pictures on as they were now and then: read as BGRA they showed half the screen, twice as wide,
-/// in wrong colours, and the encoder could not copy them (frames were repeated). `DuplicateOutput1`
+/// Duplicates `output` in 8-bit BGRA. With the older `DuplicateOutput`, some pictures came in
+/// 16-bit floating point now and then (an Intel Iris Xe with an older driver, even with HDR off):
+/// read as BGRA they showed half the screen, twice as wide, in wrong colours, and the encoder
+/// could not copy them (frames were repeated). `DuplicateOutput1`
 /// converts them; it needs the thread to be per-monitor DPI aware, so it is made so for the call.
 /// Where it fails (Windows 10 before 1803), the older call.
 fn duplicate(output: &IDXGIOutput1, device: &ID3D11Device) -> windows::core::Result<IDXGIOutputDuplication> {
