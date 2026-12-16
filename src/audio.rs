@@ -123,10 +123,10 @@ impl InputShared {
 
     /// Captured interleaved stereo samples, for the meter and the mixer (denoised if asked).
     pub(crate) fn deliver(&self, mut samples: Vec<f32>) {
+        // A NaN or infinite sample would silence the whole mix in the limiter. Written without a
+        // branch, so the compiler can check several samples at once.
         for s in &mut samples {
-            if !s.is_finite() {
-                *s = 0.0;
-            }
+            *s = if s.is_finite() { *s } else { 0.0 };
         }
         let mut denoiser = self.denoiser.lock().unwrap();
         if self.denoise.load(Ordering::Relaxed) {
