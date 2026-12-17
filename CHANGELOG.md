@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Settings dialog shows the version of Obs Lite in small text at the bottom left.
 
+### Changed
+
+- On macOS, the webcam uses about 35 MB less memory: a camera that sends pictures wider than 1280
+  pixels (such as the MacBook Air's with Background Replacement on) is scaled down by the system,
+  and each picture is copied into the memory of the one before. Thanks to @DavidsonRafaelK.
+
 ### Fixed
 
 - Pause Recording in the tray menu stays disabled until the recording can be paused, as the Pause
