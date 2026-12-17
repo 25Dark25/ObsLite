@@ -55,7 +55,7 @@ fn access(shared: &CameraShared) -> Result<(), String> {
     )
 }
 
-/// A camera picture as AVFoundation gave it, copied on the camera's thread.
+/// A camera picture as AVFoundation gave it, handed to the capture loop, which copies it.
 struct Picture(CFRetained<CVPixelBuffer>);
 // Pixel buffers may be read from any thread.
 unsafe impl Send for Picture {}
