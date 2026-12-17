@@ -305,6 +305,8 @@ mod tests {
         assert_eq!(smaller_size((1280, 720)), None);
         assert_eq!(smaller_size((640, 480)), None);
         assert_eq!(smaller_size((1921, 1080)), None);
+        // Whole but odd (1280×721).
+        assert_eq!(smaller_size((2560, 1442)), None);
         assert_eq!(smaller_size((0, 0)), None);
     }
 
