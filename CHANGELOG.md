@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for screens of 120 Hz or more. Sizes that H.264 cannot take at 120, such as 4K, are recorded at
   60. Thanks to @n3vzery, and to @OmarIzquierdo727 for the idea.
 - The Settings dialog shows the version of Obs Lite in small text at the bottom left.
+- *Report a bug*, next to the version in Settings, opens a new bug report on GitHub in the browser
+  with the version, how Obs Lite was installed and the system already filled in: the Windows
+  version and graphics cards, the Linux distribution, desktop and session, or the macOS version
+  and Mac model. Nothing is sent until the report is submitted on GitHub.
 
 ### Changed
 

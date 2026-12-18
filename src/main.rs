@@ -13,6 +13,7 @@ mod fmp4;
 mod mp4;
 mod hotkeys;
 mod tray;
+mod report;
 mod update;
 
 #[cfg(target_os = "linux")]

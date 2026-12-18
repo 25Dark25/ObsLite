@@ -203,6 +203,33 @@ fn document_parts(path: &Path) -> Option<(String, PathBuf)> {
     Some((id, parts.as_path().to_owned()))
 }
 
+/// Opens a web page in the default browser, through the desktop's portal (from the sandbox too).
+pub fn open_url(url: &str) {
+    let Ok(uri) = ashpd::Uri::parse(url) else { return };
+    // The desktop may take a moment or ask which application to use; not on the UI thread.
+    thread::spawn(move || {
+        let _ = pollster::block_on(OpenFileRequest::default().send_uri(&uri));
+    });
+}
+
+/// The distribution, desktop and session, for a bug report, such as "Linux Mint 22.3,
+/// X-Cinnamon, x11".
+pub fn system_name() -> String {
+    // In the Flatpak, /etc/os-release is the runtime's; the host's is in /run/host.
+    let release = std::fs::read_to_string("/run/host/os-release").or_else(|_| std::fs::read_to_string("/etc/os-release"));
+    let mut parts = vec![release.ok().and_then(|r| pretty_name(&r)).unwrap_or_else(|| "Linux".to_owned())];
+    for var in ["XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"] {
+        parts.extend(std::env::var(var).ok().filter(|v| !v.is_empty()));
+    }
+    parts.join(", ")
+}
+
+/// The `PRETTY_NAME` of an os-release file.
+fn pretty_name(os_release: &str) -> Option<String> {
+    let value = os_release.lines().find_map(|line| line.strip_prefix("PRETTY_NAME="))?;
+    Some(value.trim().trim_matches(['"', '\'']).to_owned()).filter(|name| !name.is_empty())
+}
+
 /// Linux programs keep their terminal; nothing to do.
 pub fn attach_console() {}
 
@@ -213,6 +240,16 @@ pub fn http_get(_url: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_distributions_name_is_read_from_os_release() {
+        let mint = "NAME=\"Linux Mint\"\nVERSION=\"22.3 (Zena)\"\nPRETTY_NAME=\"Linux Mint 22.3\"\nID=linuxmint\n";
+        assert_eq!(pretty_name(mint).as_deref(), Some("Linux Mint 22.3"));
+        assert_eq!(pretty_name("PRETTY_NAME='Arch Linux'\n").as_deref(), Some("Arch Linux"));
+        assert_eq!(pretty_name("PRETTY_NAME=Debian\n").as_deref(), Some("Debian"));
+        assert_eq!(pretty_name("NAME=Fedora\nPRETTY_NAME=\"\"\n"), None);
+        assert_eq!(pretty_name(""), None);
+    }
 
     #[test]
     fn the_language_list_comes_before_the_locale() {
