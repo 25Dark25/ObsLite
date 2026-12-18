@@ -224,6 +224,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("not available on Linux yet", "пока недоступно в Linux"),
     ("choosing a screen or window was cancelled", "выбор экрана или окна отменён"),
     ("the portal returned no stream", "портал не вернул ни одного потока"),
+    ("this desktop does not offer screen sharing to apps (GNOME and KDE Plasma do)", "это окружение не даёт приложениям доступ к демонстрации экрана (GNOME и KDE Plasma дают)"),
+    ("this desktop does not offer them to apps", "это окружение не предоставляет их приложениям"),
     ("the replay buffer is still empty", "буфер повтора ещё пуст"),
     ("no frame was encoded", "не закодировано ни одного кадра"),
     ("{} (what was recorded until then is in '{}')", "{} (записанное до этого момента находится в «{}»)"),
