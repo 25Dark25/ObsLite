@@ -3261,6 +3261,8 @@ fn apply_theme(ctx: &egui::Context) {
     v.widgets.active.bg_stroke = Stroke::new(1.0, PRIMARY);
     ctx.set_visuals(v);
     ctx.global_style_mut(|style| {
+        // egui's small text is 9 px, hard to read in the status bar and the notes; body text is 12.5.
+        style.text_styles.insert(egui::TextStyle::Small, FontId::proportional(11.0));
         style.spacing.item_spacing = vec2(6.0, 4.0);
         style.spacing.button_padding = vec2(10.0, 4.0);
         style.spacing.interact_size.y = 24.0;
