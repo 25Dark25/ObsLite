@@ -87,7 +87,7 @@ than half the memory and much less CPU idle; recording, about the same CPU.
   one, the Windows software encoder takes over (more CPU). Tested: Intel Quick Sync, and the
   software encoder.
 - Linux: Flatpak, PipeWire and a desktop with the screen-sharing portal (GNOME, KDE Plasma and
-  most Wayland desktops). Tested: GNOME 50 on Wayland with the x264 software encoder, and COSMIC
+  most Wayland desktops; not Cinnamon, MATE or Xfce, as on Linux Mint). Tested: GNOME 50 on Wayland with the x264 software encoder, and COSMIC
   (Pop!_OS 24.04) with Intel VA-API.
 - macOS: experimental, built from source only (see [Development](#development)), with no signed
   app. Tested only on macOS 27 on Apple silicon; see [macOS](#macos-experimental) for what was
@@ -344,7 +344,11 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
 - Linux: a folder outside *Videos* can only be chosen with *Browse*, which grants access to it.
 - Linux: tested on GNOME in a virtual machine without a GPU, where the window is drawn in
   software (about 6 % of a CPU core while idle and silent, more while the meters move), and on
-  COSMIC with Intel VA-API. KDE Plasma, X11, AMD and recording with NVENC have not been tested.
+  COSMIC with Intel VA-API. KDE Plasma, GNOME on X11, AMD and recording with NVENC have not been
+  tested.
+- Cinnamon, MATE and Xfce (Linux Mint and others) have no screen-sharing or global-shortcuts
+  portal, so Obs Lite cannot capture the screen or use hotkeys there; the status bar says so.
+  Seen on Linux Mint 22.3 Cinnamon in a virtual machine.
 - COSMIC (Pop!_OS 24.04): its screen-sharing portal crashes now and then (a COSMIC bug).
   Obs Lite shares the screen again by itself; a recording keeps going, with the picture frozen
   for under a second. COSMIC has no global-shortcuts portal yet, so hotkeys do not work there (the

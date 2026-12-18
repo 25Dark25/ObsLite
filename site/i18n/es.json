@@ -166,7 +166,7 @@
   "req_win_1": "Windows 10 (versión 2004 o posterior) o Windows 11, de 64 bits.",
   "req_win_2": "Una GPU con su driver funcionando: NVIDIA, Intel o AMD. Sin codificador por hardware, se usa el codificador por software de Windows (más CPU).",
   "req_linux_1": "Flatpak y PipeWire, en x86_64.",
-  "req_linux_2": "Un escritorio con el portal para compartir pantalla: GNOME, KDE Plasma y la mayoría de escritorios Wayland. Funciona en Wayland y X11.",
+  "req_linux_2": "Un escritorio con el portal para compartir pantalla: GNOME, KDE Plasma y la mayoría de escritorios Wayland. Funciona en Wayland y X11. Cinnamon, MATE y Xfce (como en Linux Mint) no lo tienen.",
   "faq_kicker": "Preguntas frecuentes",
   "faq_title": "Preguntas, respondidas.",
   "faq1_q": "¿Cuál es el mejor grabador de pantalla para un PC de bajos recursos?",

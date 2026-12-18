@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS, the webcam uses about 35 MB less memory: a camera that sends pictures wider than 1280
   pixels (such as the MacBook Air's with Background Replacement on) is scaled down by the system,
   and each picture is copied into the memory of the one before. Thanks to @DavidsonRafaelK.
+- On Linux desktops that cannot share the screen with apps, such as Cinnamon, MATE and Xfce
+  (Linux Mint), the status bar says so in plain words instead of "A portal frontend implementing
+  org.freedesktop.portal.ScreenCast was not found". The same for global hotkeys.
 
 ### Fixed
 

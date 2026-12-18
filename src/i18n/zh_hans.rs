@@ -203,6 +203,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("not available on Linux yet", "Linux 上暂不可用"),
     ("choosing a screen or window was cancelled", "已取消选择屏幕或窗口"),
     ("the portal returned no stream", "门户未返回任何流"),
+    ("this desktop does not offer screen sharing to apps (GNOME and KDE Plasma do)", "此桌面环境不向应用提供屏幕共享（GNOME 和 KDE Plasma 提供）"),
+    ("this desktop does not offer them to apps", "此桌面环境不向应用提供"),
     ("the replay buffer is still empty", "回放缓存仍为空"),
     ("no frame was encoded", "没有编码任何帧"),
     ("{} (what was recorded until then is in '{}')", "{}（此前录制的内容在“{}”）"),

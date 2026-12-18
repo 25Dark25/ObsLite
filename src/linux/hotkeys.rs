@@ -18,6 +18,7 @@ use futures_util::StreamExt;
 use futures_util::future::{Either, select};
 
 use crate::hotkeys::Binding;
+use crate::i18n::tr;
 
 /// Whether `key` can be part of a global hotkey.
 pub fn supports(key: Key) -> bool {
@@ -160,7 +161,10 @@ impl GlobalHotkeys {
     /// Checks that the desktop offers the portal; `on_key` gets the index (in the last `bind`)
     /// of a shortcut and whether it was pressed (`true`) or let go.
     pub fn new(on_key: impl Fn(usize, bool) + Send + Sync + 'static) -> Result<Self, String> {
-        pollster::block_on(Portal::new()).map_err(|e| e.to_string())?;
+        pollster::block_on(Portal::new()).map_err(|e| match e {
+            ashpd::Error::PortalNotFound(_) => tr!("este escritorio no se los ofrece a las apps", "this desktop does not offer them to apps").to_owned(),
+            e => e.to_string(),
+        })?;
         Ok(Self {
             state: Arc::new(State {
                 generation: AtomicU64::new(0),
