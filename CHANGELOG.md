@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   press is not taken as the new hotkey. Thanks to @louisdibiasi.
 - An audio input that sends an invalid sample (not a number, or infinite) no longer silences the
   mixed sound for a moment: that sample is made silent. Thanks to @louisdibiasi.
+- On Windows, thin coloured lines keep their colour in recordings: a red line one pixel wide in
+  some columns showed grey, and the left edge of a red shape was darker than its right. Each
+  2x2 block's colour is now the average of all four pixels, not of the left two.
 
 ## [0.9.11] - 2026-12-14
 

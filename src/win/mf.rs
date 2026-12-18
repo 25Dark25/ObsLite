@@ -978,9 +978,10 @@ mod tests {
     }
 
     /// The shaders give the picture the video processor gave, on a picture of every colour next to
-    /// every other: the same but for rounding. Chroma only on an Intel card, whose processor the
-    /// shaders take chroma as; other makers' may filter it otherwise. Skipped where there is no
-    /// GPU video processor (a CI runner, for one) or the shaders are not used.
+    /// every other: the same but for rounding. Its pixels come in equal pairs side by side, where
+    /// the shaders' average of each block and the left column an Intel card's processor takes
+    /// agree; chroma only on an Intel card, as other makers' may filter it otherwise. Skipped where
+    /// there is no GPU video processor (a CI runner, for one) or the shaders are not used.
     #[test]
     fn the_shaders_draw_what_the_video_processor_drew() {
         use super::super::nv12::{noise, read};
@@ -988,7 +989,10 @@ mod tests {
         unsafe {
             let Some((device, canvas, ours)) = gpu(SIZE) else { return };
             let (width, height) = (SIZE.0 as usize, SIZE.1 as usize);
-            let bgra = noise(SIZE);
+            let mut bgra = noise(SIZE);
+            for pair in bgra.as_chunks_mut::<8>().0 {
+                pair.copy_within(0..4, 4);
+            }
             device.GetImmediateContext().unwrap().UpdateSubresource(&canvas, 0, None, bgra.as_ptr().cast(), SIZE.0 * 4, 0);
             if !matches!(ours.by, By::Shaders(_)) {
                 eprintln!("skipped, no shaders on this card");
