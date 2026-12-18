@@ -168,7 +168,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   regular MP4.
 - **Constant frame rate** (30, 60 or 120 fps), suitable for video editors. When the screen does not
   change the last frame is repeated; when the machine falls behind, slots are skipped and reported
-  as dropped frames.
+  as dropped frames. 120 is for screens of 120 Hz or more; sizes that H.264 cannot take at 120,
+  such as 4K, are recorded at 60.
 - **Pause and resume** without gaps: paused time never reaches the file, in video or audio.
 - **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in Settings › Output) in memory, already
   encoded, and *Save Replay* writes them to a new MP4 (`Replay 2026-10-18 17-43-13.mp4`, or

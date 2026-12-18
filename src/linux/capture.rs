@@ -196,13 +196,14 @@ impl Handler {
         };
         let input = if is_region { area } else { crate::config::canvas_size(rec.stretch_16_9, area) };
         let output = rec.resolution.apply(input);
+        let fps = crate::config::fitting_fps(self.fps, output);
         let settings = EncoderSettings {
             origin,
             area,
             input,
             output,
-            fps: self.fps,
-            bitrate: rec.quality.bitrate(output.0, output.1, self.fps),
+            fps,
+            bitrate: rec.quality.bitrate(output.0, output.1, fps),
             audio: rec.audio,
             overlay: rec.overlay,
             stretch_16_9: rec.stretch_16_9,

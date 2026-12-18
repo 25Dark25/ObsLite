@@ -56,6 +56,17 @@ const MAX_FRAME_WIDTH: u32 = 3840;
 /// The most macroblocks H.264 level 5.1/5.2 allows in a frame.
 const MAX_MACROBLOCKS: u32 = 36864;
 
+/// The most macroblocks a second H.264 level 5.2 allows.
+const MAX_MACROBLOCKS_PER_SECOND: u64 = 2_073_600;
+
+/// The frame rate an `output`-sized recording gets: the one asked for, or 60 when more than
+/// 60 would go over what H.264 level 5.2 takes (4K at 120). Hardware encoders can refuse a
+/// larger level, and the software one is then used. Up to 60 nothing changes.
+pub fn fitting_fps(fps: u32, (width, height): (u32, u32)) -> u32 {
+    let per_frame = u64::from(width.div_ceil(16)) * u64::from(height.div_ceil(16));
+    if fps <= 60 || per_frame * u64::from(fps) <= MAX_MACROBLOCKS_PER_SECOND { fps } else { 60 }
+}
+
 /// The tallest a 16:9 frame goes while staying within that: 3840x2160 is 32400
 /// macroblocks, and the Microsoft software encoder and some AMD encoders stop at
 /// 4096x2304, so 3840x2160 stays under both.
@@ -729,6 +740,18 @@ mod tests {
         assert_eq!(Quality::Low.bitrate(640, 360, 30), 1_500_000); // clamped
         let rates: Vec<u32> = Quality::ALL.iter().map(|q| q.bitrate(1920, 1080, 60)).collect();
         assert_eq!(rates, [6_000_000, 9_000_000, 12_000_000, 18_000_000, 24_000_000], "the presets are not in order of size");
+        assert_eq!(Quality::Medium.bitrate(1920, 1080, 120), 24_000_000);
+    }
+
+    #[test]
+    fn fps_over_60_drops_to_60_where_h264_cannot_take_it() {
+        assert_eq!(fitting_fps(120, (1920, 1080)), 120);
+        assert_eq!(fitting_fps(120, (2560, 1440)), 120);
+        assert_eq!(fitting_fps(120, (3440, 1440)), 60, "19,350 macroblocks a frame");
+        assert_eq!(fitting_fps(120, (3840, 2160)), 60);
+        // Up to 60 nothing changes, even where 60 is already over (a 3840x2400 display).
+        assert_eq!(fitting_fps(60, (3840, 2400)), 60);
+        assert_eq!(fitting_fps(30, (5120, 2880)), 30);
     }
 
     #[test]
