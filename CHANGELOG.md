@@ -9,7 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 120 fps can be chosen in Settings › Video › Common FPS Values, next to 30 and 60. It is meant
+  for screens of 120 Hz or more. Sizes that H.264 cannot take at 120, such as 4K, are recorded at
+  60. Thanks to @n3vzery, and to @OmarIzquierdo727 for the idea.
 - The Settings dialog shows the version of Obs Lite in small text at the bottom left.
+
+### Changed
+
+- On macOS, the webcam uses about 35 MB less memory: a camera that sends pictures wider than 1280
+  pixels (such as the MacBook Air's with Background Replacement on) is scaled down by the system,
+  and each picture is copied into the memory of the one before. Thanks to @DavidsonRafaelK.
 
 ### Fixed
 
@@ -19,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   press is not taken as the new hotkey. Thanks to @louisdibiasi.
 - An audio input that sends an invalid sample (not a number, or infinite) no longer silences the
   mixed sound for a moment: that sample is made silent. Thanks to @louisdibiasi.
+- Recordings on Windows say in the H.264 video itself, not only in the MP4 around it, that their
+  colours are BT.709. A player that reads only the video had to guess, and one that guessed the
+  formula of SD video showed pure red about a tenth darker than on screen.
+- On Windows, thin coloured lines keep their colour in recordings: a red line one pixel wide in
+  some columns showed grey, and the left edge of a red shape was darker than its right. Each
+  2x2 block's colour is now the average of all four pixels, not of the left two.
 - On Windows, the preview could show stripes of wrong colours while recording, and the recording
   could stutter, on some Intel graphics (seen with an Iris Xe and an older driver, with HDR off)
   (#305). The screen was sometimes handed over in a 16-bit HDR format that Obs Lite read as 8-bit.

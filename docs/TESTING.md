@@ -43,6 +43,7 @@ cargo test --locked
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
 | `win::mf::start_codes_become_lengths` | Windows: H.264 from the encoder, NAL units after 3- and 4-byte start codes and zeros at the end, becomes each NAL unit after its length, as MP4 keeps it; data that does not start with a start code is not taken apart. |
 | `win::mf::the_decoder_configuration_holds_the_parameter_sets` | Windows: the `avcC` written for the video holds the SPS and PPS of a keyframe, with the chroma format and bit depths for High profile and without them for Main; a frame without both gives none. |
+| `win::mf::the_sps_says_the_colours_are_bt709` | Windows: Quick Sync's SPS, which gives the signal type but no colour description, gets BT.709 primaries, transfer and matrix, with the rest kept bit for bit and its emulation prevention byte put back; the same for an SPS without the signal type and one without a VUI. An SPS that says it already, or is cut short, is left as it is; in a keyframe only the SPS changes, and other frames pass untouched. |
 | `win::mf::a_written_recording_plays_back_on_windows` | Windows, skipped without a GPU video processor: 90 frames from the software H.264 encoder and 3 s of AAC, written by our MP4 writer, are read back by Media Foundation's own reader, which decodes all 90 frames and 2.9 to 3.2 s of sound. |
 | `fmp4::half_a_second_of_video_goes_in_each_fragment` | Windows and macOS: the MP4 writer starts with `ftyp` and `moov`, then writes a fragment for each half second of video, with the audio that came with it. |
 | `fmp4::audio_from_before_the_start_is_left_out` | Windows and macOS: audio from before the recording's first keyframe is not written. |
@@ -56,6 +57,11 @@ cargo test --locked
 | `mac::encoder::finishing_the_aac_encoder_keeps_the_last_samples` | macOS: at the end the AAC encoder is given the rest of the samples and hands over what it still holds, so the packets cover every sample. |
 | `mac::encoder::aac_packets_come_timed_from_the_first_sample` | macOS: AudioToolbox encodes PCM given in uneven blocks into AAC packets 1024 samples apart, the encoder's lead placed before time 0. |
 | `mac::encoder::a_frame_is_encoded_as_h264` | macOS: VideoToolbox makes the encoder, which repeats a still picture in GPU memory at the frame rate and hands its H.264 packets to the replay buffer (waited for, not timed, so a slow machine only takes longer). |
+| `mac::camera::wide_cameras_are_scaled_to_1280_keeping_their_shape` | macOS: a camera wider than 1280 is scaled to 1280 wide with its shape kept (1920×1080 to 1280×720), and only when that comes out in whole, even pixels, so that the shape stays the same; smaller cameras are left as they are. |
+| `mac::camera::larger_pictures_than_expected_are_scaled_once` | macOS: when the pictures arrive larger than the active format said (1920×1080 with the 1280×720 format), AVFoundation is asked to scale them to 1280 wide; only for the format's shape, which AVFoundation's header asks for, and each size once at most, so a camera that ignores the request and keeps changing size is not reconfigured over and over. |
+| `mac::camera::larger_pictures_are_left_out_only_while_scaling` | macOS: pictures wider than the size asked for are left out for up to 750 ms after asking, as ones from before the camera was scaled down; not ones at that size, not when nothing was asked for, not after that time (a camera that ignores the request), and never while recording. |
+| `mac::camera::pictures_are_handed_over_at_least_the_gap_apart` | macOS: a 30 fps camera's pictures are handed over at least the preview's gap apart (about 15 a second with a 50 ms gap, 7 to 10 with a 100 ms one), and all of them while recording (no gap). |
+| `mac::camera::spare_buffers_of_another_size_are_not_reused` | macOS: the last picture's buffer is reused for the next only when it holds exactly that picture's size; a larger one (from before the camera was scaled down) or a smaller one is replaced by a new buffer of the exact size. |
 | `mac::capture::a_window_that_does_not_exist_is_not_open` | macOS: a window id that does not exist is not taken for an open window. |
 | `mac::audio::microphones_have_names_and_ids` | macOS: input devices are listed with their name and id; desktop audio has no devices. |
 | `mac::audio::a_block_newer_than_now_counts_as_no_quiet` | macOS: a block of sound stored between reading the clock and reading when the last one came does not underflow the silence check. |
@@ -87,6 +93,7 @@ cargo test --locked
 | `audio::drops_oldest_samples_beyond_latency_bound` | A backed-up input drops its oldest samples instead of drifting. |
 | `config::stretch_to_16_by_9_widens_only_narrower_sources` | Stretch to 16:9 widens any source narrower than 16:9 to the 16:9 frame at its height (including 4:3 and odd sizes), leaves a 16:9 or wider source alone (also a 5120x2880 one), and scales a portrait frame or one wider than 3840 but narrower than 16:9 (4096x2560) down to 3840x2160, the tallest 16:9 frame within the 36864 macroblocks H.264 level 5.1/5.2 allows; off, the frame is the source, never widened. |
 | `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits, and the five are listed from smallest to largest. |
+| `config::fps_over_60_drops_to_60_where_h264_cannot_take_it` | 120 fps stays 120 up to 2560×1440 and drops to 60 for 3440×1440 and 3840×2160, over H.264 level 5.2's macroblocks a second; 30 and 60 never change. |
 | `config::a_quality_this_version_does_not_know_falls_back_to_medium` | A quality preset this version does not know (as an older version sees the newer presets) falls back to Medium without dropping the other settings. |
 | `config::resolution_scales_down_only_and_keeps_aspect` | Output scaling never upscales and keeps even dimensions and aspect ratio. |
 | `config::missing_fields_fall_back_to_defaults` | An old or partial `settings.json` still loads. |
@@ -246,6 +253,38 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-18, Windows 11, Intel UHD with Quick Sync, 1920x1080, release build. Colours: a full-screen
+chart of 18 flat patches (black, greys, white, red, green, blue, cyan, magenta, yellow, a skin
+tone, orange and four darker colours) was recorded with `--selftest` and one frame decoded with
+Media Foundation, both to NV12 and to RGB32 by Windows' own converter. Every patch came back
+within 1 of its screen value (0-255) in each channel, before and after this change. Read as
+BT.601 instead, the same frame is up to 22 off (pure red 233 instead of 255); read as full range,
+up to 20 (black 16, white 235). The MP4's `colr` box said BT.709, limited range, but Quick Sync's
+SPS had no colour description; after this change it gives BT.709 primaries, transfer and matrix
+(1, 1, 1), the same in the `avcC` and in every keyframe. The release exe grew by 8 KB (8,408,576
+to 8,416,768 bytes). Nothing changes per frame: only a keyframe's SPS is rewritten, once every
+2 s.
+
+2026-12-18, Windows 11, Intel UHD with Quick Sync, 1920x1080, release builds of `main` and of this
+change. Chroma is now the average of each 2x2 block instead of the left column of each pair.
+Red crosses with lines 1 to 16 pixels wide, on white and on dark grey, were recorded with
+`--selftest` and shown full screen in VLC 3.0.24; the screen was read back pixel by pixel. Pure red
+(255, 0, 0) on screen showed as follows in VLC, the vertical lines before and after (horizontal
+lines did not change, as the two rows were averaged already):
+
+| Vertical red line | Before | After |
+|---|---|---|
+| 1 pixel wide, odd column | grey (54, 54, 54) | 129, 34, 33 |
+| Left edge of a wider shape, odd column | 104, 40, 40 | 180, 20, 20 |
+| Right of a shape, on dark grey | red (180, 0, 0) spilled one pixel | 106, 11, 11, as on the left |
+
+A one-pixel line still shows darker than on screen: with chroma at half size (4:2:0) a red line
+cannot keep its colour. A test of moving the brightness to make up for the lost colour gave almost
+nothing (a one-pixel line 155, 27, 27 became 170, 43, 43) and was left out. Recording 1080p60 of a
+moving window, 3D engine 5.2-6.2 % before and 5.0-6.4 % after (6 runs each), CPU 459-539 and
+492-536 million cycles a second (4 runs each, in ABBA order): no difference. The release exe grew
+by 1 KB.
 
 2026-12-10, macOS 27.0.1, MacBook Air (M4), Rust 1.99, release builds. Recording now hands
 ScreenCaptureKit's frames to VideoToolbox in GPU memory instead of copying them; CPU is one core,
@@ -1883,3 +1922,25 @@ Obs Lite's memory while recording, sampled every 2 s from 2 s to 28 s into a rec
 above the changing window, 2 runs each alternating, without the window set on top: 0.9.10 249.9 /
 250.7 MB, 0.9.11 178.4 / 178.7 MB. The 0.9.11 release rows above read it after the recording
 stopped.
+
+2026-12-18, 120 fps, Windows 11, the same laptop (screen 1920×1080 at 144 Hz on the Intel UHD
+Graphics), release builds, 8 s self-tests with `fps=120` and `fps=60` alternating, 2 runs each,
+Quick Sync. With the encoder's low latency mode on, as at 60, Quick Sync took only about 68 frames a
+second: 223 of 503 frames were dropped as lagged, all of them in the queue waiting for the encoder,
+and the file came out at 67.6 fps on average. Asking the encoder for speed over quality changed
+little (69.3 fps); with low latency off, no frame was dropped. Low latency is now off above 60 fps
+only:
+
+| Check | 120 fps | 60 fps |
+|---|---|---|
+| Still screen: frames in the file, lagged | 884 in 7.37 s, 120.0 fps; 0 lagged | 440 in 7.33 s, 60.0 fps; 0 lagged |
+| A window changing colour every 30 ms over the screen | 881 in 7.34 s, 120.0 fps; 0 lagged; MP4 832 KB | 441 in 7.35 s, 60.0 fps; 0 lagged; MP4 771 KB |
+| CPU time of the whole self-test (start-up included), still / changing | 1.20, 2.11 s / 1.69, 2.11 s | 1.14, 1.36 s / 1.22, 1.61 s |
+| Peak memory | 153–157 MB | 137–141 MB |
+| Slices in the 120 fps file | I and P only (a keyframe every 2 s), no B slices, no reordering | |
+| Executable | 8,409,088 bytes (`main`: 8,408,064) | |
+| Automated tests and clippy | 243 passed (five ignored) on Windows; clippy clean | |
+
+Not verified: NVIDIA and AMD encoders at 120 fps (the screen is on the Intel GPU, so its encoder is
+the one used here), a screen faster than 60 Hz on Linux or macOS, and a 4K or 3440×1440 recording
+at 120 fps, which is recorded at 60 by `config::fitting_fps`.
