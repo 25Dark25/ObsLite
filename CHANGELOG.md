@@ -34,10 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, thin coloured lines keep their colour in recordings: a red line one pixel wide in
   some columns showed grey, and the left edge of a red shape was darker than its right. Each
   2x2 block's colour is now the average of all four pixels, not of the left two.
-- The Linux Flatpak works again on systems with an xdg-dbus-proxy older than 0.1.6, such as
-  Linux Mint 22, Ubuntu 24.04 and Debian 12. Since 0.8.0 the preview stayed black with "D-Bus
-  handshake failed": the proxy cut off the connection to the desktop, so no screen, camera or
-  shortcut could be asked for.
+- The Linux Flatpak reaches the desktop again on systems with an xdg-dbus-proxy older than
+  0.1.6, such as Ubuntu 24.04, Debian 12 and Linux Mint 22. Since 0.8.0 the preview stayed black
+  with "D-Bus handshake failed": the proxy cut off the connection to the desktop, so no screen,
+  camera or shortcut could be asked for.
 
 ## [0.9.11] - 2026-12-14
 
