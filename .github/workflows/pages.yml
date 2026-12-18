@@ -1,7 +1,8 @@
 name: Website
 
 # Publishes site/ to GitHub Pages. When a release is published it starts a run on main, so the
-# download buttons always point at the latest release's files.
+# download buttons always point at the latest release's files. Every 5 hours it rebuilds the site so
+# the star count next to the GitHub button stays current, and deploys only when the page changed.
 on:
   push:
     branches: [main]
@@ -9,6 +10,8 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+  schedule:
+    - cron: '23 */5 * * *'
 
 permissions:
   contents: read
@@ -43,6 +46,8 @@ jobs:
     if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      same: ${{ steps.compare.outputs.same }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,14 +56,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: sh site/build.sh _site
+      - name: Compare with the live site
+        id: compare
+        if: github.event_name == 'schedule'
+        run: |
+          if curl -fsS "$SITE" | cmp -s - _site/index.html; then
+            echo "same=true" >> "$GITHUB_OUTPUT"
+            echo "The live site is up to date."
+          fi
       - name: Add the IndexNow key
+        if: steps.compare.outputs.same != 'true'
         run: echo "$INDEXNOW_KEY" > "_site/$INDEXNOW_KEY.txt"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.compare.outputs.same != 'true'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: needs.build.outputs.same != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -73,8 +89,10 @@ jobs:
 
   # Tells Bing, Yandex, Seznam and the other IndexNow search engines that the pages changed, so they
   # recrawl them now instead of on their own schedule. A failure here leaves the website deployed.
+  # Not after a scheduled run: a new star count is no reason to recrawl.
   indexnow:
     needs: deploy
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
