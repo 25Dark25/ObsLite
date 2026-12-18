@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   press is not taken as the new hotkey. Thanks to @louisdibiasi.
 - An audio input that sends an invalid sample (not a number, or infinite) no longer silences the
   mixed sound for a moment: that sample is made silent. Thanks to @louisdibiasi.
+- Recordings on Windows say in the H.264 video itself, not only in the MP4 around it, that their
+  colours are BT.709. A player that reads only the video had to guess, and one that guessed the
+  formula of SD video showed pure red about a tenth darker than on screen.
 
 ## [0.9.11] - 2026-12-14
 
