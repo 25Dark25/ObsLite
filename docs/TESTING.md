@@ -43,6 +43,7 @@ cargo test --locked
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
 | `win::mf::start_codes_become_lengths` | Windows: H.264 from the encoder, NAL units after 3- and 4-byte start codes and zeros at the end, becomes each NAL unit after its length, as MP4 keeps it; data that does not start with a start code is not taken apart. |
 | `win::mf::the_decoder_configuration_holds_the_parameter_sets` | Windows: the `avcC` written for the video holds the SPS and PPS of a keyframe, with the chroma format and bit depths for High profile and without them for Main; a frame without both gives none. |
+| `win::mf::the_sps_says_the_colours_are_bt709` | Windows: Quick Sync's SPS, which gives the signal type but no colour description, gets BT.709 primaries, transfer and matrix, with the rest kept bit for bit and its emulation prevention byte put back; the same for an SPS without the signal type and one without a VUI. An SPS that says it already, or is cut short, is left as it is; in a keyframe only the SPS changes, and other frames pass untouched. |
 | `win::mf::a_written_recording_plays_back_on_windows` | Windows, skipped without a GPU video processor: 90 frames from the software H.264 encoder and 3 s of AAC, written by our MP4 writer, are read back by Media Foundation's own reader, which decodes all 90 frames and 2.9 to 3.2 s of sound. |
 | `fmp4::half_a_second_of_video_goes_in_each_fragment` | Windows and macOS: the MP4 writer starts with `ftyp` and `moov`, then writes a fragment for each half second of video, with the audio that came with it. |
 | `fmp4::audio_from_before_the_start_is_left_out` | Windows and macOS: audio from before the recording's first keyframe is not written. |
@@ -252,6 +253,18 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-18, Windows 11, Intel UHD with Quick Sync, 1920x1080, release build. Colours: a full-screen
+chart of 18 flat patches (black, greys, white, red, green, blue, cyan, magenta, yellow, a skin
+tone, orange and four darker colours) was recorded with `--selftest` and one frame decoded with
+Media Foundation, both to NV12 and to RGB32 by Windows' own converter. Every patch came back
+within 1 of its screen value (0-255) in each channel, before and after this change. Read as
+BT.601 instead, the same frame is up to 22 off (pure red 233 instead of 255); read as full range,
+up to 20 (black 16, white 235). The MP4's `colr` box said BT.709, limited range, but Quick Sync's
+SPS had no colour description; after this change it gives BT.709 primaries, transfer and matrix
+(1, 1, 1), the same in the `avcC` and in every keyframe. The release exe grew by 8 KB (8,408,576
+to 8,416,768 bytes). Nothing changes per frame: only a keyframe's SPS is rewritten, once every
+2 s.
 
 2026-12-18, Windows 11, Intel UHD with Quick Sync, 1920x1080, release builds of `main` and of this
 change. Chroma is now the average of each 2x2 block instead of the left column of each pair.

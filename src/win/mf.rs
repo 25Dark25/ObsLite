@@ -434,7 +434,8 @@ impl H264 {
             output.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))?;
             output.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             output.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
-            // Signalled in the stream, so players do not have to guess the colours.
+            // Signalled in the stream, so players do not have to guess the colours (where an
+            // encoder leaves it out, `bt709_sps` puts it in).
             output.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
             output.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
             output.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
@@ -513,13 +514,14 @@ impl H264 {
     /// NAL units come each after its length, as MP4 keeps them.
     pub fn pull(&self) -> Result<Option<Packet>> {
         let repack = |stream: &[u8]| {
-            let units = nal_units(stream);
-            if self.avcc.get().is_none()
-                && let Some(avcc) = avc_config(&units)
-            {
-                let _ = self.avcc.set(avcc);
-            }
-            length_prefixed(stream, &units)
+            with_bt709(&nal_units(stream), |units| {
+                if self.avcc.get().is_none()
+                    && let Some(avcc) = avc_config(units)
+                {
+                    let _ = self.avcc.set(avcc);
+                }
+                length_prefixed(stream, units)
+            })
         };
         match unsafe { pull(&self.mft, self.provides_samples, repack)? } {
             Pulled::Packet(packet) => Ok(Some(packet)),
@@ -557,7 +559,7 @@ impl H264 {
             None => unsafe { self.mft.GetOutputCurrentType(0) }
                 .and_then(|t| unsafe { blob(&t, &MF_MT_MPEG_SEQUENCE_HEADER) })
                 .ok()
-                .and_then(|header| avc_config(&nal_units(&header)))
+                .and_then(|header| with_bt709(&nal_units(&header), avc_config))
                 .ok_or("the H.264 encoder gave no SPS and PPS")?,
         };
         Ok(Format::Video { width: self.size.0, height: self.size.1, avcc })
@@ -649,6 +651,207 @@ fn avc_config(units: &[&[u8]]) -> Option<Vec<u8>> {
         avcc.extend([0xFC | 1, 0xF8, 0xF8, 0]);
     }
     Some(avcc)
+}
+
+/// `f` of `units` with every SPS among them saying BT.709 (see `bt709_sps`). Only a keyframe
+/// has one, so other frames are passed on as they are.
+fn with_bt709<R>(units: &[&[u8]], f: impl FnOnce(&[&[u8]]) -> R) -> R {
+    let tagged: Vec<(usize, Vec<u8>)> =
+        units.iter().enumerate().filter(|(_, u)| u[0] & 0x1F == 7).filter_map(|(i, u)| Some((i, bt709_sps(u)?))).collect();
+    if tagged.is_empty() {
+        return f(units);
+    }
+    let mut units: Vec<&[u8]> = units.to_vec();
+    for (i, sps) in &tagged {
+        units[*i] = sps;
+    }
+    f(&units)
+}
+
+/// `sps` (an SPS NAL unit) also saying that its colours are BT.709 (primaries, transfer and
+/// matrix), or `None` if it says so already or cannot be read. The output type asks the encoder
+/// for this, but Quick Sync leaves it out of the stream: the MP4's `colr` box still says it,
+/// but a player that reads only the stream guesses, and one that guesses the formula of SD
+/// video shows pure red about a tenth darker than on screen.
+fn bt709_sps(sps: &[u8]) -> Option<Vec<u8>> {
+    // The payload without the bytes that keep start codes out of it.
+    let (mut rbsp, mut zeros) = (Vec::with_capacity(sps.len()), 0);
+    for &b in sps.get(1..)? {
+        if zeros >= 2 && b == 3 {
+            zeros = 0;
+            continue;
+        }
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+        rbsp.push(b);
+    }
+    let mut r = Bits { data: &rbsp, at: 0 };
+    let profile = r.bits(8)?;
+    r.bits(16)?; // constraint flags and level
+    r.ue()?; // seq_parameter_set_id
+    if matches!(profile, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135) {
+        let chroma = r.ue()?;
+        if chroma == 3 {
+            r.bit()?;
+        }
+        r.ue()?; // bit depths
+        r.ue()?;
+        r.bit()?;
+        if r.bit()? == 1 {
+            for list in 0..if chroma == 3 { 12 } else { 8 } {
+                if r.bit()? == 1 {
+                    let (mut last, mut next) = (8, 8);
+                    for _ in 0..if list < 6 { 16 } else { 64 } {
+                        if next != 0 {
+                            next = (last + r.se()? + 256) % 256;
+                        }
+                        if next != 0 {
+                            last = next;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    r.ue()?; // log2_max_frame_num
+    match r.ue()? {
+        0 => drop(r.ue()?),
+        1 => {
+            r.bit()?;
+            r.se()?;
+            r.se()?;
+            for _ in 0..r.ue()? {
+                r.se()?;
+            }
+        }
+        _ => {}
+    }
+    r.ue()?; // max_num_ref_frames
+    r.bit()?;
+    r.ue()?; // size in macroblocks
+    r.ue()?;
+    if r.bit()? == 0 {
+        r.bit()?;
+    }
+    r.bit()?;
+    if r.bit()? == 1 {
+        for _ in 0..4 {
+            r.ue()?; // cropping
+        }
+    }
+    // video_format 5 (unspecified), limited range, then the colour description: BT.709's
+    // primaries, transfer and matrix (1 each).
+    const SIGNAL: [(u32, u32); 4] = [(5, 3), (0, 1), (1, 1), (0x01_01_01, 24)];
+    // The bit at `skip` is replaced by `insert`.
+    let (at, mut insert) = (r.at, Vec::new());
+    let skip = if r.bit()? == 0 {
+        // No VUI: one with only the signal type, all else absent.
+        insert.extend([(1, 1), (0, 1), (0, 1), (1, 1)]);
+        insert.extend(SIGNAL);
+        insert.extend([(0, 1); 6]); // chroma location, timing, two HRDs, picture structure, bitstream restriction
+        at
+    } else {
+        if r.bit()? == 1 && r.bits(8)? == 255 {
+            r.bits(32)?; // sample aspect ratio
+        }
+        if r.bit()? == 1 {
+            r.bit()?; // overscan
+        }
+        let signal = r.at;
+        if r.bit()? == 0 {
+            insert.push((1, 1));
+            insert.extend(SIGNAL);
+            signal
+        } else {
+            r.bits(4)?; // video_format and full range, kept
+            let described = r.at;
+            if r.bit()? == 1 {
+                return None;
+            }
+            insert.extend([(1, 1), SIGNAL[3]]);
+            described
+        }
+    };
+    // The rest is copied up to the stop bit, which is written again after it.
+    let last = rbsp.iter().rposition(|&b| b != 0)?;
+    let stop = last * 8 + 7 - rbsp[last].trailing_zeros() as usize;
+    if stop <= skip {
+        return None;
+    }
+    let mut out = Writer::default();
+    let copy = |out: &mut Writer, from: usize, to: usize| (from..to).for_each(|i| out.put(u32::from(rbsp[i / 8] >> (7 - i % 8) & 1), 1));
+    copy(&mut out, 0, skip);
+    insert.iter().for_each(|&(value, n)| out.put(value, n));
+    copy(&mut out, skip + 1, stop);
+    out.put(1, 1);
+    while !out.bits.is_multiple_of(8) {
+        out.put(0, 1);
+    }
+    // Header byte, then the payload with start codes kept out of it again.
+    let (mut nal, mut zeros) = (vec![sps[0]], 0);
+    for &b in &out.bytes {
+        if zeros >= 2 && b <= 3 {
+            nal.push(3);
+            zeros = 0;
+        }
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+        nal.push(b);
+    }
+    Some(nal)
+}
+
+/// Reads an H.264 payload bit by bit.
+struct Bits<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl Bits<'_> {
+    fn bit(&mut self) -> Option<u32> {
+        let bit = self.data.get(self.at / 8)? >> (7 - self.at % 8) & 1;
+        self.at += 1;
+        Some(u32::from(bit))
+    }
+
+    fn bits(&mut self, n: u32) -> Option<u32> {
+        (0..n).try_fold(0, |value, _| Some(value << 1 | self.bit()?))
+    }
+
+    /// An unsigned Exp-Golomb number.
+    fn ue(&mut self) -> Option<u32> {
+        let mut zeros = 0;
+        while self.bit()? == 0 {
+            zeros += 1;
+            if zeros > 31 {
+                return None;
+            }
+        }
+        Some((1u32 << zeros) - 1 + self.bits(zeros)?)
+    }
+
+    /// A signed Exp-Golomb number.
+    fn se(&mut self) -> Option<i64> {
+        let k = i64::from(self.ue()?);
+        Some(if k & 1 == 1 { (k + 1) / 2 } else { -(k / 2) })
+    }
+}
+
+/// Writes bits, the first one highest.
+#[derive(Default)]
+struct Writer {
+    bytes: Vec<u8>,
+    bits: usize,
+}
+
+impl Writer {
+    fn put(&mut self, value: u32, n: u32) {
+        for i in (0..n).rev() {
+            if self.bits.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            *self.bytes.last_mut().expect("just pushed") |= ((value >> i & 1) as u8) << (7 - self.bits % 8);
+            self.bits += 1;
+        }
+    }
 }
 
 /// The hardware H.264 encoders of one GPU (its adapter), with Media Foundation kept started for
@@ -1083,6 +1286,31 @@ mod tests {
         // A frame without them gives none.
         assert!(avc_config(&[slice]).is_none());
         assert!(avc_config(&[sps]).is_none());
+    }
+
+    #[test]
+    fn the_sps_says_the_colours_are_bt709() {
+        // Quick Sync's SPS for 1920x1080: a VUI with the signal type (limited range) but no
+        // colour description, and an emulation prevention byte (00 00 03).
+        const QUICK_SYNC: &[u8] = &[0x27, 0x64, 0x00, 0x2A, 0xAC, 0x2B, 0x40, 0x3C, 0x01, 0x13, 0xF2, 0xE0, 0x28, 0x10, 0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x07, 0x8E, 0x84, 0x00, 0x04, 0x4A, 0xA0, 0x00, 0x01, 0x12, 0xA8, 0x8B, 0xDE, 0xF8, 0x3B, 0x43, 0x86, 0x54];
+        const TAGGED: &[u8] = &[0x27, 0x64, 0x00, 0x2A, 0xAC, 0x2B, 0x40, 0x3C, 0x01, 0x13, 0xF2, 0xE0, 0x28, 0x40, 0x40, 0x40, 0x50, 0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x07, 0x8E, 0x84, 0x00, 0x04, 0x4A, 0xA0, 0x00, 0x01, 0x12, 0xA8, 0x8B, 0xDE, 0xF8, 0x3B, 0x43, 0x86, 0x54];
+        // The same without the signal type, and without any VUI.
+        const NO_SIGNAL: &[u8] = &[0x27, 0x64, 0x00, 0x2A, 0xAC, 0x2B, 0x40, 0x3C, 0x01, 0x13, 0xF2, 0xE0, 0x22, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x00, 0x03, 0x00, 0xF1, 0xD0, 0x80, 0x00, 0x89, 0x54, 0x00, 0x00, 0x22, 0x55, 0x11, 0x7B, 0xDF, 0x07, 0x68, 0x70, 0xCA, 0x80];
+        const NO_SIGNAL_TAGGED: &[u8] = &[0x27, 0x64, 0x00, 0x2A, 0xAC, 0x2B, 0x40, 0x3C, 0x01, 0x13, 0xF2, 0xE0, 0x2D, 0x40, 0x40, 0x40, 0x50, 0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x07, 0x8E, 0x84, 0x00, 0x04, 0x4A, 0xA0, 0x00, 0x01, 0x12, 0xA8, 0x8B, 0xDE, 0xF8, 0x3B, 0x43, 0x86, 0x54];
+        const NO_VUI: &[u8] = &[0x27, 0x64, 0x00, 0x2A, 0xAC, 0x2B, 0x40, 0x3C, 0x01, 0x13, 0xF2, 0xA0];
+        const NO_VUI_TAGGED: &[u8] = &[0x27, 0x64, 0x00, 0x2A, 0xAC, 0x2B, 0x40, 0x3C, 0x01, 0x13, 0xF2, 0xCD, 0x40, 0x40, 0x40, 0x40, 0x80];
+        assert_eq!(bt709_sps(QUICK_SYNC).as_deref(), Some(TAGGED));
+        assert_eq!(bt709_sps(NO_SIGNAL).as_deref(), Some(NO_SIGNAL_TAGGED));
+        assert_eq!(bt709_sps(NO_VUI).as_deref(), Some(NO_VUI_TAGGED));
+        // Said already, or cut short: left as it is.
+        assert_eq!(bt709_sps(TAGGED), None);
+        assert_eq!(bt709_sps(&QUICK_SYNC[..8]), None);
+        assert_eq!(bt709_sps(&[0x67]), None);
+
+        // In a keyframe only the SPS changes; other frames go through untouched.
+        let (pps, slice) = (&[0x28, 0xEE, 0x3C, 0x80][..], &[0x25, 0x88][..]);
+        assert_eq!(with_bt709(&[QUICK_SYNC, pps, slice], |units| units.concat()), [TAGGED, pps, slice].concat());
+        assert_eq!(with_bt709(&[&[0x21, 0x9A][..]], |units| units.concat()), [0x21, 0x9A]);
     }
 
     /// What the encoders make, written by our MP4 writer, must play on Windows: Media
