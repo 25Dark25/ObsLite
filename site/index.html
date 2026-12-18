@@ -82,7 +82,7 @@ a:hover{text-decoration-color:currentColor}
 .top.scrolled{border-bottom-color:var(--line)}
 .top .wrap{display:flex;align-items:center;gap:28px;height:64px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:17px;letter-spacing:-.01em;text-decoration:none}
-.brand svg{width:28px;height:28px}
+.brand svg{width:28px;height:28px;flex:none}
 .nav{display:flex;gap:22px;margin-left:8px}
 .nav a{color:var(--text-2);text-decoration:none;font-size:15px}
 .nav a:hover{color:var(--text)}
@@ -320,6 +320,15 @@ footer p{margin:0;max-width:44em}
   .ro{padding:22px 14px 20px}
   .why > div{padding:26px 22px}
   .bar{grid-template-columns:74px 1fr}
+}
+@media (max-width:400px){
+  .top .wrap{gap:6px;padding-inline:14px}
+  .brand{gap:8px;font-size:16px}
+  .brand svg{width:24px;height:24px}
+  .top-actions{gap:4px}
+  .top .btn-sm,.top .lang summary{padding-inline:8px}
+  .top .btn-ghost{gap:5px}
+  .gh-stars{gap:3px}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
