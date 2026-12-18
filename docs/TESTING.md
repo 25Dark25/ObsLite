@@ -266,6 +266,26 @@ SPS had no colour description; after this change it gives BT.709 primaries, tran
 to 8,416,768 bytes). Nothing changes per frame: only a keyframe's SPS is rewritten, once every
 2 s.
 
+2026-12-18, Windows 11, Intel UHD with Quick Sync, 1920x1080, release builds of `main` and of this
+change. Chroma is now the average of each 2x2 block instead of the left column of each pair.
+Red crosses with lines 1 to 16 pixels wide, on white and on dark grey, were recorded with
+`--selftest` and shown full screen in VLC 3.0.24; the screen was read back pixel by pixel. Pure red
+(255, 0, 0) on screen showed as follows in VLC, the vertical lines before and after (horizontal
+lines did not change, as the two rows were averaged already):
+
+| Vertical red line | Before | After |
+|---|---|---|
+| 1 pixel wide, odd column | grey (54, 54, 54) | 129, 34, 33 |
+| Left edge of a wider shape, odd column | 104, 40, 40 | 180, 20, 20 |
+| Right of a shape, on dark grey | red (180, 0, 0) spilled one pixel | 106, 11, 11, as on the left |
+
+A one-pixel line still shows darker than on screen: with chroma at half size (4:2:0) a red line
+cannot keep its colour. A test of moving the brightness to make up for the lost colour gave almost
+nothing (a one-pixel line 155, 27, 27 became 170, 43, 43) and was left out. Recording 1080p60 of a
+moving window, 3D engine 5.2-6.2 % before and 5.0-6.4 % after (6 runs each), CPU 459-539 and
+492-536 million cycles a second (4 runs each, in ABBA order): no difference. The release exe grew
+by 1 KB.
+
 2026-12-10, macOS 27.0.1, MacBook Air (M4), Rust 1.99, release builds. Recording now hands
 ScreenCaptureKit's frames to VideoToolbox in GPU memory instead of copying them; CPU is one core,
 by `/usr/bin/time -l` over a 10 s `--selftest` (start-up included) and, steady, from `ps` between
