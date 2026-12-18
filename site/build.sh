@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the website into OUT_DIR: one page per language, with the latest release's version, file
-# sizes and SHA-256 hashes filled in so the download buttons always point at the current files.
+# sizes and SHA-256 hashes filled in so the download buttons always point at the current files,
+# and the repository's star count.
 # Needs `gh` and `perl` (with JSON::PP, part of Perl since 5.14).
 set -eu
 out=${1:?usage: site/build.sh OUT_DIR}
@@ -21,7 +22,10 @@ asset() {
 msi=$(asset windows-x64.msi); MSI_MB=${msi% *} MSI_SHA=${msi#* }
 zip=$(asset portable-windows-x64.zip); ZIP_MB=${zip% *} ZIP_SHA=${zip#* }
 flatpak=$(asset linux-x86_64.flatpak); FLATPAK_MB=${flatpak% *} FLATPAK_SHA=${flatpak#* }
-export VERSION DATE MSI_MB MSI_SHA ZIP_MB ZIP_SHA FLATPAK_MB FLATPAK_SHA
+# Stars shown next to the GitHub button: the exact number below 1000, then 1.2k like GitHub.
+STARS=$(gh api "repos/$repo" --jq .stargazers_count \
+  | awk '{ if ($1 < 1000) print $1; else { s = sprintf("%.1f", $1 / 1000); sub(/\.0$/, "", s); print s "k" } }')
+export VERSION DATE MSI_MB MSI_SHA ZIP_MB ZIP_SHA FLATPAK_MB FLATPAK_SHA STARS
 
 mkdir -p "$out"
 cp "$src/favicon.svg" "$src/apple-touch-icon.png" "$src/og.png" "$src/robots.txt" "$out/"

@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # Writes the website into OUT_DIR: one page per language from index.html and i18n/<code>.json,
 # plus sitemap.xml and llms.txt. Called by build.sh, which passes the release's data in the
-# environment (VERSION, DATE, MSI_MB, ZIP_MB, FLATPAK_MB, MSI_SHA, ZIP_SHA, FLATPAK_SHA).
+# environment (VERSION, DATE, MSI_MB, ZIP_MB, FLATPAK_MB, MSI_SHA, ZIP_SHA, FLATPAK_SHA, STARS).
 #
 # In index.html: {{t:key}} is the text as HTML, {{a:key}} the text for an attribute, {{j:key}} the
 # text as a JavaScript/JSON string, {{N:1.5}} a number with the language's decimal separator.
@@ -16,7 +16,7 @@ use File::Path qw(make_path);
 my $out = shift or die "usage: build.pl OUT_DIR\n";
 my $src = dirname(__FILE__);
 my $site = 'https://25dark25.github.io/ObsLite/';
-my %env = map { $_ => ($ENV{$_} // die "missing $_\n") } qw(VERSION DATE MSI_MB ZIP_MB FLATPAK_MB MSI_SHA ZIP_SHA FLATPAK_SHA);
+my %env = map { $_ => ($ENV{$_} // die "missing $_\n") } qw(VERSION DATE MSI_MB ZIP_MB FLATPAK_MB MSI_SHA ZIP_SHA FLATPAK_SHA STARS);
 
 # Code, folder, hreflang, Open Graph locale, short label for the menu.
 my @langs = (
@@ -135,7 +135,7 @@ JS
         # A no-break space, so "3.1" and "MB" never end up on different lines.
         MSI_SIZE => num($env{MSI_MB}, $dec) . "\x{a0}$t->{mb}", ZIP_SIZE => num($env{ZIP_MB}, $dec) . "\x{a0}$t->{mb}",
         FLATPAK_SIZE => num($env{FLATPAK_MB}, $dec) . "\x{a0}$t->{mb}",
-        MSI_SHA => $env{MSI_SHA}, ZIP_SHA => $env{ZIP_SHA}, FLATPAK_SHA => $env{FLATPAK_SHA},
+        MSI_SHA => $env{MSI_SHA}, ZIP_SHA => $env{ZIP_SHA}, FLATPAK_SHA => $env{FLATPAK_SHA}, STARS => $env{STARS},
         LANG => $hreflang, LANG_KEY => $code, ROOT => $root, CANONICAL => "$site$dir", OG_LOCALE => $locale,
     );
     $page =~ s/\{\{N:(-?[\d.]+)\}\}/num($1, $dec)/ge;
