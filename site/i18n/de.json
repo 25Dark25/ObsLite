@@ -166,7 +166,7 @@
   "req_win_1": "Windows 10 (ab Version 2004) oder Windows 11, 64 Bit.",
   "req_win_2": "Eine GPU mit funktionierendem Treiber: NVIDIA, Intel oder AMD. Ohne Hardware-Encoder übernimmt der Software-Encoder von Windows (mehr CPU).",
   "req_linux_1": "Flatpak und PipeWire, auf x86_64.",
-  "req_linux_2": "Ein Desktop mit Portal zur Bildschirmfreigabe: GNOME, KDE Plasma und die meisten Wayland-Desktops. Läuft unter Wayland und X11.",
+  "req_linux_2": "Ein Desktop mit Portal zur Bildschirmfreigabe: GNOME, KDE Plasma und die meisten Wayland-Desktops. Läuft unter Wayland und X11. Cinnamon, MATE und Xfce (etwa unter Linux Mint) haben es nicht.",
   "faq_kicker": "FAQ",
   "faq_title": "Fragen und Antworten.",
   "faq1_q": "Welcher Bildschirmrekorder ist der beste für einen schwachen PC?",

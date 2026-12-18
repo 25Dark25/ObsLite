@@ -166,7 +166,7 @@
   "req_win_1": "64 位 Windows 10（2004 或更高版本）或 Windows 11。",
   "req_win_2": "驱动正常的显卡：NVIDIA、Intel 或 AMD。没有硬件编码器时，使用 Windows 的软件编码器（CPU 占用更高）。",
   "req_linux_1": "Flatpak 和 PipeWire，x86_64。",
-  "req_linux_2": "带屏幕共享门户的桌面环境：GNOME、KDE Plasma 以及大多数 Wayland 桌面。支持 Wayland 和 X11。",
+  "req_linux_2": "带屏幕共享门户的桌面环境：GNOME、KDE Plasma 以及大多数 Wayland 桌面。支持 Wayland 和 X11。Cinnamon、MATE 和 Xfce（如 Linux Mint）没有此门户。",
   "faq_kicker": "常见问题",
   "faq_title": "常见问题解答。",
   "faq1_q": "低配电脑用什么录屏软件最好？",

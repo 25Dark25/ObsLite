@@ -254,6 +254,15 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-18, Linux Mint 22.3 Cinnamon (X11) in a VirtualBox VM, xdg-dbus-proxy 0.1.5, Flatpak
+1.14.6. The 0.9.11 Flatpak showed "D-Bus handshake failed: Unexpected EOF during handshake" and
+"Invalid message header read" warnings, as reported in #328. The Flatpak of this change, built
+by the release workflow, showed neither: it reached the portals. Screen capture still fails on
+this desktop, for another reason: Cinnamon has no screen-sharing portal (only the XApp and GTK
+portals are installed), so no screen can be asked for. Not verified: a desktop with an
+xdg-dbus-proxy older than 0.1.6 and a screen-sharing portal, such as Ubuntu 24.04 with GNOME. The
+Flatpak bundle shrank from 4,419,480 to 4,221,984 bytes.
+
 2026-12-18, Windows 11, Intel UHD with Quick Sync, 1920x1080, release build. Colours: a full-screen
 chart of 18 flat patches (black, greys, white, red, green, blue, cyan, magenta, yellow, a skin
 tone, orange and four darker colours) was recorded with `--selftest` and one frame decoded with

@@ -166,7 +166,7 @@
   "req_win_1": "64 ビット版の Windows 10（バージョン 2004 以降）または Windows 11。",
   "req_win_2": "ドライバーが動作している GPU（NVIDIA、Intel、AMD）。ハードウェアエンコーダーがない場合は Windows のソフトウェアエンコーダーを使います（CPU 負荷が増えます）。",
   "req_linux_1": "Flatpak と PipeWire（x86_64）。",
-  "req_linux_2": "画面共有ポータルのあるデスクトップ：GNOME、KDE Plasma、ほとんどの Wayland デスクトップ。Wayland と X11 で動作します。",
+  "req_linux_2": "画面共有ポータルのあるデスクトップ：GNOME、KDE Plasma、ほとんどの Wayland デスクトップ。Wayland と X11 で動作します。Cinnamon、MATE、Xfce（Linux Mint など）にはありません。",
   "faq_kicker": "よくある質問",
   "faq_title": "よくある質問。",
   "faq1_q": "低スペックPCに最適な画面録画ソフトは？",

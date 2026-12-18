@@ -166,7 +166,7 @@
   "req_win_1": "64 位元 Windows 10（2004 或更新版本）或 Windows 11。",
   "req_win_2": "驅動程式正常的顯示卡：NVIDIA、Intel 或 AMD。沒有硬體編碼器時，改用 Windows 的軟體編碼器（CPU 使用率較高）。",
   "req_linux_1": "Flatpak 和 PipeWire，x86_64。",
-  "req_linux_2": "具備螢幕分享入口的桌面環境：GNOME、KDE Plasma 以及大多數 Wayland 桌面。支援 Wayland 和 X11。",
+  "req_linux_2": "具備螢幕分享入口的桌面環境：GNOME、KDE Plasma 以及大多數 Wayland 桌面。支援 Wayland 和 X11。Cinnamon、MATE 和 Xfce（如 Linux Mint）沒有此入口。",
   "faq_kicker": "常見問題",
   "faq_title": "常見問題解答。",
   "faq1_q": "低階電腦用什麼螢幕錄影軟體最好？",
