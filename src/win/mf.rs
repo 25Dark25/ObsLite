@@ -414,9 +414,14 @@ impl H264 {
                 let _ = set(&CODECAPI_AVEncCommonMeanBitRate, bitrate);
                 // A keyframe every 2 s: where a replay or a new recording can start.
                 let _ = set(&CODECAPI_AVEncMPVGOPSize, fps * 2);
-                let _ = codec.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
+                // Low latency encodes one frame at a time: Quick Sync on Intel UHD graphics then
+                // takes only about 68 frames a second, so above 60 it is left off.
+                if fps <= 60 {
+                    let _ = codec.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
+                }
                 // Frames come out in the order they are shown: the MP4 writer gives them no
-                // separate decoding times. Low latency already means this for most encoders.
+                // separate decoding times. Low latency already means this for most encoders, and
+                // without it this keeps them in order (checked at 120 fps on Quick Sync).
                 let _ = set(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
             }
 

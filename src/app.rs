@@ -2499,7 +2499,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 combo(ui, "res", &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 200.0);
                 ui.end_row();
                 ui.label(tr!("Valores comunes de FPS", "Common FPS Values"));
-                combo(ui, "fps", &mut c.fps, &[30, 60], |f| f.to_string(), 200.0);
+                combo(ui, "fps", &mut c.fps, &[30, 60, 120], |f| f.to_string(), 200.0);
                 ui.end_row();
                 ui.label(tr!("FPS de la vista previa", "Preview FPS"));
                 combo(ui, "preview_fps", &mut c.preview_fps, &[5, 10, 15, 30], |f| f.to_string(), 200.0);

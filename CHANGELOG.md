@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 120 fps can be chosen in Settings › Video › Common FPS Values, next to 30 and 60. It is meant
+  for screens of 120 Hz or more. Sizes that H.264 cannot take at 120, such as 4K, are recorded at
+  60. Thanks to @n3vzery, and to @OmarIzquierdo727 for the idea.
 - The Settings dialog shows the version of Obs Lite in small text at the bottom left.
 
 ### Changed

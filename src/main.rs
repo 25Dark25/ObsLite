@@ -78,7 +78,7 @@ fn main() -> eframe::Result {
 
 /// Records the first monitor plus system audio without UI, using the same pipeline as the app.
 ///
-/// Usage: `--selftest [seconds] [out.mp4] [pause] [720] [replay] [preview] [shot]`. With `pause`,
+/// Usage: `--selftest [seconds] [out.mp4] [pause] [720] [replay] [preview] [shot] [fps=N]`. With `pause`,
 /// the middle third of the recording is paused, so the file should be one third shorter. With
 /// `replay`, the last 3 s are also saved from the replay buffer, next to `out.mp4` as
 /// `out-replay.mp4`. With `preview`, preview pictures are made as in the app, 5 a second
@@ -86,7 +86,7 @@ fn main() -> eframe::Result {
 /// `out-shot.png` (replacing one from an earlier run). With `region`, a 960×540 region from (480, 270) is recorded; with `webcam`, a
 /// magenta 1280×720 webcam sending 30 pictures a second is scaled into the bottom-right corner, as
 /// in a recording. With `window=TEXT`, the first window whose name has TEXT in it is recorded
-/// instead of the monitor.
+/// instead of the monitor. With `fps=N`, it is recorded at N frames a second instead of 60.
 fn selftest(args: &[String]) -> Result<(), String> {
     let seconds = selftest_seconds(args.first().map(String::as_str));
     let out = args.get(1).map_or_else(|| PathBuf::from("selftest.mp4"), PathBuf::from);
@@ -96,6 +96,10 @@ fn selftest(args: &[String]) -> Result<(), String> {
         Some(a) if a == "preview" => Some(5),
         Some(a) => Some(a["preview=".len()..].parse().ok().filter(|n| (1..=30).contains(n)).ok_or(format!("{a}: 1 to 30"))?),
         None => None,
+    };
+    let fps = match args.iter().find_map(|a| a.strip_prefix("fps=")) {
+        Some(n) => n.parse().ok().filter(|n| (1..=240).contains(n)).ok_or(format!("fps={n}: 1 to 240"))?,
+        None => 60,
     };
     let shot = args.iter().any(|a| a == "shot");
     let region = args.iter().any(|a| a == "region").then_some(config::Region { x: 480, y: 270, width: 960, height: 540 });
@@ -116,7 +120,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
     let session = capture::Session::start(
         capture::SessionOptions {
             source: source.id,
-            fps: 60,
+            fps,
             cursor: true,
             preview_fps: preview.unwrap_or(0),
             record: Some(capture::RecordConfig {

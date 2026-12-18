@@ -629,7 +629,7 @@ impl Sink {
                 // Stretch to 16:9 only applies to the whole source.
                 let input = if is_region { area } else { crate::config::canvas_size(rec.stretch_16_9, area) };
                 let output = rec.resolution.apply(input);
-                let fps = self.flags.fps;
+                let fps = crate::config::fitting_fps(self.flags.fps, output);
                 let created = Encoder::new(
                     device,
                     EncoderSettings {

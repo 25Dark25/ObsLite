@@ -92,6 +92,7 @@ cargo test --locked
 | `audio::drops_oldest_samples_beyond_latency_bound` | A backed-up input drops its oldest samples instead of drifting. |
 | `config::stretch_to_16_by_9_widens_only_narrower_sources` | Stretch to 16:9 widens any source narrower than 16:9 to the 16:9 frame at its height (including 4:3 and odd sizes), leaves a 16:9 or wider source alone (also a 5120x2880 one), and scales a portrait frame or one wider than 3840 but narrower than 16:9 (4096x2560) down to 3840x2160, the tallest 16:9 frame within the 36864 macroblocks H.264 level 5.1/5.2 allows; off, the frame is the source, never widened. |
 | `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits, and the five are listed from smallest to largest. |
+| `config::fps_over_60_drops_to_60_where_h264_cannot_take_it` | 120 fps stays 120 up to 2560×1440 and drops to 60 for 3440×1440 and 3840×2160, over H.264 level 5.2's macroblocks a second; 30 and 60 never change. |
 | `config::a_quality_this_version_does_not_know_falls_back_to_medium` | A quality preset this version does not know (as an older version sees the newer presets) falls back to Medium without dropping the other settings. |
 | `config::resolution_scales_down_only_and_keeps_aspect` | Output scaling never upscales and keeps even dimensions and aspect ratio. |
 | `config::missing_fields_fall_back_to_defaults` | An old or partial `settings.json` still loads. |
@@ -1888,3 +1889,25 @@ Obs Lite's memory while recording, sampled every 2 s from 2 s to 28 s into a rec
 above the changing window, 2 runs each alternating, without the window set on top: 0.9.10 249.9 /
 250.7 MB, 0.9.11 178.4 / 178.7 MB. The 0.9.11 release rows above read it after the recording
 stopped.
+
+2026-12-18, 120 fps, Windows 11, the same laptop (screen 1920×1080 at 144 Hz on the Intel UHD
+Graphics), release builds, 8 s self-tests with `fps=120` and `fps=60` alternating, 2 runs each,
+Quick Sync. With the encoder's low latency mode on, as at 60, Quick Sync took only about 68 frames a
+second: 223 of 503 frames were dropped as lagged, all of them in the queue waiting for the encoder,
+and the file came out at 67.6 fps on average. Asking the encoder for speed over quality changed
+little (69.3 fps); with low latency off, no frame was dropped. Low latency is now off above 60 fps
+only:
+
+| Check | 120 fps | 60 fps |
+|---|---|---|
+| Still screen: frames in the file, lagged | 884 in 7.37 s, 120.0 fps; 0 lagged | 440 in 7.33 s, 60.0 fps; 0 lagged |
+| A window changing colour every 30 ms over the screen | 881 in 7.34 s, 120.0 fps; 0 lagged; MP4 832 KB | 441 in 7.35 s, 60.0 fps; 0 lagged; MP4 771 KB |
+| CPU time of the whole self-test (start-up included), still / changing | 1.20, 2.11 s / 1.69, 2.11 s | 1.14, 1.36 s / 1.22, 1.61 s |
+| Peak memory | 153–157 MB | 137–141 MB |
+| Slices in the 120 fps file | I and P only (a keyframe every 2 s), no B slices, no reordering | |
+| Executable | 8,409,088 bytes (`main`: 8,408,064) | |
+| Automated tests and clippy | 243 passed (five ignored) on Windows; clippy clean | |
+
+Not verified: NVIDIA and AMD encoders at 120 fps (the screen is on the Intel GPU, so its encoder is
+the one used here), a screen faster than 60 Hz on Linux or macOS, and a 4K or 3440×1440 recording
+at 120 fps, which is recorded at 60 by `config::fitting_fps`.

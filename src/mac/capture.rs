@@ -350,12 +350,13 @@ impl Handler {
             None => ((0, 0), (size.0 & !1, size.1 & !1)),
         };
         let output = rec.resolution.apply(input);
+        let fps = crate::config::fitting_fps(self.fps, output);
         let settings = EncoderSettings {
             origin,
             input,
             output,
-            fps: self.fps,
-            bitrate: rec.quality.bitrate(output.0, output.1, self.fps),
+            fps,
+            bitrate: rec.quality.bitrate(output.0, output.1, fps),
             audio: rec.audio,
             overlay: rec.overlay,
         };
