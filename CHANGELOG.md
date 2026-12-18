@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Recording at 120 fps can be chosen in Settings > Video > Common FPS Values, next to 30 and
+  60. Thanks to @OmarIzquierdo727 for the idea.
 - The Settings dialog shows the version of Obs Lite in small text at the bottom left.
 
 ### Changed
