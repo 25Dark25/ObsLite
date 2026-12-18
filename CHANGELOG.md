@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Small text is easier to read: the status bar (CPU, messages, errors, a new version), the notes
+  in Settings and the version there are drawn at 11 pixels instead of 9.
 - On macOS, the webcam uses about 35 MB less memory: a camera that sends pictures wider than 1280
   pixels (such as the MacBook Air's with Background Replacement on) is scaled down by the system,
   and each picture is copied into the memory of the one before. Thanks to @DavidsonRafaelK.

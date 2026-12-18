@@ -286,6 +286,10 @@ moving window, 3D engine 5.2-6.2 % before and 5.0-6.4 % after (6 runs each), CPU
 492-536 million cycles a second (4 runs each, in ABBA order): no difference. The release exe grew
 by 1 KB.
 
+2026-12-18, Windows 11, 1920x1080, release build, in German. Small text at 11 px instead of 9: the
+status bar, the version in Settings and the note under the hotkeys are larger and sharp at 3x;
+the longest hotkey row and the Settings footer still fit, and the status bar keeps its height.
+
 2026-12-10, macOS 27.0.1, MacBook Air (M4), Rust 1.99, release builds. Recording now hands
 ScreenCaptureKit's frames to VideoToolbox in GPU memory instead of copying them; CPU is one core,
 by `/usr/bin/time -l` over a 10 s `--selftest` (start-up included) and, steady, from `ps` between
