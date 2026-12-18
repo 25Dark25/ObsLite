@@ -2267,7 +2267,9 @@ impl App {
                     // and the link to report a bug with it.
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.label(RichText::new(concat!("Obs Lite ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
-                        let report = ui.link(RichText::new(tr!("Reportar un error", "Report a bug")).small());
+                        // Drawn as the status bar's update link is.
+                        let text = RichText::new(tr!("Reportar un error", "Report a bug")).small().color(PRIMARY_LIGHT).underline();
+                        let report = ui.add(egui::Label::new(text).sense(Sense::click()));
                         let hint = tr!(
                             "Abre un informe nuevo en GitHub con la versión y el sistema ya escritos.",
                             "Opens a new report on GitHub with the version and system already filled in."
