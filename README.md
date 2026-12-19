@@ -12,6 +12,22 @@ follows OBS Studio, so OBS users find everything where they expect it.
 > **Obs Lite is an independent project.** It is not affiliated with, endorsed by or sponsored by
 > the OBS Project or OBS Studio. "OBS" and "OBS Studio" are trademarks of their respective owners.
 
+**Contents:** [Obs Lite vs OBS Studio](#obs-lite-vs-obs-studio) ·
+[Requirements](#requirements) ·
+[Quick start](#quick-start) ·
+[Interface](#interface) ·
+[Features](#features) ·
+[Linux](#linux) ·
+[macOS (experimental)](#macos-experimental) ·
+[Configuration](#configuration) ·
+[Known limitations](#known-limitations) ·
+[Verifying a release](#verifying-a-release) ·
+[Code signing policy](#code-signing-policy) ·
+[Development](#development) ·
+[Privacy](#privacy) ·
+[Security](#security) ·
+[License](#license)
+
 ![Obs Lite recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer](docs/images/main-window.png)
 
 ![Start Recording, a few seconds of recording, Stop Recording and the saved file](docs/images/record.gif)
