@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.13] - 2026-12-19
+
 ### Added
 
 - On Linux X11 desktops, such as Cinnamon, MATE and Xfce on Linux Mint, which have no
@@ -14,7 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Display Capture* and read directly, without a dialog, with the pointer. It is the first source
   on a new installation there. Picking *Screen or Window Capture…* on such a desktop says to use
   *Display Capture*. Thanks to @Kura-XXII for asking.
-
 - A *Help* menu next to *File*, with *Check for updates…* (moved there from *File*, on Windows),
   *Report a bug* and the version of Obs Lite.
 - With no source yet, the preview shows a *+ Add Source* button that opens the same menu as the
@@ -50,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pointing hand under the pointer, as links do, instead of the text cursor.
 - On Windows, recording the screen with a larger mouse pointer, set in *Settings › Accessibility ›
   Mouse pointer and touch*, shows the pointer at that size, as on the screen, instead of the
-  standard size. Recording a window already showed it right.
+  standard size. Recording a window already showed it right. Thanks to @xsyanic for reporting it.
 
 ## [0.9.12] - 2026-12-19
 
@@ -966,7 +967,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.12...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.13...HEAD
+[0.9.13]: https://github.com/25Dark25/ObsLite/compare/v0.9.12...v0.9.13
 [0.9.12]: https://github.com/25Dark25/ObsLite/compare/v0.9.11...v0.9.12
 [0.9.11]: https://github.com/25Dark25/ObsLite/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/25Dark25/ObsLite/compare/v0.9.9...v0.9.10
