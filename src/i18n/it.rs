@@ -267,4 +267,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("the source is no longer available", "la sorgente non è più disponibile"),
     ("there is no display", "non c'è nessuno schermo"),
     ("there is no microphone", "non c'è nessun microfono"),
+    ("Report a bug", "Segnala un bug"),
+    ("Opens a new report on GitHub with the version and system already filled in.", "Apre una nuova segnalazione su GitHub con la versione e il sistema già compilati."),
 ];

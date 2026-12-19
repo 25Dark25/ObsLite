@@ -288,6 +288,62 @@ fn quoted(path: &Path) -> OsString {
     arg
 }
 
+/// The Windows version and the graphics cards, for a bug report, such as
+/// "Windows 11 24H2 (build 26100), Intel(R) UHD Graphics + NVIDIA GeForce RTX 4060 Laptop GPU".
+pub fn system_name() -> String {
+    let build: u32 = windows_version_value("CurrentBuildNumber").and_then(|b| b.parse().ok()).unwrap_or(0);
+    // Windows 11 still calls itself Windows 10 in ProductName; its builds start at 22000.
+    let mut name = String::from(if build >= 22000 { "Windows 11" } else { "Windows 10" });
+    if let Some(release) = windows_version_value("DisplayVersion") {
+        name += &format!(" {release}");
+    }
+    if build > 0 {
+        name += &format!(" (build {build})");
+    }
+    let cards = graphics_cards();
+    if !cards.is_empty() {
+        name += &format!(", {}", cards.join(" + "));
+    }
+    name
+}
+
+/// A text value of HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion.
+fn windows_version_value(value: &str) -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::{HSTRING, w};
+    let mut text = [0u16; 64];
+    let mut bytes = std::mem::size_of_val(&text) as u32;
+    let key = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
+    let read = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, &HSTRING::from(value), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut bytes)) };
+    if read.is_err() {
+        return None;
+    }
+    // The size counts the closing nul.
+    let len = (bytes as usize / 2).saturating_sub(1).min(text.len());
+    Some(String::from_utf16_lossy(&text[..len])).filter(|t| !t.is_empty())
+}
+
+/// The names of the graphics cards, without Windows' software renderer.
+fn graphics_cards() -> Vec<String> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return Vec::new() };
+    let mut names: Vec<String> = Vec::new();
+    // Listing stops at the first index with no card.
+    for index in 0.. {
+        let Ok(desc) = (unsafe { factory.EnumAdapters1(index).and_then(|a| a.GetDesc1()) }) else { break };
+        if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+            continue;
+        }
+        let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+        let name = String::from_utf16_lossy(&desc.Description[..len]).trim().to_owned();
+        // A card is listed once per screen output group; the same name twice says nothing more.
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 /// The path as the user should see it; on Windows, the path itself.
 pub fn display_path(path: &Path) -> PathBuf {
     path.to_owned()

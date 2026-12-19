@@ -10,15 +10,12 @@ body:
       placeholder: "X.Y.Z"
     validations:
       required: true
-  - type: dropdown
+  - type: input
     id: install
     attributes:
       label: How it was installed
-      options:
-        - Windows installer (MSI)
-        - Windows portable zip
-        - Linux Flatpak
-        - Built from source
+      description: "One of: Windows installer (MSI), Windows portable zip, Linux Flatpak, Built from source."
+      placeholder: "Windows installer (MSI)"
     validations:
       required: true
   - type: input

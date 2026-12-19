@@ -246,4 +246,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("the source is no longer available", "該來源已無法使用"),
     ("there is no display", "沒有顯示器"),
     ("there is no microphone", "沒有麥克風"),
+    ("Report a bug", "回報問題"),
+    ("Opens a new report on GitHub with the version and system already filled in.", "在 GitHub 上開啟新的回報，版本和系統已填好。"),
 ];

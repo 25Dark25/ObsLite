@@ -95,6 +95,24 @@ pub fn show_in_folder(file: &Path) {
     let _ = Command::new("open").arg("-R").arg(file).spawn().map(reap);
 }
 
+/// Opens a web page in the default browser.
+pub fn open_url(url: &str) {
+    let _ = Command::new("open").arg(url).spawn().map(reap);
+}
+
+/// The macOS version, the Mac's model and its chip, for a bug report, such as
+/// "macOS 26.1, Mac16,12, Apple M4".
+pub fn system_name() -> String {
+    let read = |program: &str, args: &[&str]| {
+        let out = Command::new(program).args(args).output().ok()?;
+        Some(String::from_utf8(out.stdout).ok()?.trim().to_owned()).filter(|text| !text.is_empty())
+    };
+    let mut parts = vec![read("/usr/bin/sw_vers", &["-productVersion"]).map_or_else(|| "macOS".to_owned(), |v| format!("macOS {v}"))];
+    parts.extend(read("/usr/sbin/sysctl", &["-n", "hw.model"]));
+    parts.extend(read("/usr/sbin/sysctl", &["-n", "machdep.cpu.brand_string"]));
+    parts.join(", ")
+}
+
 /// Waits for a helper on a thread of its own, so it does not stay a zombie.
 fn reap(mut child: std::process::Child) {
     std::thread::spawn(move || child.wait());

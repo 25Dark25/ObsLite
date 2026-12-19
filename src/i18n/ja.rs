@@ -264,4 +264,6 @@ pub const TEXT: &[(&str, &str)] = &[
     ("the source is no longer available", "ソースが使用できなくなりました"),
     ("there is no display", "ディスプレイがありません"),
     ("there is no microphone", "マイクがありません"),
+    ("Report a bug", "不具合を報告"),
+    ("Opens a new report on GitHub with the version and system already filled in.", "バージョンとシステムが入力済みの新しい報告を GitHub で開きます。"),
 ];

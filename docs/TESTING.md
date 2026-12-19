@@ -198,6 +198,7 @@ cargo test --locked
 | `linux::camera::row_padding_is_dropped` | Linux only: camera pictures with padded rows are packed, and short buffers are rejected. |
 | `linux::sys::the_first_available_language_in_the_preference_list_is_used` | Linux only: LANGUAGE preferences skip unavailable translations, keep an explicit English or C preference, fall back to English for an entirely unsupported list, and use the base locale for an empty list. |
 | `linux::sys::document_portal_paths_are_recognised` | Linux only: a folder granted through the folder picker (`/run/user/UID/doc/ID/NAME/…`) is recognised, so its real path can be shown; other paths are left alone. |
+| `linux::sys::the_distributions_name_is_read_from_os_release` | Linux only: the bug report's system starts with `PRETTY_NAME` from os-release, with or without quotes; an empty or missing one gives none. |
 | `linux::sys::a_granted_folder_shows_without_a_trailing_slash` | Linux only: that real path is shown as `/home/…/Descargas`, not `/home/…/Descargas/`. |
 | `linux::capture::rows_are_read_where_the_desktop_says_they_are` | Linux only: frames in memory are read with the row offset and stride the desktop gives with the buffer, and a buffer too small for its picture is not read. |
 | `linux::tests::a_call_that_does_not_answer_is_waited_for_a_moment_only` | Linux only: a portal call made from the window is waited for a moment at most. |
@@ -208,6 +209,8 @@ cargo test --locked
 | `update::the_installer_and_its_sha256_are_read_from_the_github_response` | The release's `.msi`, its download link and its SHA-256 are read from GitHub's response. |
 | `update::an_installer_is_offered_only_from_this_repository_with_a_valid_sha256` | No installer is offered for another version's file, a link outside this repository's release downloads (another site, plain http), or a missing, non-SHA-256, short or uppercase digest. |
 | `update::the_latest_installer_is_downloaded_and_checked` | Windows, ignored by default (needs the network; `cargo test the_latest_installer -- --ignored`): the latest release's installer is downloaded and matches its SHA-256; with a wrong SHA-256 it is refused and no file is left to run. |
+| `report::the_link_fills_in_the_forms_fields` | The *Report a bug* link opens the bug report form with the version, how it was installed and the system as URL values: anything but letters, digits and `-._~` is written as %XX of its UTF-8 bytes, so spaces, parentheses, commas, `+`, `&`, `=` and letters of other scripts reach the form as they are. |
+| `report::the_form_has_the_fields_and_names_every_install_kind` | The bug report form has the version, install and system fields as text fields (GitHub fills only those from a link), and its install field names every kind the app can give, this copy's included. |
 | `update::installed_copies_are_told_apart_from_portable_ones` | A copy in `%LOCALAPPDATA%\Programs\obs-lite` (in any letter case) counts as installed, so the update link offers the installer; anywhere else, a subfolder there included, counts as portable. |
 | `win::sys::a_mapped_file_reads_as_its_bytes` | Windows only: a file mapped into memory reads as its bytes, and can be deleted once unmapped; an empty or missing file is not mapped. |
 | `win::sys::a_second_start_shows_the_first_window_until_it_closes` | Windows only: a second start with the same settings (any case of the path) does not run and asks the first to show its window; once the first is closing, a start runs and the closing one is not asked; a portable copy with other settings runs beside it. |
@@ -298,6 +301,22 @@ by 1 KB.
 2026-12-18, Windows 11, 1920x1080, release build, in German. Small text at 11 px instead of 9: the
 status bar, the version in Settings and the note under the hotkeys are larger and sharp at 3x;
 the longest hotkey row and the Settings footer still fit, and the status bar keeps its height.
+
+2026-12-19, Linux Mint 22.3 Cinnamon (X11) in a VirtualBox VM, the Flatpak of this change built by
+the release workflow. *Report a bug* in Settings opened the form in Firefox through the portal,
+with version `0.9.11`, install `Linux Flatpak` and system `Linux Mint 22.3, X-Cinnamon, x11` in
+the link (GitHub asked to sign in first, as the VM has no account).
+
+2026-12-18, Windows 11 26H2 (build 26300), Intel UHD + RTX 4060 Laptop, debug and release builds.
+*Report a bug* in Settings, in Russian (the longest label): the link sits next to the version
+with room to spare, its hover text shows, and the text is sharp at 6x. A click opened the form on
+GitHub in the browser with the version (`0.9.11`) and the system (`Windows 11 26H2 (build 26300),
+Intel(R) UHD Graphics + NVIDIA GeForce RTX 4060 Laptop GPU`) filled in. The install kind was in
+the link too (`Windows portable zip`), but the form still had a list there, which GitHub does not
+fill from a link; it is a text field from this change on, so that part shows only once it is on
+`main`. With the small text at 11 px (#337) the link still fits in Russian, with room to spare.
+Nothing is read until the link is clicked. The release exe grew by 9 KB (8,416,768 to 8,425,984
+bytes).
 
 2026-12-10, macOS 27.0.1, MacBook Air (M4), Rust 1.99, release builds. Recording now hands
 ScreenCaptureKit's frames to VideoToolbox in GPU memory instead of copying them; CPU is one core,

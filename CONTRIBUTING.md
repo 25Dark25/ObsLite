@@ -6,7 +6,8 @@ take a few days.
 ## Reporting a bug
 
 Open an issue with the *Bug report* form. The version, the system, how it was installed and the
-steps that make it happen save a lot of back-and-forth. Security problems go privately through
+steps that make it happen save a lot of back-and-forth. *Report a bug* at the bottom of Obs Lite's
+Settings opens the form with the version, the system and how it was installed already filled in. Security problems go privately through
 [SECURITY.md](SECURITY.md), never in a public issue.
 
 ## Proposing a feature
