@@ -259,6 +259,13 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-19, Windows 11, 1920x1080 at 100 %, MSI from the Release build workflow (unsigned).
+Installer pictures: installed with the full interface, every page was checked; the welcome and
+finish pages show the dark panel with Obs Lite's icon, the other pages the white banner with the
+icon at the right, at their exact size and without WiX's red pictures. The MSI is 3,469,312
+bytes, 53,248 less than before. The official 0.9.12 was installed back afterwards and its
+executable matched the release.
+
 2026-12-19, Windows 11, release build. With Settings open, the real mouse pointer over *Report a
 bug* is the pointing hand, over the version next to it the text cursor, and over empty space the
 arrow, read from Windows with `GetCursorInfo`.
