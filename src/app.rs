@@ -40,17 +40,34 @@ const DOCK: Color32 = Color32::from_rgb(0x2B, 0x2E, 0x38);
 const GREY8: Color32 = Color32::from_rgb(0x13, 0x14, 0x1A);
 const PRIMARY: Color32 = Color32::from_rgb(0x28, 0x4C, 0xB8);
 const PRIMARY_LIGHT: Color32 = Color32::from_rgb(0x47, 0x6B, 0xD7);
-const TEXT_MUTED: Color32 = Color32::from_rgb(0x96, 0x96, 0x96);
+/// Secondary text: grey with the blue tint of the rest of the window.
+const TEXT_MUTED: Color32 = Color32::from_rgb(0x93, 0x99, 0xA8);
 /// The mixer's icons and slider handles.
 const TEXT_LIGHT: Color32 = Color32::from_rgb(0xE8, 0xEA, 0xF0);
 const RED: Color32 = Color32::from_rgb(0xE3, 0x3B, 0x57);
+/// Stop Recording while recording: dark enough for white text on it to read well.
+const RECORDING: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x45);
+/// The rows of the Sources list, and under the pointer.
+const ROW: Color32 = Color32::from_rgb(0x2A, 0x38, 0x65);
+const ROW_HOVER: Color32 = Color32::from_rgb(0x2F, 0x44, 0x88);
 const YELLOW: Color32 = Color32::from_rgb(0xE5, 0xAF, 0x24);
 const GREEN: Color32 = Color32::from_rgb(0x37, 0xD2, 0x47);
 const RED_DIM: Color32 = Color32::from_rgb(0x7D, 0x12, 0x24);
 const YELLOW_DIM: Color32 = Color32::from_rgb(0x6E, 0x52, 0x0D);
 const GREEN_DIM: Color32 = Color32::from_rgb(0x17, 0x64, 0x1E);
+/// The font family of titles: Segoe UI Semibold on Windows, the normal font elsewhere.
+const TITLE_FONT: &str = "title";
 /// Widest the update dialog gets, in points; its texts wrap within it.
 const MAX_DIALOG_WIDTH: f32 = 440.0;
+
+/// What was chosen in the + menu of the Sources dock.
+enum AddChoice {
+    Source(SourceId),
+    // Not offered on Linux yet.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    AppAudio(String),
+    Camera(CameraDevice),
+}
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -275,6 +292,8 @@ pub struct App {
     /// The webcam overlay being dragged on the preview (see `CameraDrag`).
     camera_drag: Option<CameraDrag>,
     status: Option<Status>,
+    /// The window title last set: the recording's length while recording.
+    title: String,
     settings: Option<SettingsDialog>,
     cpu: CpuMeter,
     actions: Arc<Mutex<Vec<Action>>>,
@@ -315,7 +334,7 @@ impl App {
         #[cfg(windows)]
         crate::platform::encoder::list_hardware_encoders_early();
         apply_theme(&cc.egui_ctx);
-        let font_warning = apply_language(&cc.egui_ctx, config.language, crate::platform::sys::cjk_font);
+        let font_warning = apply_language(&cc.egui_ctx, config.language, crate::platform::sys::ui_fonts(), crate::platform::sys::cjk_font);
         let actions = Arc::new(Mutex::new(Vec::new()));
         let bound_actions: Arc<Mutex<Vec<Action>>> = Arc::default();
         let on_key = {
@@ -373,6 +392,7 @@ impl App {
             region_drag: None,
             camera_drag: None,
             status: font_warning.map(|text| Status { text, file: None, error: true }),
+            title: "Obs Lite".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
             actions,
@@ -1460,7 +1480,7 @@ impl App {
         let system_changed = (old.system_audio, &old.system_device) != (c.system_audio, &c.system_device) || on_other(&self.system, self.system_device());
         let mic_changed = (old.mic, &old.mic_device) != (c.mic, &c.mic_device) || on_other(&self.mic, connected(&c.mic_device, &self.mic_devices));
         if old.language != c.language {
-            if let Some(warning) = apply_language(&self.ctx, c.language, crate::platform::sys::cjk_font) {
+            if let Some(warning) = apply_language(&self.ctx, c.language, crate::platform::sys::ui_fonts(), crate::platform::sys::cjk_font) {
                 self.set_status(warning, None, true);
             }
             // Source names are translated ("Pantalla 1" / "Display 1").
@@ -1583,6 +1603,12 @@ impl App {
                     ui.close();
                     self.export_settings(frame);
                 }
+                ui.separator();
+                if ui.button(tr!("Salir", "Exit")).clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button(tr!("Ayuda", "Help"), |ui| {
                 if cfg!(windows) {
                     let label = if self.update_check.is_some() {
                         tr!("Buscando actualizaciones…", "Checking for updates…")
@@ -1594,10 +1620,16 @@ impl App {
                         ui.close();
                     }
                 }
-                ui.separator();
-                if ui.button(tr!("Salir", "Exit")).clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                let hint = tr!(
+                    "Abre un informe nuevo en GitHub con la versión y el sistema ya escritos.",
+                    "Opens a new report on GitHub with the version and system already filled in."
+                );
+                if ui.button(tr!("Reportar un error", "Report a bug")).on_hover_text(hint).clicked() {
+                    open_url(&crate::report::bug_report_url());
+                    ui.close();
                 }
+                ui.separator();
+                ui.label(RichText::new(concat!("Obs Lite ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
             });
         });
     }
@@ -1671,10 +1703,22 @@ impl App {
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                 painter.image(texture.id(), canvas, uv, Color32::WHITE);
             }
-            None => {
-                let msg = if self.selected.is_none() { tr!("Añade una fuente con el botón +", "Add a source with the + button") } else { "" };
-                painter.text(canvas.center(), Align2::CENTER_CENTER, msg, FontId::proportional(15.0), TEXT_MUTED);
+            // Nothing to show yet: the first thing to do is right there.
+            None if self.selected.is_none() => {
+                let text = RichText::new(format!("+  {}", tr!("Añadir fuente", "Add Source"))).size(15.0).color(Color32::WHITE);
+                let button = Button::new(text).fill(PRIMARY).min_size(vec2(170.0, 38.0));
+                let place = Rect::from_center_size(canvas.center(), vec2(canvas.width().min(400.0), 38.0));
+                let mut area = ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::top_down(Align::Center)));
+                let (add, menu) = egui::containers::menu::MenuButton::from_button(button).ui(&mut area, |ui| self.add_source_menu(ui));
+                if add.clicked() {
+                    self.refresh_add_menu();
+                }
+                if let Some(choice) = menu.and_then(|m| m.inner) {
+                    self.add_source(ui.ctx(), choice);
+                }
+                return;
             }
+            None => {}
         }
         let Some(source) = source.filter(|_| self.texture.is_some()) else { return };
         let area = self.config.region.and_then(|r| r.fit(source));
@@ -1788,96 +1832,102 @@ impl App {
         });
     }
 
+    /// The + menu of the Sources dock, also opened from the empty preview: what was chosen in it.
+    fn add_source_menu(&self, ui: &mut egui::Ui) -> Option<AddChoice> {
+        let mut chosen = None;
+        // The portal's dialog lets the user pick the screen or window.
+        #[cfg(target_os = "linux")]
+        if ui.button(tr!("Captura de pantalla o ventana…", "Screen or Window Capture…")).clicked() {
+            capture::forget_choice();
+            chosen = Some(AddChoice::Source(SourceId::Portal));
+        }
+        // Without the Screen Recording permission nothing can be listed: say why,
+        // rather than show empty menus.
+        #[cfg(target_os = "macos")]
+        if let (_, Some(e)) = capture::listing() {
+            ui.set_max_width(320.0);
+            ui.label(RichText::new(e).color(TEXT_MUTED));
+            ui.separator();
+        }
+        #[cfg(not(target_os = "linux"))]
+        ui.menu_button(tr!("Captura de pantalla", "Display Capture"), |ui| {
+            for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Monitor(_))) {
+                if ui.button(&s.label).clicked() {
+                    chosen = Some(AddChoice::Source(s.id));
+                }
+            }
+        });
+        #[cfg(not(target_os = "linux"))]
+        ui.menu_button(tr!("Captura de ventana", "Window Capture"), |ui| {
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Window(_))) {
+                    if ui.add(egui::Button::new(&s.label).truncate()).on_hover_text(&s.label).clicked() {
+                        chosen = Some(AddChoice::Source(s.id));
+                    }
+                }
+            });
+        });
+        #[cfg(not(target_os = "linux"))]
+        ui.menu_button(tr!("Captura de audio de aplicación", "Application Audio Capture"), |ui| {
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                for app in &self.audio_apps {
+                    let text = format!("{}  ·  {}", app.exe, app.title);
+                    if ui.add(egui::Button::new(&text).truncate()).on_hover_text(&text).clicked() {
+                        chosen = Some(AddChoice::AppAudio(app.exe.clone()));
+                    }
+                }
+            });
+        });
+        ui.menu_button(tr!("Dispositivo de captura de vídeo", "Video Capture Device"), |ui| {
+            if self.cameras.is_empty() {
+                ui.label(RichText::new(tr!("No se ha encontrado ninguna cámara", "No camera found")).color(TEXT_MUTED));
+            }
+            for device in &self.cameras {
+                if ui.button(&device.name).clicked() {
+                    chosen = Some(AddChoice::Camera(device.clone()));
+                }
+            }
+        });
+        chosen
+    }
+
+    /// Windows come and go; the + menu lists them again each time it opens.
+    fn refresh_add_menu(&mut self) {
+        self.refresh_source_list();
+        self.cameras = camera::list_devices();
+        self.audio_apps = capture::list_audio_apps();
+    }
+
+    fn add_source(&mut self, ctx: &egui::Context, choice: AddChoice) {
+        match choice {
+            AddChoice::Source(id) => self.select_source(ctx, id),
+            AddChoice::AppAudio(exe) => {
+                self.config.app_audio = Some(exe);
+                self.restart_app_audio();
+            }
+            AddChoice::Camera(device) => {
+                // Another camera goes where the last one was.
+                let place = self.config.camera.as_ref().map_or_else(Place::default, |c| c.place);
+                self.config.camera = Some(CameraConfig { device: device.id, name: device.name, place });
+                self.restart_camera(ctx);
+            }
+        }
+    }
+
     fn sources_dock(&mut self, ui: &mut egui::Ui) {
         let recording = matches!(self.rec, RecState::Active { .. });
         let ctx = ui.ctx().clone();
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.add_enabled_ui(!recording, |ui| {
-                ui.horizontal(|ui| {
-                    let mut camera_choice = None;
-                    #[cfg_attr(not(windows), allow(unused_mut))]
-                    let mut app_choice: Option<String> = None;
-                    let add = ui.menu_button(RichText::new(" + ").strong(), |ui| {
-                        let mut chosen = None;
-                        // The portal's dialog lets the user pick the screen or window.
-                        #[cfg(target_os = "linux")]
-                        if ui.button(tr!("Captura de pantalla o ventana…", "Screen or Window Capture…")).clicked() {
-                            capture::forget_choice();
-                            chosen = Some(SourceId::Portal);
-                        }
-                        // Without the Screen Recording permission nothing can be listed: say why,
-                        // rather than show empty menus.
-                        #[cfg(target_os = "macos")]
-                        if let (_, Some(e)) = capture::listing() {
-                            ui.set_max_width(320.0);
-                            ui.label(RichText::new(e).color(TEXT_MUTED));
-                            ui.separator();
-                        }
-                        #[cfg(not(target_os = "linux"))]
-                        ui.menu_button(tr!("Captura de pantalla", "Display Capture"), |ui| {
-                            for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Monitor(_))) {
-                                if ui.button(&s.label).clicked() {
-                                    chosen = Some(s.id);
-                                }
-                            }
-                        });
-                        #[cfg(not(target_os = "linux"))]
-                        ui.menu_button(tr!("Captura de ventana", "Window Capture"), |ui| {
-                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                                for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Window(_))) {
-                                    if ui.add(egui::Button::new(&s.label).truncate()).on_hover_text(&s.label).clicked() {
-                                        chosen = Some(s.id);
-                                    }
-                                }
-                            });
-                        });
-                        #[cfg(not(target_os = "linux"))]
-                        ui.menu_button(tr!("Captura de audio de aplicación", "Application Audio Capture"), |ui| {
-                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                                for app in &self.audio_apps {
-                                    let text = format!("{}  ·  {}", app.exe, app.title);
-                                    if ui.add(egui::Button::new(&text).truncate()).on_hover_text(&text).clicked() {
-                                        app_choice = Some(app.exe.clone());
-                                    }
-                                }
-                            });
-                        });
-                        ui.menu_button(tr!("Dispositivo de captura de vídeo", "Video Capture Device"), |ui| {
-                            if self.cameras.is_empty() {
-                                ui.label(RichText::new(tr!("No se ha encontrado ninguna cámara", "No camera found")).color(TEXT_MUTED));
-                            }
-                            for device in &self.cameras {
-                                if ui.button(&device.name).clicked() {
-                                    camera_choice = Some(device.clone());
-                                }
-                            }
-                        });
-                        chosen
-                    });
-                    // Windows come and go; refresh the list each time the menu opens.
-                    if add.response.clicked() {
-                        self.refresh_source_list();
-                        self.cameras = camera::list_devices();
-                        self.audio_apps = capture::list_audio_apps();
-                    }
-                    if let Some(Some(id)) = add.inner {
-                        self.select_source(&ctx, id);
-                        ui.close();
-                    }
-                    add.response.on_hover_text(tr!("Añadir fuente", "Add source"));
-                    if let Some(exe) = app_choice {
-                        self.config.app_audio = Some(exe);
-                        self.restart_app_audio();
-                        ui.close();
-                    }
-                    if let Some(device) = camera_choice {
-                        // Another camera goes where the last one was.
-                        let place = self.config.camera.as_ref().map_or_else(Place::default, |c| c.place);
-                        self.config.camera = Some(CameraConfig { device: device.id, name: device.name, place });
-                        self.restart_camera(&ctx);
-                        ui.close();
-                    }
-                });
+                let button = Button::new(format!("+  {}", tr!("Añadir fuente", "Add Source"))).min_size(vec2(0.0, 24.0));
+                let add = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| self.add_source_menu(ui));
+                if add.0.clicked() {
+                    self.refresh_add_menu();
+                }
+                if let Some(Some(choice)) = add.1.map(|r| r.inner) {
+                    self.add_source(&ctx, choice);
+                    ui.close();
+                }
             });
             ui.add_space(2.0);
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -1885,19 +1935,19 @@ impl App {
                     ui.label(RichText::new(tr!("No hay ninguna fuente. Pulsa + para añadir una.", "No sources. Press + to add one.")).color(TEXT_MUTED));
                     return;
                 };
-                let kind = match source.id {
-                    SourceId::Monitor(_) => tr!("Captura de pantalla", "Display Capture"),
-                    SourceId::Window(_) => tr!("Captura de ventana", "Window Capture"),
+                let (kind, icon) = match source.id {
+                    SourceId::Monitor(_) => (tr!("Captura de pantalla", "Display Capture"), Icon::Display),
+                    SourceId::Window(_) => (tr!("Captura de ventana", "Window Capture"), Icon::Window),
                     #[cfg(target_os = "linux")]
-                    SourceId::Portal => tr!("Captura de pantalla o ventana", "Screen or Window Capture"),
+                    SourceId::Portal => (tr!("Captura de pantalla o ventana", "Screen or Window Capture"), Icon::Display),
                 };
                 // Before the label, which is often too long to show in full.
                 let region = self.config.region.map_or(String::new(), |r| format!(" ({} {}×{})", tr!("región", "region"), r.width, r.height));
                 let source_text = format!("{kind}{region}  ·  {}", source.label);
-                // Each source's options on a right click; none while recording, which locks them.
-                let row = list_row(ui, &source_text);
+                // Each source's options on a click; none while recording, which locks them.
+                let row = list_row(ui, icon, &source_text, !recording);
                 if !recording {
-                    row.context_menu(|ui| {
+                    row_menu(&row, |ui| {
                         if ui.checkbox(&mut self.config.cursor, tr!("Capturar el cursor", "Capture Cursor")).changed() {
                             self.restart_preview(&ctx);
                         }
@@ -1925,9 +1975,10 @@ impl App {
                 if let Some(exe) = self.config.app_audio.clone() {
                     ui.add_space(2.0);
                     let state = if self.app_audio.is_some() { "" } else { tr!(" (no se está ejecutando)", " (not running)") };
-                    let row = list_row(ui, &format!("{}  ·  {exe}{state}", tr!("Captura de audio de aplicación", "Application Audio Capture")));
+                    let text = format!("{}  ·  {exe}{state}", tr!("Captura de audio de aplicación", "Application Audio Capture"));
+                    let row = list_row(ui, Icon::Speaker, &text, !recording);
                     if !recording {
-                        row.context_menu(|ui| {
+                        row_menu(&row, |ui| {
                             if ui.button(tr!("Quitar audio de aplicación", "Remove Application Audio")).clicked() {
                                 self.config.app_audio = None;
                                 self.restart_app_audio();
@@ -1939,12 +1990,13 @@ impl App {
                 if let Some(name) = self.config.camera.as_ref().map(|c| c.name.clone()) {
                     ui.add_space(2.0);
                     let error = self.camera.as_ref().and_then(|c| c.shared.error.lock().unwrap().clone());
-                    let mut row = list_row(ui, &format!("{}  ·  {name}", tr!("Dispositivo de captura de vídeo", "Video Capture Device")));
+                    let text = format!("{}  ·  {name}", tr!("Dispositivo de captura de vídeo", "Video Capture Device"));
+                    let mut row = list_row(ui, Icon::Camera, &text, !recording);
                     if let Some(e) = error {
                         row = row.on_hover_text(tr!("Error de la cámara: {}", "Camera error: {}", e));
                     }
                     if !recording {
-                        row.context_menu(|ui| {
+                        row_menu(&row, |ui| {
                             if ui.button(tr!("Quitar cámara", "Remove Camera")).clicked() {
                                 self.config.camera = None;
                                 self.restart_camera(&ctx);
@@ -2028,7 +2080,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(vol_db_text).monospace().color(TEXT_MUTED));
+                    ui.label(RichText::new(vol_db_text).color(TEXT_MUTED));
                     if let Some(e) = input.shared.error() {
                         ui.label(RichText::new("Error").small().color(RED)).on_hover_text(e);
                     }
@@ -2068,14 +2120,17 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             match &self.rec {
+                // The main action, marked with the record dot; red while it records.
                 RecState::Idle | RecState::Active { recording: None, .. } => {
-                    if ui.add_sized([full, height], Button::new(tr!("Iniciar Grabación", "Start Recording"))).on_hover_text(hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record)).clicked() {
+                    let start = icon_text_button(ui, Icon::Record, RED, RichText::new(tr!("Iniciar Grabación", "Start Recording")), None, vec2(full, height));
+                    if start.on_hover_text(hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record)).clicked() {
                         self.handle(&ctx, Action::ToggleRecording);
                     }
                 }
                 RecState::Active { .. } => {
-                    let stop = Button::new(RichText::new(tr!("Detener Grabación", "Stop Recording")).color(Color32::WHITE)).fill(PRIMARY);
-                    if ui.add_sized([full - height - 4.0, height], stop).on_hover_text(hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record)).clicked() {
+                    let text = RichText::new(tr!("Detener Grabación", "Stop Recording")).color(Color32::WHITE);
+                    let stop = icon_text_button(ui, Icon::Stop, Color32::WHITE, text, Some(RECORDING), vec2(full - height - 4.0, height));
+                    if stop.on_hover_text(hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record)).clicked() {
                         self.handle(&ctx, Action::ToggleRecording);
                     }
                     let paused = self.is_paused();
@@ -2139,20 +2194,54 @@ impl App {
                     }
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    if let Some(status) = &self.status {
-                        let color = if status.error { RED } else { TEXT_MUTED };
-                        let label = ui.add(
-                            egui::Label::new(RichText::new(&status.text).small().color(color)).truncate().sense(Sense::click()),
-                        );
-                        if let Some(file) = &status.file
-                            && label.on_hover_text(tr!("Mostrar en la carpeta", "Show in folder")).clicked()
-                        {
-                            crate::platform::sys::show_in_folder(file);
-                        }
+                    let Some(status) = &self.status else { return };
+                    let color = if status.error { RED } else { TEXT_MUTED };
+                    let Some(file) = status.file.as_ref().filter(|_| !status.error) else {
+                        ui.add(egui::Label::new(RichText::new(&status.text).small().color(color)).truncate());
+                        return;
+                    };
+                    // A file was saved: a check mark, and a link to it that is always in sight.
+                    let (check, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                    paint_icon(ui.painter(), Icon::Check, check.center(), 5.0, GREEN);
+                    let show = tr!("Mostrar en la carpeta", "Show in folder");
+                    let link = RichText::new(show).small().color(PRIMARY_LIGHT).underline();
+                    let link_width = egui::WidgetText::from(link.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Small).size().x;
+                    let room = ui.available_width() - link_width - ui.spacing().item_spacing.x;
+                    let text = ui.scope(|ui| {
+                        ui.set_max_width(room.max(0.0));
+                        ui.add(egui::Label::new(RichText::new(&status.text).small().color(TEXT_LIGHT)).truncate().sense(Sense::click()))
+                    });
+                    let opened = ui.add(egui::Label::new(link).sense(Sense::click()));
+                    if text.inner.on_hover_text(show).clicked() || opened.clicked() {
+                        crate::platform::sys::show_in_folder(file);
                     }
                 });
             });
         });
+    }
+
+    /// While recording, the window title starts with the recording's length, so the taskbar
+    /// shows it too. Set only when it changes: once a second.
+    fn show_time_in_title(&mut self, ctx: &egui::Context) {
+        let title = match self.recorded() {
+            Some((time, false)) => format!("● {} · Obs Lite", clock(time)),
+            Some((time, true)) => format!("{} · {}", clock(time), tr!("Obs Lite · En pausa", "Obs Lite · Paused")),
+            None => "Obs Lite".to_owned(),
+        };
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    /// How much has been recorded and whether it is paused, once the encoder has started.
+    fn recorded(&self) -> Option<(Duration, bool)> {
+        let (Some(session), RecState::Active { recording: Some(_), .. }) = (self.active_session(), &self.rec) else { return None };
+        if !session.shared.encoder_ready.load(Ordering::Acquire) {
+            return None;
+        }
+        let outputs = session.shared.outputs.lock().unwrap();
+        Some((outputs.recorded(), outputs.file_paused()))
     }
 
     /// The recording's length while the timer is counting it: recording, started and not paused.
@@ -2184,8 +2273,7 @@ impl App {
             let outputs = shared.outputs.lock().unwrap();
             (outputs.recorded(), outputs.file_paused())
         };
-        let secs = recorded.as_secs();
-        let time = format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
+        let time = clock(recorded);
         if paused {
             status_icon(ui, Icon::Pause, YELLOW, &time);
         } else {
@@ -2218,7 +2306,7 @@ impl App {
             .frame(egui::Frame::new().fill(GREY7).stroke(Stroke::new(1.0, GREY4)).corner_radius(6).inner_margin(12))
             .show(ctx, |ui| {
                 ui.set_width(660.0);
-                ui.heading(tr!("Ajustes", "Settings"));
+                ui.label(title_text(ui, tr!("Ajustes", "Settings"), 17.0));
                 ui.add_space(8.0);
                 // Fixed body size: a modal has unbounded height, so nothing may grow to fill it.
                 let body = 300.0;
@@ -2311,7 +2399,7 @@ impl App {
             .show(ctx, |ui| {
                 // Long texts (an error from Windows) wrap instead of widening the dialog.
                 ui.set_max_width(MAX_DIALOG_WIDTH);
-                ui.heading(tr!("Nueva versión disponible", "New version available"));
+                ui.label(title_text(ui, tr!("Nueva versión disponible", "New version available"), 17.0));
                 ui.add_space(8.0);
                 ui.label(tr!(
                     "Ya está disponible Obs Lite {}. Tienes la {}.",
@@ -2631,6 +2719,7 @@ impl eframe::App for App {
             self.meter_peak_db = [[-60.0; 2]; 3];
             self.meter_peak_hold = [[0.0; 2]; 3];
         }
+        self.show_time_in_title(ctx);
         ctx.request_repaint_after(repaint_interval(self.timer(), &self.meters));
     }
 
@@ -2677,6 +2766,12 @@ impl eframe::App for App {
             let _ = job.join();
         }
     }
+}
+
+/// "01:02:03".
+fn clock(time: Duration) -> String {
+    let secs = time.as_secs();
+    format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
 fn saved(text: String, file: PathBuf) -> Status {
@@ -2980,7 +3075,7 @@ fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, content: impl FnOnce(&mut eg
             ui.set_max_width(size.x);
             egui::Frame::new().fill(GREY7).corner_radius(CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(title).strong());
+                ui.label(title_text(ui, title, 13.0));
             });
             egui::Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -2991,22 +3086,50 @@ fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, content: impl FnOnce(&mut eg
     });
 }
 
-/// A selected list item, as in the OBS Sources list.
-fn list_row(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
-    ui.painter().rect_filled(rect, 3.0, PRIMARY);
+/// A row of the Sources list: what it is, as an icon and text. `menu`: a click opens its options.
+fn list_row(ui: &mut egui::Ui, icon: Icon, text: &str, menu: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let fill = if open {
+        PRIMARY
+    } else if menu && response.hovered() {
+        ROW_HOVER
+    } else {
+        ROW
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, 4.0, fill);
+    let icon_at = pos2(rect.left() + 17.0, rect.center().y);
+    paint_icon(painter, icon, icon_at, 6.0, TEXT_LIGHT);
+    let left = rect.left() + 32.0;
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(13.5), Color32::WHITE);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 16.0);
-    let galley = ui.painter().layout_job(job);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.right() - 8.0 - left);
+    let galley = painter.layout_job(job);
     let top = rect.center().y - galley.size().y / 2.0;
-    ui.painter().galley(pos2(rect.left() + 8.0, top), galley, Color32::WHITE);
-    response.on_hover_text(format!("{text}
-{}", tr!("Clic derecho para ver sus opciones", "Right-click for its options")))
+    painter.galley(pos2(left, top), galley, Color32::WHITE);
+    if menu {
+        response.on_hover_text(format!("{text}\n{}", tr!("Haz clic para ver sus opciones", "Click for its options")))
+    } else {
+        response.on_hover_text(text)
+    }
+}
+
+/// The options of a row of the Sources list, opened by a click or a right-click where it was clicked.
+fn row_menu(row: &egui::Response, content: impl FnOnce(&mut egui::Ui)) {
+    let open = (row.clicked() || row.secondary_clicked()).then_some(egui::SetOpenCommand::Bool(true));
+    egui::Popup::context_menu(row).open_memory(open).show(content);
 }
 
 fn group_title(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title).strong().size(14.0));
+    ui.label(title_text(ui, title, 14.0));
     ui.add_space(4.0);
+}
+
+/// A title, in the semibold title font once the fonts are loaded.
+fn title_text(ui: &egui::Ui, text: &str, size: f32) -> RichText {
+    let family = egui::FontFamily::Name(TITLE_FONT.into());
+    let loaded = ui.ctx().fonts(|f| f.definitions().families.contains_key(&family));
+    RichText::new(text).family(if loaded { family } else { egui::FontFamily::Proportional }).size(size).color(Color32::WHITE)
 }
 
 /// OBS-style stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
@@ -3070,9 +3193,15 @@ fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool) {
 #[derive(Clone, Copy)]
 enum Icon {
     Record,
+    Stop,
     Pause,
     Play,
     Save,
+    Check,
+    Display,
+    Window,
+    Camera,
+    Speaker,
 }
 
 /// Draws an icon centred on `c`; drawn with shapes because the bundled fonts lack these glyphs.
@@ -3090,6 +3219,47 @@ fn paint_icon(painter: &egui::Painter, icon: Icon, c: egui::Pos2, s: f32, color:
             let pts = vec![c + vec2(-s * 0.7, -s), c + vec2(-s * 0.7, s), c + vec2(s, 0.0)];
             painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
         }
+        Icon::Stop => {
+            painter.rect_filled(pixel_rect(painter, c, s, [-0.8, -0.8, 0.8, 0.8]), 1.0, color);
+        }
+        Icon::Check => {
+            let pts = vec![c + vec2(-s * 0.8, 0.0), c + vec2(-s * 0.25, s * 0.6), c + vec2(s * 0.85, -s * 0.65)];
+            painter.add(egui::Shape::line(pts, Stroke::new(1.8, color)));
+        }
+        // A screen on a stand. These icons are drawn on whole pixels, so their thin lines are sharp.
+        Icon::Display => {
+            let screen = pixel_rect(painter, c, s, [-1.0, -0.85, 1.0, 0.5]);
+            painter.rect_stroke(screen, 1.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
+            painter.rect_filled(pixel_rect(painter, c, s, [-0.17, 0.5, 0.17, 0.85]), 0.0, color);
+            painter.rect_filled(pixel_rect(painter, c, s, [-0.5, 0.85, 0.5, 1.0]), 0.0, color);
+        }
+        // A window with its title bar.
+        Icon::Window => {
+            let window = pixel_rect(painter, c, s, [-1.0, -0.85, 1.0, 0.85]);
+            painter.rect_stroke(window, 1.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
+            let bar = pixel_rect(painter, c, s, [-1.0, -0.85, 1.0, -0.35]);
+            painter.rect_filled(bar, CornerRadius { nw: 1, ne: 1, sw: 0, se: 0 }, color);
+        }
+        // A video camera: its body and lens.
+        Icon::Camera => {
+            let body = pixel_rect(painter, c, s, [-1.0, -0.67, 0.34, 0.67]);
+            painter.rect_filled(body, 1.0, color);
+            let lens = vec![c + vec2(s * 0.5, -s * 0.05), c + vec2(s, -s * 0.6), c + vec2(s, s * 0.6), c + vec2(s * 0.5, s * 0.05)];
+            painter.add(egui::Shape::convex_polygon(lens, color, Stroke::NONE));
+        }
+        // A speaker and a sound wave.
+        Icon::Speaker => {
+            painter.rect_filled(Rect::from_min_max(c + vec2(-s, -s * 0.35), c + vec2(-s * 0.45, s * 0.35)), 0.5, color);
+            let cone = vec![c + vec2(-s * 0.5, -s * 0.35), c + vec2(s * 0.15, -s * 0.9), c + vec2(s * 0.15, s * 0.9), c + vec2(-s * 0.5, s * 0.35)];
+            painter.add(egui::Shape::convex_polygon(cone, color, Stroke::NONE));
+            let arc: Vec<egui::Pos2> = (0..=8)
+                .map(|i| {
+                    let a = -0.8 + 1.6 * i as f32 / 8.0;
+                    c + vec2(s * 0.15 + a.cos() * s * 0.75, a.sin() * s * 0.75)
+                })
+                .collect();
+            painter.add(egui::Shape::line(arc, Stroke::new(1.2, color)));
+        }
         Icon::Save => {
             // A downward arrow onto a tray.
             let stroke = Stroke::new(1.6, color);
@@ -3099,6 +3269,29 @@ fn paint_icon(painter: &egui::Painter, icon: Icon, c: egui::Pos2, s: f32, color:
             painter.line_segment([c + vec2(-s, s), c + vec2(s, s)], stroke);
         }
     }
+}
+
+/// The rectangle of `[left, top, right, bottom]`, in units of `s` around `c`, on whole pixels.
+fn pixel_rect(painter: &egui::Painter, c: egui::Pos2, s: f32, [left, top, right, bottom]: [f32; 4]) -> Rect {
+    let ppp = painter.pixels_per_point();
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let (x, y) = (snap(c.x), snap(c.y));
+    Rect::from_min_max(pos2(x + snap(left * s), y + snap(top * s)), pos2(x + snap(right * s), y + snap(bottom * s)))
+}
+
+/// A button of `size` with a drawn icon before its text, the two centred together.
+fn icon_text_button(ui: &mut egui::Ui, icon: Icon, color: Color32, text: RichText, fill: Option<Color32>, size: Vec2) -> egui::Response {
+    let id = egui::IdSalt::new("icon");
+    let mut button = Button::new((egui::Atom::custom(id, vec2(10.0, 10.0)), text)).min_size(size).gap(7.0);
+    if let Some(fill) = fill {
+        button = button.fill(fill);
+    }
+    let response = button.atom_ui(ui);
+    if let Some(rect) = response.rect(id) {
+        let color = if ui.is_enabled() { color } else { TEXT_MUTED };
+        paint_icon(ui.painter(), icon, rect.center(), 5.0, color);
+    }
+    response.response
 }
 
 /// Square button with a drawn icon (the pause button next to tr!("Detener Grabación", "Stop Recording")).
@@ -3157,7 +3350,7 @@ fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
 }
 
 fn status_icon(ui: &mut egui::Ui, icon: Icon, color: Color32, text: &str) {
-    ui.label(RichText::new(text).small().monospace().color(if color == GREY3 { TEXT_MUTED } else { Color32::WHITE }));
+    ui.label(RichText::new(text).size(12.5).color(if color == GREY3 { TEXT_MUTED } else { Color32::WHITE }));
     let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
     paint_icon(ui.painter(), icon, rect.center(), 5.0, color);
 }
@@ -3221,13 +3414,23 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
 /// Sets the interface language and the fonts it needs. The bundled fonts have no Chinese or
 /// Japanese characters, so those take the system's; without one the text would be empty boxes,
 /// so Obs Lite shows in English and says why.
+/// `ui_fonts`: the system's interface font, regular and semibold, drawn before the bundled one.
 fn apply_language(
     ctx: &egui::Context,
     choice: Option<Language>,
+    ui_fonts: Option<[(egui::epaint::text::Blob, u32); 2]>,
     cjk_font: impl FnOnce(Language) -> Option<(egui::epaint::text::Blob, u32)>,
 ) -> Option<String> {
     let language = choice.unwrap_or_else(Language::system);
     let mut fonts = egui::FontDefinitions::default();
+    let mut titles = fonts.families[&egui::FontFamily::Proportional].clone();
+    if let Some([(regular, regular_index), (semibold, semibold_index)]) = ui_fonts {
+        fonts.font_data.insert("ui".into(), Arc::new(egui::FontData::from_blob(regular, regular_index)));
+        fonts.font_data.insert("ui semibold".into(), Arc::new(egui::FontData::from_blob(semibold, semibold_index)));
+        fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "ui".into());
+        titles.insert(0, "ui semibold".into());
+    }
+    fonts.families.insert(egui::FontFamily::Name(TITLE_FONT.into()), titles);
     let font = if language.needs_cjk_font() { cjk_font(language) } else { None };
     let found = font.is_some() || !language.needs_cjk_font();
     if let Some((bytes, index)) = font {
@@ -3634,6 +3837,7 @@ mod tests {
             region_drag: None,
             camera_drag: None,
             status: None,
+            title: "Obs Lite".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
             actions: Arc::new(Mutex::new(Vec::new())),
@@ -4378,6 +4582,8 @@ mod tests {
                 app.settings = Some(SettingsDialog { draft: Config::default(), page, capturing });
                 let ctx = egui::Context::default();
                 apply_theme(&ctx); // the spacing users see
+                // And the fonts: Segoe UI on Windows.
+                apply_language(&ctx, Some(language), crate::platform::sys::ui_fonts(), crate::platform::sys::cjk_font);
                 let frame = eframe::Frame::_new_kittest();
                 let mut shapes = Vec::new();
                 // The first passes size the dialog.
@@ -4408,45 +4614,64 @@ mod tests {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         for language in Language::ALL {
             i18n::set(language);
-            for width in [900.0, 1180.0] {
-                for update in [false, true] {
+            // The bundled font (Linux, macOS) and, on Windows, the system's.
+            let fonts = if cfg!(windows) { vec![None, crate::platform::sys::ui_fonts()] } else { vec![None] };
+            for (width, fonts) in [900.0, 1180.0].into_iter().flat_map(|w| fonts.iter().map(move |f| (w, f.clone()))) {
+                for (update, saved_file) in [(false, false), (true, false), (false, true), (true, true)] {
                     let mut app = test_app();
-                    app.status = Some(failed("A long save error or recording path ".repeat(30)));
+                    let text = "A long save error or recording path ".repeat(30);
+                    app.status = Some(if saved_file { saved(text, PathBuf::from("rec.mp4")) } else { failed(text) });
                     app.cpu.percent = 12.3;
                     if update {
                         app.update = Some(Release { version: "10.10.10".into(), installer: None });
                     }
                     let ctx = egui::Context::default();
-                    let input = egui::RawInput {
-                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 620.0))),
-                        ..Default::default()
-                    };
-                    let mut output = ctx.run_ui(input, |ui| {
-                        egui::Panel::bottom("status")
-                            .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 4)))
-                            .show(ui, |ui| app.status_bar(ui));
-                    });
-                    output.textures_delta.clear(); // No renderer in this test.
-                    let mut pending: Vec<_> = output.shapes.into_iter().map(|s| s.shape).collect();
+                    apply_language(&ctx, Some(language), fonts.clone(), crate::platform::sys::cjk_font);
+                    let mut output = None;
+                    // The fonts change at the second pass.
+                    for _ in 0..2 {
+                        let input = egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 620.0))),
+                            ..Default::default()
+                        };
+                        let mut pass = ctx.run_ui(input, |ui| {
+                            egui::Panel::bottom("status")
+                                .frame(egui::Frame::new().inner_margin(Margin::symmetric(10, 4)))
+                                .show(ui, |ui| app.status_bar(ui));
+                        });
+                        pass.textures_delta.clear(); // No renderer in this test.
+                        output = Some(pass);
+                    }
+                    let mut pending: Vec<_> = output.unwrap().shapes.into_iter().map(|s| s.shape).collect();
                     let mut timer = None;
                     let mut cpu = None;
+                    let mut link = None;
                     while let Some(shape) = pending.pop() {
                         match shape {
                             egui::Shape::Vec(inner) => pending.extend(inner),
                             egui::Shape::Text(t) => {
-                                let rect = t.galley.rect.translate(t.pos.to_vec2());
+                                // egui lays labels out in whole points, so a text can overhang its place by a
+                                // fraction of a point.
+                                let rect = t.galley.rect.translate(t.pos.to_vec2()).shrink(0.5);
                                 assert!(rect.left() >= 10.0 && rect.right() <= width - 10.0 && rect.top() >= 580.0 && rect.bottom() <= 616.0,
                                     "{language:?}, width {width}, update {update}: {} at {rect:?}", t.galley.text());
                                 match t.galley.text() {
                                     "00:00:00" => timer = Some(rect),
                                     "CPU: 12.3%" => cpu = Some(rect),
+                                    text if text == tr!("Mostrar en la carpeta", "Show in folder") => link = Some(rect),
                                     _ => {}
                                 }
                             }
                             _ => {}
                         }
                     }
-                    assert!(!timer.expect("timer drawn").intersects(cpu.expect("CPU drawn")));
+                    let (timer, cpu) = (timer.expect("timer drawn"), cpu.expect("CPU drawn"));
+                    assert!(!timer.intersects(cpu));
+                    // A saved file's link stays whole and in sight, left of the CPU.
+                    assert_eq!(link.is_some(), saved_file, "{language:?}");
+                    if let Some(link) = link {
+                        assert!(link.right() < cpu.left(), "{language:?}, width {width}: {link:?} reaches the CPU at {cpu:?}");
+                    }
                 }
             }
         }
@@ -4524,11 +4749,32 @@ mod tests {
     fn chinese_or_japanese_without_a_font_shows_in_english() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let ctx = egui::Context::default();
-        let warning = apply_language(&ctx, Some(Language::Japanese), |_| None);
+        let warning = apply_language(&ctx, Some(Language::Japanese), None, |_| None);
         assert_eq!(i18n::current(), Language::English);
         assert!(warning.is_some_and(|w| w.contains("Japanese")));
-        let warning = apply_language(&ctx, Some(Language::German), |_| panic!("German needs no extra font"));
+        let warning = apply_language(&ctx, Some(Language::German), None, |_| panic!("German needs no extra font"));
         assert_eq!((warning, i18n::current()), (None, Language::German));
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn titles_have_a_font_with_or_without_the_systems() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        // Windows always has Segoe UI; Linux and macOS keep the bundled font.
+        assert_eq!(crate::platform::sys::ui_fonts().is_some(), cfg!(windows));
+        for fonts in [None, crate::platform::sys::ui_fonts()] {
+            let system = fonts.is_some();
+            let ctx = egui::Context::default();
+            apply_language(&ctx, Some(Language::Russian), fonts, |_| None);
+            ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+            let definitions = ctx.fonts(|f| f.definitions().clone());
+            let first = |family: egui::FontFamily| definitions.families[&family][0].clone();
+            assert_eq!(first(egui::FontFamily::Proportional) == "ui", system);
+            assert_eq!(first(egui::FontFamily::Name(TITLE_FONT.into())) == "ui semibold", system);
+            // Every language's own letters are in it (Russian here; Chinese and Japanese add their own font).
+            let title = FontId::new(14.0, egui::FontFamily::Name(TITLE_FONT.into()));
+            assert!(ctx.fonts_mut(|f| f.has_glyphs(&title, tr!("Ajustes", "Settings"))));
+        }
         i18n::set(Language::Spanish);
     }
 
@@ -4539,7 +4785,7 @@ mod tests {
             // Not every machine has one; then the test above covers what happens.
             let Some(font) = crate::platform::sys::cjk_font(language) else { continue };
             let ctx = egui::Context::default();
-            assert_eq!(apply_language(&ctx, Some(language), |_| Some(font)), None);
+            assert_eq!(apply_language(&ctx, Some(language), None, |_| Some(font)), None);
             // Fonts change at the next pass.
             ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
             let font_id = FontId::proportional(14.0);

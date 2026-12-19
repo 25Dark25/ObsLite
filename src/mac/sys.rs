@@ -47,6 +47,11 @@ fn first_supported(preferred: impl IntoIterator<Item = String>) -> Language {
     preferred.into_iter().find_map(|l| Language::from_supported_locale(&l)).unwrap_or(Language::English)
 }
 
+/// The interface keeps its bundled font.
+pub fn ui_fonts() -> Option<[(eframe::egui::epaint::text::Blob, u32); 2]> {
+    None
+}
+
 /// A system font with the characters of Chinese or Japanese, as the file and the face in it.
 pub fn cjk_font(language: Language) -> Option<(eframe::egui::epaint::text::Blob, u32)> {
     // Each language's own font first: the same characters are drawn differently in each.

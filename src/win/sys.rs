@@ -121,6 +121,14 @@ pub fn cjk_font(language: Language) -> Option<(Blob, u32)> {
     files.iter().find_map(|file| Mapped::open(&fonts.join(file))).map(|font| (Arc::new(font) as Blob, 0))
 }
 
+/// Windows' own interface font, Segoe UI, regular and semibold, so the interface reads like the
+/// rest of the system.
+pub fn ui_fonts() -> Option<[(Blob, u32); 2]> {
+    let fonts = PathBuf::from(std::env::var_os("WINDIR")?).join("Fonts");
+    let open = |file: &str| Mapped::open(&fonts.join(file)).map(|font| (Arc::new(font) as Blob, 0));
+    Some([open("segoeui.ttf")?, open("seguisb.ttf")?])
+}
+
 /// A file mapped into memory, read only: its pages are read from the file as they are used and
 /// are not memory of the process's own. A Chinese or Japanese font is 13 to 21 MB, of which the
 /// interface draws a small part.
