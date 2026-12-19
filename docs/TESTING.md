@@ -276,8 +276,9 @@ encoder): 0.75 s in 20 s with the preview at 5 fps, 1.6 s in 20 s recording at 6
 *Display 2* showed exactly the right half with the pointer in its place, and recorded 512x768.
 *Screen or Window Capture…* fails there, as Cinnamon has no portal, and now says "this desktop does
 not offer screen sharing to apps: use Display Capture". In this VM x264 drops frames while
-recording (59 % at 60 fps, shown in the status bar), as it did before this change: it is the
-encoder, whose clock asks for 60 pictures a second whatever is captured, and not the capture.
+recording (59 % at 60 fps, shown in the status bar): the encoder's clock asks for 60 pictures a
+second and repeats the newest one when none is new, so the drops are x264 falling behind on two
+slow virtual cores mostly taken by drawing the window, not the capture.
 
 2026-12-19, Windows 11, Intel UHD with Quick Sync, release build. Recording's size and free space:
 recording the screen in Spanish, the status bar read "15 MB · 784 GB libres" at 20 s, with the
