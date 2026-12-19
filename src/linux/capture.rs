@@ -1,6 +1,7 @@
 //! Screen/window capture: the ScreenCast portal gives a PipeWire stream, which GStreamer turns
 //! into BGRx frames for the preview, screenshots and the encoder. A recording VA-API can encode
-//! takes the frames as DMA-BUFs instead, which stay on the GPU (`gpu`).
+//! takes the frames as DMA-BUFs instead, which stay on the GPU (`gpu`). On X11 each monitor can
+//! also be read directly (`x11`), for desktops without the portal.
 
 use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -14,7 +15,7 @@ use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
 
 use super::encoder::{Encoder, EncoderSettings, FrameRef, Outputs, swap_red_blue};
-use super::{gpu, portal};
+use super::{gpu, portal, x11};
 use crate::capture::{
     AudioApp, PREVIEW_DEFAULT_WIDTH, PreviewFrame, RecordConfig, SessionOptions, Source, SourceId, bgra_to_rgba, downscale,
 };
@@ -26,9 +27,19 @@ type Size = (u32, u32);
 /// How long a capture taking frames on the GPU waits for the first before taking them in memory.
 const NO_GPU_FRAMES: Duration = Duration::from_secs(3);
 
-/// The portal lets the user choose the screen or window, so there is a single source.
+/// On X11 each monitor, read directly; then the portal's source, whose dialog lets the user
+/// choose a screen or window.
 pub fn list_sources() -> Vec<Source> {
-    vec![Source { id: SourceId::Portal, label: tr!("Pantalla o ventana", "Screen or window").to_owned() }]
+    let mut sources: Vec<Source> = x11::monitors()
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| Source {
+            id: SourceId::Monitor(i as isize),
+            label: tr!("Pantalla {} ({}×{}) {}", "Display {} ({}×{}) {}", i + 1, m.width, m.height, m.name).trim_end().to_owned(),
+        })
+        .collect();
+    sources.push(Source { id: SourceId::Portal, label: tr!("Pantalla o ventana", "Screen or window").to_owned() });
+    sources
 }
 
 /// Capturing one application's audio is not available on Linux.
@@ -291,10 +302,13 @@ pub struct Session {
 
 impl Session {
     pub fn start(opts: SessionOptions, repaint: Option<eframe::egui::Context>) -> Result<Self, String> {
-        // Only the portal's source exists here (a Windows source cannot be captured).
-        if opts.source != SourceId::Portal {
-            return Err(tr!("esta fuente no está disponible", "this source is not available").to_owned());
-        }
+        let unavailable = || tr!("esta fuente no está disponible", "this source is not available").to_owned();
+        // The portal's source, or a monitor of this X11 desktop (a window is a Windows source).
+        let monitor = match opts.source {
+            SourceId::Portal => None,
+            SourceId::Monitor(i) if (i as usize) < x11::monitors().len() => Some(i as usize),
+            SourceId::Monitor(_) | SourceId::Window(_) => return Err(unavailable()),
+        };
         gst::init().map_err(|e| e.to_string())?;
         let shared = Arc::new(Shared::new(repaint));
         let stop = Arc::new(AtomicBool::new(false));
@@ -304,7 +318,11 @@ impl Session {
             .spawn({
                 let (shared, stop, asking) = (shared.clone(), stop.clone(), asking.clone());
                 move || {
-                    if let Err(e) = run(opts, &shared, &stop, &asking) {
+                    let result = match monitor {
+                        Some(monitor) => screen(monitor, opts, &shared, &stop),
+                        None => run(opts, &shared, &stop, &asking),
+                    };
+                    if let Err(e) = result {
                         *shared.error.lock().unwrap() = Some(e);
                     }
                     shared.finished.store(true, Ordering::Release);
@@ -411,6 +429,34 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool, asking: &A
             return result;
         }
     }
+}
+
+/// Reads the X11 screen's monitor `index` (in `x11::monitors`) until asked to stop, at the
+/// session's frame rate: unlike PipeWire, X11 does not say when the picture changes. Without the
+/// preview, a session not recording still reads one picture a second, for screenshots.
+fn screen(index: usize, opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<(), String> {
+    let mut handler = Handler::new(shared.clone(), opts.record, opts.fps, opts.preview_fps);
+    let mut grabber = x11::Grabber::new(index, opts.cursor)?;
+    let (width, height) = grabber.size();
+    let caps = gst::Caps::builder("video/x-raw")
+        .field("format", if grabber.red_first() { "RGBx" } else { "BGRx" })
+        .field("width", width as i32)
+        .field("height", height as i32)
+        .build();
+    let interval = Duration::from_secs_f64(1.0 / opts.fps.max(1) as f64);
+    let mut next = Instant::now();
+    while !stop.load(Ordering::Acquire) {
+        // Waited for in short steps, so a stop is not kept waiting for up to a second.
+        if let Some(wait) = next.checked_duration_since(Instant::now()) {
+            thread::sleep(wait.min(Duration::from_millis(100)));
+            continue;
+        }
+        let buffer = gst::Buffer::from_mut_slice(grabber.grab()?);
+        handler.on_frame(&gst::Sample::builder().buffer(&buffer).caps(&caps).build())?;
+        // When behind, pictures are skipped, not made up for.
+        next = (next + interval).max(Instant::now());
+    }
+    Ok(())
 }
 
 /// How PipeWire hands frames over.

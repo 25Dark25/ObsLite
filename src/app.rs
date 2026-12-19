@@ -1849,12 +1849,6 @@ impl App {
     /// The + menu of the Sources dock, also opened from the empty preview: what was chosen in it.
     fn add_source_menu(&self, ui: &mut egui::Ui) -> Option<AddChoice> {
         let mut chosen = None;
-        // The portal's dialog lets the user pick the screen or window.
-        #[cfg(target_os = "linux")]
-        if ui.button(tr!("Captura de pantalla o ventana…", "Screen or Window Capture…")).clicked() {
-            capture::forget_choice();
-            chosen = Some(AddChoice::Source(SourceId::Portal));
-        }
         // Without the Screen Recording permission nothing can be listed: say why,
         // rather than show empty menus.
         #[cfg(target_os = "macos")]
@@ -1863,14 +1857,23 @@ impl App {
             ui.label(RichText::new(e).color(TEXT_MUTED));
             ui.separator();
         }
-        #[cfg(not(target_os = "linux"))]
-        ui.menu_button(tr!("Captura de pantalla", "Display Capture"), |ui| {
-            for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Monitor(_))) {
-                if ui.button(&s.label).clicked() {
-                    chosen = Some(AddChoice::Source(s.id));
+        // On Linux only an X11 desktop lists its screens; the portal's dialog is the other way.
+        let monitors: Vec<&Source> = self.sources.iter().filter(|s| matches!(s.id, SourceId::Monitor(_))).collect();
+        if cfg!(not(target_os = "linux")) || !monitors.is_empty() {
+            ui.menu_button(tr!("Captura de pantalla", "Display Capture"), |ui| {
+                for s in monitors {
+                    if ui.button(&s.label).clicked() {
+                        chosen = Some(AddChoice::Source(s.id));
+                    }
                 }
-            }
-        });
+            });
+        }
+        // The portal's dialog lets the user pick the screen or window.
+        #[cfg(target_os = "linux")]
+        if ui.button(tr!("Captura de pantalla o ventana…", "Screen or Window Capture…")).clicked() {
+            capture::forget_choice();
+            chosen = Some(AddChoice::Source(SourceId::Portal));
+        }
         #[cfg(not(target_os = "linux"))]
         ui.menu_button(tr!("Captura de ventana", "Window Capture"), |ui| {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
