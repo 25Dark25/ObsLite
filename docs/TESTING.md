@@ -309,8 +309,9 @@ GitHub in the browser with the version (`0.9.11`) and the system (`Windows 11 26
 Intel(R) UHD Graphics + NVIDIA GeForce RTX 4060 Laptop GPU`) filled in. The install kind was in
 the link too (`Windows portable zip`), but the form still had a list there, which GitHub does not
 fill from a link; it is a text field from this change on, so that part shows only once it is on
-`main`. Nothing is read until the link is clicked. The release exe grew by 9 KB (8,416,768 to
-8,425,984 bytes).
+`main`. With the small text at 11 px (#337) the link still fits in Russian, with room to spare.
+Nothing is read until the link is clicked. The release exe grew by 9 KB (8,416,768 to 8,425,984
+bytes).
 
 2026-12-10, macOS 27.0.1, MacBook Air (M4), Rust 1.99, release builds. Recording now hands
 ScreenCaptureKit's frames to VideoToolbox in GPU memory instead of copying them; CPU is one core,
