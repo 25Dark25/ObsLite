@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Links, such as *Report a bug*, *Show in folder* and a new version in the status bar, show the
   pointing hand under the pointer, as links do, instead of the text cursor.
+- On Windows, recording the screen with a larger mouse pointer, set in *Settings › Accessibility ›
+  Mouse pointer and touch*, shows the pointer at that size, as on the screen, instead of the
+  standard size. Recording a window already showed it right.
 
 ## [0.9.12] - 2026-12-19
 
