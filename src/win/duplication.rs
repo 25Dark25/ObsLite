@@ -20,13 +20,15 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED,
-    DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1,
+    DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_POINTER_SHAPE_INFO,
+    DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR, DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR, DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME, IDXGIFactory1,
     DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIOutput, IDXGIOutput1, IDXGIOutput5, IDXGIOutputDuplication, IDXGISurface1,
 };
-use windows::Win32::Graphics::Gdi::{DeleteObject, GetMonitorInfoW, HMONITOR, MONITORINFO};
+use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject, GetMonitorInfoW, HMONITOR, MONITORINFO};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, GetCursorInfo, GetIconInfo, HCURSOR, HICON, ICONINFO,
+    CURSOR_SHOWING, CURSORINFO, CreateIconIndirect, DI_NORMAL, DestroyIcon, DrawIconEx, GetCursorInfo, GetIconInfo, HCURSOR, HICON,
+    ICONINFO,
 };
 use windows::core::Interface;
 
@@ -308,6 +310,10 @@ fn run(
         }
         let acquired = Instant::now();
         invalid_calls = 0;
+        // A new pointer shape comes with the picture it appears in, until the frame is released.
+        if cursor && info.PointerShapeBufferSize > 0 {
+            pointer.take_shape(dup, info.PointerShapeBufferSize);
+        }
         // Asked after the picture was taken: one taken when it no longer applies is not used.
         if !keep() {
             let _ = unsafe { dup.ReleaseFrame() };
@@ -388,20 +394,55 @@ fn copy(output: &Output, desktop: &ID3D11Texture2D, picture: &mut Option<Com<ID3
 /// The mouse pointer, drawn by us: duplication leaves it out of the picture.
 #[derive(Default)]
 struct Pointer {
-    /// The last pointer shape and its hot spot, which Windows only gives with two bitmaps to free.
+    /// The pointer as Windows draws it, from the duplication. `GetCursorInfo`'s is the pointer's
+    /// own picture, 32 pixels: without the size chosen in Settings › Accessibility › Mouse pointer,
+    /// nor the screen's scaling, so a large pointer was recorded small (#346).
+    drawn: Option<Shape>,
+    /// Until the duplication has given one: the last pointer shape and its hot spot, which
+    /// Windows only gives with two bitmaps to free.
     shape: Option<(HCURSOR, (i32, i32))>,
+    /// Where the duplication's pointer shapes are read into.
+    buffer: Vec<u8>,
+}
+
+/// A pointer shape made into an icon, and its hot spot.
+struct Shape {
+    icon: HICON,
+    hot: (i32, i32),
+}
+
+impl Drop for Shape {
+    fn drop(&mut self) {
+        let _ = unsafe { DestroyIcon(self.icon) };
+    }
 }
 
 impl Pointer {
+    /// Reads the new pointer shape of the frame `duplication` holds, `size` bytes. One that cannot
+    /// be read or made into an icon leaves the last one.
+    fn take_shape(&mut self, duplication: &IDXGIOutputDuplication, size: u32) {
+        self.buffer.resize(size as usize, 0);
+        let (mut needed, mut info) = (0, DXGI_OUTDUPL_POINTER_SHAPE_INFO::default());
+        if unsafe { duplication.GetFramePointerShape(size, self.buffer.as_mut_ptr().cast(), &mut needed, &mut info) }.is_err() {
+            return;
+        }
+        let Some(bitmaps) = icon_bitmaps(info.Type, (info.Width, info.Height), info.Pitch as usize, &self.buffer) else { return };
+        let hot = (info.HotSpot.x, info.HotSpot.y);
+        if let Some(icon) = make_icon(&bitmaps, hot) {
+            self.drawn = Some(Shape { icon, hot });
+        }
+    }
+
     fn draw(&mut self, picture: &ID3D11Texture2D, output: &Output) -> windows::core::Result<()> {
         let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
         unsafe { GetCursorInfo(&mut info)? };
         if info.flags.0 & CURSOR_SHOWING.0 == 0 || info.hCursor.is_invalid() {
             return Ok(());
         }
-        let hot = match self.shape {
-            Some((shape, hot)) if shape == info.hCursor => hot,
-            _ => {
+        let (icon, hot) = match (&self.drawn, self.shape) {
+            (Some(drawn), _) => (drawn.icon, drawn.hot),
+            (None, Some((shape, hot))) if shape == info.hCursor => (HICON(shape.0), hot),
+            (None, _) => {
                 let mut icon = ICONINFO::default();
                 unsafe { GetIconInfo(HICON(info.hCursor.0), &mut icon)? };
                 unsafe {
@@ -410,7 +451,7 @@ impl Pointer {
                 }
                 let hot = (icon.xHotspot as i32, icon.yHotspot as i32);
                 self.shape = Some((info.hCursor, hot));
-                hot
+                (HICON(info.hCursor.0), hot)
             }
         };
         let (x, y) = (info.ptScreenPos.x - output.origin.0 - hot.0, info.ptScreenPos.y - output.origin.1 - hot.1);
@@ -425,12 +466,89 @@ impl Pointer {
             // No other thread may use the context until the GDI drawing is handed back.
             output.lock.Enter();
             let drawn = surface.GetDC(false).and_then(|dc| {
-                let drawn = DrawIconEx(dc, x, y, HICON(info.hCursor.0), 0, 0, 0, None, DI_NORMAL);
+                // At the icon's own size, which for the duplication's shape is the size on screen.
+                let drawn = DrawIconEx(dc, x, y, icon, 0, 0, 0, None, DI_NORMAL);
                 surface.ReleaseDC(None).and(drawn)
             });
             output.lock.Leave();
             drawn
         }
+    }
+}
+
+/// A pointer shape as GDI icon bitmaps: the 1-bit mask, with rows padded to 2 bytes, its height
+/// in rows, and the 32-bit colour picture, if any.
+#[derive(Debug, PartialEq)]
+struct IconBitmaps {
+    width: u32,
+    mask: Vec<u8>,
+    mask_rows: u32,
+    color: Option<Vec<u8>>,
+}
+
+/// The icon bitmaps for a duplication pointer shape of `kind`, `size` pixels (a monochrome shape's
+/// height counts its two masks), rows `pitch` bytes apart in `data`. GDI draws an icon as
+/// `(screen AND mask) XOR colour`, or with the colour's alpha where it has one.
+fn icon_bitmaps(kind: u32, (width, height): (u32, u32), pitch: usize, data: &[u8]) -> Option<IconBitmaps> {
+    let (w, h) = (width as usize, height as usize);
+    let mask_pitch = w.div_ceil(16) * 2;
+    let row = |y: usize, bytes: usize| data.get(y * pitch..y * pitch + bytes);
+    if w == 0 || h == 0 || w > 256 || h > 512 {
+        return None;
+    }
+    if kind == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME.0 as u32 {
+        // The AND mask over the XOR mask, as a monochrome icon's mask is.
+        let mut mask = vec![0; mask_pitch * h];
+        for y in 0..h {
+            let bytes = w.div_ceil(8);
+            mask[y * mask_pitch..y * mask_pitch + bytes].copy_from_slice(row(y, bytes)?);
+        }
+        return Some(IconBitmaps { width, mask, mask_rows: height, color: None });
+    }
+    let masked = match kind {
+        k if k == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR.0 as u32 => false,
+        k if k == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR.0 as u32 => true,
+        _ => return None,
+    };
+    let mut mask = vec![0; mask_pitch * h];
+    let mut pixels = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        let source = row(y, w * 4)?;
+        if masked {
+            // An alpha of 255 means: XOR with the screen; 0: replace it. Without alpha in the
+            // colour, GDI uses the mask.
+            for (x, pixel) in source.as_chunks::<4>().0.iter().enumerate() {
+                if pixel[3] == 0xff {
+                    mask[y * mask_pitch + x / 8] |= 0x80 >> (x % 8);
+                }
+                pixels.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 0]);
+            }
+        } else {
+            pixels.extend_from_slice(source);
+        }
+    }
+    Some(IconBitmaps { width, mask, mask_rows: height, color: Some(pixels) })
+}
+
+/// An icon of `bitmaps` with its hot spot at `hot`.
+fn make_icon(bitmaps: &IconBitmaps, hot: (i32, i32)) -> Option<HICON> {
+    let rows = bitmaps.mask_rows as i32;
+    unsafe {
+        let mask = CreateBitmap(bitmaps.width as i32, rows, 1, 1, Some(bitmaps.mask.as_ptr().cast()));
+        let color = bitmaps.color.as_ref().map(|c| CreateBitmap(bitmaps.width as i32, rows, 1, 32, Some(c.as_ptr().cast())));
+        let info = ICONINFO {
+            fIcon: false.into(),
+            xHotspot: hot.0.max(0) as u32,
+            yHotspot: hot.1.max(0) as u32,
+            hbmMask: mask,
+            hbmColor: color.unwrap_or_default(),
+        };
+        let icon = (!mask.is_invalid() && color.is_none_or(|c| !c.is_invalid())).then(|| CreateIconIndirect(&info).ok()).flatten();
+        let _ = DeleteObject(mask.into());
+        if let Some(color) = color {
+            let _ = DeleteObject(color.into());
+        }
+        icon
     }
 }
 
@@ -442,6 +560,68 @@ mod tests {
     use windows::Win32::Foundation::POINT;
 
     use super::*;
+
+    #[test]
+    fn pointer_shapes_become_icon_bitmaps() {
+        // Monochrome, 3 pixels wide: the AND rows over the XOR rows, padded to 2 bytes a row.
+        let mono = icon_bitmaps(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME.0 as u32, (3, 2), 4, &[0xa0, 9, 9, 9, 0x40, 9, 9, 9]).unwrap();
+        assert_eq!(mono, IconBitmaps { width: 3, mask: vec![0xa0, 0, 0x40, 0], mask_rows: 2, color: None });
+        // Colour: the picture as it is, with nothing of the screen kept.
+        let pixels = [1, 2, 3, 255, 4, 5, 6, 0];
+        let color = icon_bitmaps(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR.0 as u32, (2, 1), 8, &pixels).unwrap();
+        assert_eq!(color, IconBitmaps { width: 2, mask: vec![0, 0], mask_rows: 1, color: Some(pixels.to_vec()) });
+        // Masked colour: an alpha of 255 XORs with the screen, so its bit is set in the mask.
+        let masked = icon_bitmaps(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR.0 as u32, (2, 1), 8, &pixels).unwrap();
+        assert_eq!(masked, IconBitmaps { width: 2, mask: vec![0x80, 0], mask_rows: 1, color: Some(vec![1, 2, 3, 0, 4, 5, 6, 0]) });
+        // A shape cut short, or of no size, is not used.
+        assert_eq!(icon_bitmaps(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR.0 as u32, (2, 2), 8, &pixels), None);
+        assert_eq!(icon_bitmaps(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR.0 as u32, (0, 0), 0, &[]), None);
+    }
+
+    /// Draws `bitmaps` as an icon over a row of `screen` pixels (BGRA) and gives the row back.
+    fn drawn_over(bitmaps: &IconBitmaps, screen: &[[u8; 4]]) -> Vec<[u8; 4]> {
+        use windows::Win32::Graphics::Gdi::{
+            BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, GdiFlush, SelectObject,
+        };
+        let icon = make_icon(bitmaps, (0, 0)).unwrap();
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let header = BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: screen.len() as i32,
+                biHeight: -1,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            };
+            let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+            let mut bits = std::ptr::null_mut();
+            let target = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+            let pixels = std::slice::from_raw_parts_mut(bits.cast::<[u8; 4]>(), screen.len());
+            pixels.copy_from_slice(screen);
+            let old = SelectObject(dc, target.into());
+            DrawIconEx(dc, 0, 0, icon, 0, 0, 0, None, DI_NORMAL).unwrap();
+            let _ = GdiFlush();
+            let drawn = pixels.iter().map(|p| [p[0], p[1], p[2], 0]).collect();
+            SelectObject(dc, old);
+            let _ = (DeleteObject(target.into()), DeleteDC(dc), DestroyIcon(icon));
+            drawn
+        }
+    }
+
+    #[test]
+    fn pointer_shapes_are_drawn_as_windows_draws_them() {
+        let screen = [[10, 20, 30, 0]; 4];
+        // Monochrome, AND then XOR bits: kept, inverted, black, white.
+        let mono = icon_bitmaps(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME.0 as u32, (4, 2), 1, &[0b1100_0000, 0b0101_0000]).unwrap();
+        assert_eq!(drawn_over(&mono, &screen), [[10, 20, 30, 0], [245, 235, 225, 0], [0, 0, 0, 0], [255, 255, 255, 0]]);
+        // Masked colour: replaced, then XORed with the screen.
+        let masked = icon_bitmaps(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR.0 as u32, (2, 1), 8, &[1, 2, 3, 0, 255, 255, 255, 255]).unwrap();
+        assert_eq!(drawn_over(&masked, &screen[..2]), [[1, 2, 3, 0], [245, 235, 225, 0]]);
+        // Colour: opaque pixels replace the screen, clear ones keep it.
+        let color = icon_bitmaps(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR.0 as u32, (2, 1), 8, &[1, 2, 3, 255, 0, 0, 0, 0]).unwrap();
+        assert_eq!(drawn_over(&color, &screen[..2]), [[1, 2, 3, 0], [10, 20, 30, 0]]);
+    }
 
     #[test]
     fn a_display_is_duplicated_with_the_pointer() {

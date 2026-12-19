@@ -35,6 +35,8 @@ cargo test --locked
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
+| `win::duplication::pointer_shapes_become_icon_bitmaps` | The pointer shapes Windows gives with the screen (monochrome, colour, and colour that inverts the screen) become the icon pictures GDI draws, row by row; a shape cut short or of no size is not used. |
+| `win::duplication::pointer_shapes_are_drawn_as_windows_draws_them` | Windows only: each kind of pointer shape, drawn with GDI over known pixels, keeps, inverts, blacks out or whitens each pixel as its masks say, and a colour pointer's clear pixels keep the screen. |
 | `win::duplication::a_display_is_duplicated_with_the_pointer` | Windows only, skipped where the screen cannot be duplicated (CI, remote sessions): the main display is duplicated with the pointer drawn on it, the first picture comes at once even on a still screen, and stopping ends the thread without an error. |
 | `win::capture::a_window_fills_its_screen_only_alone_on_it` | Windows only, skipped where no window can show on top: a window is taken as filling its screen (so the screen is duplicated instead of it) only when its rectangle is exactly the screen's and no other window shows over it there; its own dialog and a click-through overlay over it do not count. Not when another window shows over it, even small and in a corner, nor when it reaches past the screen (into another one, or as a maximized window does), nor minimized, hidden or closed. A full-screen window flashes for a moment. |
 | `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
@@ -261,6 +263,18 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-19, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, release builds. Large
+mouse pointer (#346): with the pointer set to 128 px in Settings › Accessibility, Windows still
+gives the standard 32x32 picture through `GetIconInfo`, which is what was drawn before, while the
+screen duplication gives the shape as shown, 128x128. With this change a screenshot of a screen
+recording shows the pointer at its full size with its hot spot on the pointer's position, crisp
+when zoomed 3x; back at the standard size it is the same 32 px arrow as before. Window Capture
+already showed the large pointer, as Windows draws it there. Cost, main against this change,
+recording 20 s, runs alternated: 2.84-3.70 s of CPU against 2.48-3.34 s, peak working set
+153.7-154.0 MB against 154.1-154.3 MB; the executable grew by 2,560 bytes. The shape is read only
+when it changes. Not verified by hand: a monochrome or inverting pointer on the screen (their
+drawing is covered by the tests above).
 
 2026-12-19, Linux Mint 22.3 Cinnamon (X11, 1024x768, 24-bit) in the VirtualBox VM without a GPU,
 the Flatpak of this change built by the Release build workflow. X11 Display Capture: on a new
