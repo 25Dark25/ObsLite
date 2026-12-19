@@ -4614,7 +4614,9 @@ mod tests {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         for language in Language::ALL {
             i18n::set(language);
-            for width in [900.0, 1180.0] {
+            // The bundled font (Linux, macOS) and, on Windows, the system's.
+            let fonts = if cfg!(windows) { vec![None, crate::platform::sys::ui_fonts()] } else { vec![None] };
+            for (width, fonts) in [900.0, 1180.0].into_iter().flat_map(|w| fonts.iter().map(move |f| (w, f.clone()))) {
                 for (update, saved_file) in [(false, false), (true, false), (false, true), (true, true)] {
                     let mut app = test_app();
                     let text = "A long save error or recording path ".repeat(30);
@@ -4624,7 +4626,7 @@ mod tests {
                         app.update = Some(Release { version: "10.10.10".into(), installer: None });
                     }
                     let ctx = egui::Context::default();
-                    apply_language(&ctx, Some(language), crate::platform::sys::ui_fonts(), crate::platform::sys::cjk_font);
+                    apply_language(&ctx, Some(language), fonts.clone(), crate::platform::sys::cjk_font);
                     let mut output = None;
                     // The fonts change at the second pass.
                     for _ in 0..2 {
@@ -4648,7 +4650,9 @@ mod tests {
                         match shape {
                             egui::Shape::Vec(inner) => pending.extend(inner),
                             egui::Shape::Text(t) => {
-                                let rect = t.galley.rect.translate(t.pos.to_vec2());
+                                // egui lays labels out in whole points, so a text can overhang its place by a
+                                // fraction of a point.
+                                let rect = t.galley.rect.translate(t.pos.to_vec2()).shrink(0.5);
                                 assert!(rect.left() >= 10.0 && rect.right() <= width - 10.0 && rect.top() >= 580.0 && rect.bottom() <= 616.0,
                                     "{language:?}, width {width}, update {update}: {} at {rect:?}", t.galley.text());
                                 match t.galley.text() {
