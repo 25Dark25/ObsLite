@@ -302,6 +302,11 @@ by 1 KB.
 status bar, the version in Settings and the note under the hotkeys are larger and sharp at 3x;
 the longest hotkey row and the Settings footer still fit, and the status bar keeps its height.
 
+2026-12-19, Linux Mint 22.3 Cinnamon (X11) in a VirtualBox VM, the Flatpak of this change built by
+the release workflow. *Report a bug* in Settings opened the form in Firefox through the portal,
+with version `0.9.11`, install `Linux Flatpak` and system `Linux Mint 22.3, X-Cinnamon, x11` in
+the link (GitHub asked to sign in first, as the VM has no account).
+
 2026-12-18, Windows 11 26H2 (build 26300), Intel UHD + RTX 4060 Laptop, debug and release builds.
 *Report a bug* in Settings, in Russian (the longest label): the link sits next to the version
 with room to spare, its hover text shows, and the text is sharp at 6x. A click opened the form on
