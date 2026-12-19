@@ -223,7 +223,8 @@ mod tests {
         // Now only its right column is inside, on RGBx: half-transparent white over grey, then blue.
         let mut pixels = [100u8, 100, 100, 0].repeat(4);
         draw_cursor(&mut pixels, (2, 2), &cursor, (2, 2), (-1, 0), true);
-        assert_eq!(&pixels[0..3], [128 + 100 * 127 / 255; 3]);
+        // 128 of white, and 100 of grey times what the pointer lets through (127 of 255).
+        assert_eq!(&pixels[0..3], [177; 3]);
         assert_eq!(&pixels[8..11], [0, 0, 255], "blue, as RGB");
     }
 }
