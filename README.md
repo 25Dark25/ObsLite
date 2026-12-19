@@ -123,11 +123,11 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   Right-click the preview to take a screenshot, or untick *Enable Preview* to stop drawing it:
   with something moving on the screen, Obs Lite then uses about a third less CPU while the
   window is open.
-- **Sources › +**: *Display Capture*, *Window Capture*, *Application Audio Capture* (the sound of
+- **Sources › + Add Source** (also a button on the empty preview): *Display Capture*, *Window Capture*, *Application Audio Capture* (the sound of
   one application, with its own mixer channel) or *Video Capture Device* (a webcam shown on the
   recording; drag it on the preview to move it, or its corner to resize it, also while recording,
   and it stays there).
-  **Right-click a source** for its options: capture the cursor, *Stretch to 16:9* to fill the 16:9
+  **Click a source** (or right-click it) for its options: capture the cursor, *Stretch to 16:9* to fill the 16:9
   frame with a narrower source, and *Select Region…* to record only part of a display or window
   (with a region selected, Stretch does nothing); remove the application audio or the webcam.
 - **Audio Mixer**: desktop audio and *Mic/Aux*, each with a stereo meter that holds its peaks, a
@@ -142,7 +142,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   (recording path and quality, maximum replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled
   output resolution, FPS and preview FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
   *Cancel* discards.
-- **Status bar**: messages, CPU usage, dropped frames and the recording indicator with elapsed time.
+- **Status bar**: messages (a saved file with a *Show in folder* link), CPU usage, dropped frames
+  and the recording indicator with elapsed time, which the window title shows too while recording.
+- **Help** menu: *Check for updates…* (Windows), *Report a bug* and the version.
 - **File**: *Take Screenshot*, *Show Recordings* and *Export Settings*, which saves a copy of the
   settings wherever you choose (see [Configuration](#configuration)).
 - **System tray icon**: grey when idle, in colour while recording, half transparent while only the
@@ -194,12 +196,12 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   user; all the others but English and Spanish are machine translations, so corrections are
   welcome: each language is one file in [src/i18n/](src/i18n/). Japanese and Chinese use the
   system's font for those characters (on Linux, found with fontconfig); without one, Obs Lite shows
-  in English and says why.
+  in English and says why. On Windows the whole interface uses the system's font, Segoe UI.
 - **Update notice**: at start-up it asks GitHub for the latest release and, if there is a newer
   one, says so in a dialog (and in the status bar) with a link to the
   [website](https://25dark25.github.io/ObsLite/), which offers the same kind of file: the
   installer if Obs Lite was installed with it, otherwise the portable zip.
-  *File › Check for updates…* checks again on Windows, even with the start-up check off, and
+  *Help › Check for updates…* checks again on Windows, even with the start-up check off, and
   reports a failed check or that the app is up to date. It also shows a release you skipped.
   A copy installed with the installer also offers *Update now*: it downloads the new installer,
   checks it against its SHA-256 published by GitHub, closes, installs it with only a progress bar
@@ -525,7 +527,7 @@ settings stay on your computer, in the folders shown in Settings. On Windows it 
 to GitHub, in these cases:
 
 - **Update check**, on by default: at start-up it asks `api.github.com` for the latest release.
-  *Settings › General* turns it off. *File › Check for updates…* makes the same request when you
+  *Settings › General* turns it off. *Help › Check for updates…* makes the same request when you
   choose it.
 - ***Update now***, only when you click it: it downloads the new installer from
   `github.com/25Dark25/ObsLite/releases`.

@@ -129,6 +129,7 @@ cargo test --locked
 | `i18n::every_table_translates_every_text_with_the_same_holes` | Each translation table has every text of every `tr!` in the source, with the same `{}` holes, and nothing that is no longer used. |
 | `i18n::fill_puts_the_arguments_in_order` / `i18n::a_translated_format_fills_its_holes` | A translated text with `{}` and `{:.1}` holes gets its values in order. |
 | `app::chinese_or_japanese_without_a_font_shows_in_english` | With no system font for Japanese or Chinese, obs-lite shows in English and says why; other languages need no extra font. |
+| `app::titles_have_a_font_with_or_without_the_systems` | On Windows the system's Segoe UI is found and drawn first, with Segoe UI Semibold for titles; elsewhere, or without it, titles use the bundled font. Either way the title font exists and draws the language's letters. |
 | `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). On Windows the font is the system file mapped into memory, not read into it. |
 | `linux::encoder::stretch_fills_the_frame_as_the_resize_does` | Linux only: a frame stretched into the wider canvas matches the bilinear resize of the same picture, and a region stretches from where it starts. |
 | `linux::encoder::stretch_matches_the_resize_on_a_wide_frame` | Linux only: the stretch matches the resize within 2 bytes on a 1350x1080 frame to 1920x1080, on an odd 1351x1081 frame to 1921x1081, on a tall 3840x2400 frame scaled down to 3840x2160, and on a portrait 1440x2560 frame scaled to 3840x2160. |
@@ -222,10 +223,10 @@ cargo test --locked
 | `app::desktop_audio_leaves_out_the_application_captured_on_its_own` | With an application captured on its own, desktop audio leaves it out; not with no application, nor with a chosen output device. |
 | `app::a_requested_update_check_reuses_a_pending_check_and_shows_a_skipped_release` / `app::a_requested_update_check_reports_success_failure_and_a_stopped_worker` | An explicit check reuses an in-flight request, shows a skipped release without changing preferences, reports up-to-date and error outcomes, and releases the pending state even if the worker stops; automatic errors stay quiet. |
 | `app::a_new_release_opens_the_dialog_unless_skipped` | A newer release opens the update dialog unless the user chose not to be reminded of that version; the status-bar link shows either way. |
-| `app::a_long_status_keeps_the_timer_and_cpu_inside_the_window` | In every language, at the minimum and default window widths, a long save error or recording path leaves the timer, CPU reading and optional update link within the window, with no overlap between the timer and CPU reading. Headless layout only; no capture or desktop is needed. |
+| `app::a_long_status_keeps_the_timer_and_cpu_inside_the_window` | In every language, with the system's font, at the minimum and default window widths, a long save error or recording path leaves the timer, CPU reading and optional update link within the window, with no overlap between the timer and CPU reading. A saved file's *Show in folder* link is drawn whole, left of the CPU reading. Headless layout only; no capture or desktop is needed. |
 | `app::update_dialog_buttons_stay_inside_it_in_every_language` | In every language, with and without *Update now* and after a long download error, nothing in the update dialog starts left of its title or ends beyond its maximum width (440 points): the buttons fit and long texts wrap; *Update now* is drawn only when the release has an installer for this copy, and not after a failure. |
 | `app::settings_page_names_and_the_general_heading_are_translated` | The Settings dialog rendered in Russian contains the translated General button, General heading and Audio button, with neither hardcoded label left. The existing table-completeness and dialog-width tests check every language. |
-| `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, the Settings dialog is as wide on every page as on General, also while a hotkey row or a second combination being added waits for a key, and no text in it is cut short. |
+| `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, with the system's font (Segoe UI on Windows), the Settings dialog is as wide on every page as on General, also while a hotkey row or a second combination being added waits for a key, and no text in it is cut short. |
 | `app::the_preview_keeps_one_size_and_is_drawn_pixel_for_pixel` | For 1920×1080, 2560×1440, 1366×768 and 1280×1024 sources at screen scales 1, 1.25 and 1.5 in preview areas 300 to 700 points high: the width asked for the preview is the same once its picture comes, the picture fits the area, and one as wide as asked is drawn pixel for pixel on whole pixels; a source smaller than the preview is scaled up to fill it. With the shape taken from the picture first (as before), it fails. |
 | `app::the_window_place_is_kept_while_shown_normally_and_not_while_minimized` | With a 1.5 screen scale, the window's place is kept in desktop pixels (Windows only) and its size in points while it is shown normally; maximized, the place and size to restore to stay and it is marked maximized; minimized, nothing changes. |
 | `app::an_update_check_answering_during_a_download_keeps_the_release_being_installed` | A check that answers while an update downloads leaves the release being installed and its dialog as they are. |
@@ -256,6 +257,23 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-19, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, release builds. Interface
+polish, checked by hand in Spanish, German, Russian and Japanese, with screenshots zoomed 6-16x:
+the text is Segoe UI and the titles Segoe UI Semibold; the Display, Window, Application Audio
+and Camera icons of the Sources list and the stop square sit on whole pixels, with sharp edges;
+a left click on a source opens its options, as a right-click does, and the row stays blue while
+they are open; with the chosen window closed, the preview shows *+ Add Source*, whose menu adds a
+display; while recording, *Stop Recording* is red and the window title reads "● 00:00:06 · Obs
+Lite", "00:00:15 · Obs Lite · Paused" while paused, and "Obs Lite" again once stopped; the saved
+recording shows a green check mark and a *Show in folder* link; the *Help* menu has *Check for
+updates…*, *Report a bug* and the version. The longest labels (German, Russian) fit the docks.
+Cost, main against this change, three alternating runs of each: idle with the preview on for 20
+s, 0.45-0.67 s of CPU against 0.41-0.63 s, peak working set 134.7-135.4 MB against 134.9-135.3
+MB; recording 20 s, 2.81-3.13 s of CPU against 2.47-3.11 s, peak working set 236.3-236.8 MB
+against 236.6-241.2 MB. Segoe UI is mapped from the Fonts folder, not read into memory. The
+executable grew by 31,744 bytes (8,433,152 to 8,464,896). Not verified: other screen scales
+than 100 %, Linux and macOS (they keep the bundled font; CI builds and tests them).
 
 2026-12-18, Linux Mint 22.3 Cinnamon (X11) in a VirtualBox VM, xdg-dbus-proxy 0.1.5, Flatpak
 1.14.6. The 0.9.11 Flatpak showed "D-Bus handshake failed: Unexpected EOF during handshake" and
