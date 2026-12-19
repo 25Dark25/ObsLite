@@ -2522,7 +2522,7 @@ dependencies = [
 
 [[package]]
 name = "obs-lite"
-version = "0.9.11"
+version = "0.9.12"
 dependencies = [
  "ashpd",
  "block2 0.6.2",

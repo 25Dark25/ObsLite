@@ -12,7 +12,7 @@
 # Screen Recording, Camera and Microphone permissions. The old ones are cleared first, as macOS
 # would otherwise show them as given while refusing them.
 #
-#   OBSLITE_VERSION=v0.9.11   builds that release instead of the latest one; "main" builds the
+#   OBSLITE_VERSION=v0.9.12   builds that release instead of the latest one; "main" builds the
 #                             development version
 #   OBSLITE_SOURCE=folder     builds a source folder already on disk instead of downloading one
 set -eu

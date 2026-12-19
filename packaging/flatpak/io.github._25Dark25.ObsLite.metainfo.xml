@@ -49,6 +49,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.9.12" date="2026-12-19">
+      <description>
+        <p>The Flatpak reaches the desktop again on Ubuntu 24.04, Debian 12 and Linux Mint 22, where the preview stayed black with "D-Bus handshake failed". 120 fps can be chosen in Settings, and Report a bug in Settings opens a bug report with the version and system already filled in. Small text is easier to read. Fixes: on Windows, recordings keep their colours (pure red no longer darker, thin coloured lines no longer grey); desktops without screen sharing, such as Cinnamon, say so in plain words; a quick push-to-talk tap no longer leaves the microphone on; Pause Recording in the tray waits until the recording can be paused.</p>
+      </description>
+    </release>
     <release version="0.9.11" date="2026-12-14">
       <description>
         <p>Experimental macOS support, built from source with one Terminal command. Obs Lite uses less memory and CPU: on Windows the preview pictures are made small on the graphics card, the picture is turned into the encoder's format by shaders, Obs Lite writes the MP4 files itself (a saved replay no longer keeps memory in use), and the audio meters rest while another window covers Obs Lite. Fixes: the webcam is in a recording from its first frame; a screenshot that cannot be written no longer leaves a partial file; a recording no longer overwrites a file created after its name was chosen; on Linux, the camera list no longer sometimes waits forever.</p>
