@@ -6,6 +6,7 @@
     wix build installer/obs-lite.wxs -arch x64 -ext WixToolset.UI.wixext
       -d Version=X.Y.Z -d BinDir=<folder with obs-lite.exe, LICENSE, THIRD-PARTY-LICENSES.html>
       -d Icon=<icon.ico written by build.rs, in target/release/build/obs-lite/<hash>/out>
+      -d DialogBmp=<installer-dialog.bmp, next to it> -d BannerBmp=<installer-banner.bmp, next to it>
       -o obs-lite-X.Y.Z-windows-x64.msi
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
@@ -19,6 +20,9 @@
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="ObsLite.ico" SourceFile="$(var.Icon)" />
+    <!-- Obs Lite's own pictures instead of WixUI's: drawn by build.rs from the app icon. -->
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.DialogBmp)" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.BannerBmp)" />
     <Property Id="ARPPRODUCTICON" Value="ObsLite.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/25Dark25/ObsLite" />
     <Property Id="ARPNOMODIFY" Value="1" />

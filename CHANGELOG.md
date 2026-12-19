@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The installer's pages show Obs Lite's icon and the app's dark grey instead of WiX's default red
+  pictures. The pictures are drawn from the app icon when it is built, and the installer is a
+  little smaller.
 - On Windows the interface uses the system's own font, Segoe UI, with Segoe UI Semibold for
   titles. It is read from Windows' Fonts folder, so the program does not grow.
 - *Start Recording* has a red record dot; while recording, *Stop Recording* is red with a stop
