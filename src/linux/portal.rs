@@ -68,7 +68,11 @@ pub fn start(cursor: bool) -> Result<Cast, String> {
         ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled) => {
             tr!("se canceló la elección de pantalla o ventana", "choosing a screen or window was cancelled").to_owned()
         }
-        // Cinnamon, MATE and Xfce have none: say so instead of naming the D-Bus interface.
+        // Cinnamon, MATE and Xfce have none: say so instead of naming the D-Bus interface, and, on
+        // X11, where their screens are listed, what works instead.
+        ashpd::Error::PortalNotFound(_) if super::x11::session() => {
+            tr!("este escritorio no ofrece compartir pantalla a las apps: usa Captura de pantalla", "this desktop does not offer screen sharing to apps: use Display Capture").to_owned()
+        }
         ashpd::Error::PortalNotFound(_) => {
             tr!("este escritorio no ofrece compartir pantalla a las apps (GNOME y KDE Plasma sí)", "this desktop does not offer screen sharing to apps (GNOME and KDE Plasma do)").to_owned()
         }
