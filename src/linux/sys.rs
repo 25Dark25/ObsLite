@@ -31,6 +31,21 @@ pub fn process_cpu_time() -> Option<u64> {
     Some((micros(usage.ru_utime) + micros(usage.ru_stime)) * 10)
 }
 
+/// The space free for Obs Lite on the disk of `dir`, a folder that exists, in bytes. None where
+/// the system does not tell, as a portal's folder may not.
+pub fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut info = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    if unsafe { libc::statvfs(c_path.as_ptr(), info.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let info = unsafe { info.assume_init() };
+    // The field types differ between systems.
+    #[allow(clippy::unnecessary_cast)]
+    (info.f_blocks > 0).then(|| info.f_bavail as u64 * info.f_frsize as u64)
+}
+
 /// The local date and time: year, month, day, hour, minute, second.
 pub fn local_time() -> [u32; 6] {
     use gstreamer::glib::DateTime;
