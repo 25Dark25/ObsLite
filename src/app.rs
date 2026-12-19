@@ -2188,7 +2188,7 @@ impl App {
                 ui.label(RichText::new(format!("CPU: {:.1}%", self.cpu.percent)).small().color(TEXT_MUTED));
                 if let Some(release) = &self.update {
                     let text = tr!("Nueva versión {} disponible", "New version {} available", release.version);
-                    let link = ui.add(egui::Label::new(RichText::new(text).small().color(PRIMARY_LIGHT).underline()).sense(Sense::click()));
+                    let link = clickable_text(ui, egui::Label::new(RichText::new(text).small().color(PRIMARY_LIGHT).underline()));
                     if link.clicked() {
                         self.update_dialog = true;
                     }
@@ -2209,9 +2209,9 @@ impl App {
                     let room = ui.available_width() - link_width - ui.spacing().item_spacing.x;
                     let text = ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
-                        ui.add(egui::Label::new(RichText::new(&status.text).small().color(TEXT_LIGHT)).truncate().sense(Sense::click()))
+                        clickable_text(ui, egui::Label::new(RichText::new(&status.text).small().color(TEXT_LIGHT)).truncate())
                     });
-                    let opened = ui.add(egui::Label::new(link).sense(Sense::click()));
+                    let opened = clickable_text(ui, egui::Label::new(link));
                     if text.inner.on_hover_text(show).clicked() || opened.clicked() {
                         crate::platform::sys::show_in_folder(file);
                     }
@@ -2357,7 +2357,7 @@ impl App {
                         ui.label(RichText::new(concat!("Obs Lite ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
                         // Drawn as the status bar's update link is.
                         let text = RichText::new(tr!("Reportar un error", "Report a bug")).small().color(PRIMARY_LIGHT).underline();
-                        let report = ui.add(egui::Label::new(text).sense(Sense::click()));
+                        let report = clickable_text(ui, egui::Label::new(text));
                         let hint = tr!(
                             "Abre un informe nuevo en GitHub con la versión y el sistema ya escritos.",
                             "Opens a new report on GitHub with the version and system already filled in."
@@ -3118,6 +3118,12 @@ fn list_row(ui: &mut egui::Ui, icon: Icon, text: &str, menu: bool) -> egui::Resp
 fn row_menu(row: &egui::Response, content: impl FnOnce(&mut egui::Ui)) {
     let open = (row.clicked() || row.secondary_clicked()).then_some(egui::SetOpenCommand::Bool(true));
     egui::Popup::context_menu(row).open_memory(open).show(content);
+}
+
+/// A text that does something when clicked, such as a link: it shows the pointing hand, as links
+/// do, not the I-beam of a text that can be selected.
+fn clickable_text(ui: &mut egui::Ui, label: egui::Label) -> egui::Response {
+    ui.add(label.selectable(false).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn group_title(ui: &mut egui::Ui, title: &str) {
@@ -4675,6 +4681,57 @@ mod tests {
                 }
             }
         }
+        i18n::set(Language::Spanish);
+    }
+
+    /// The cursor with the pointer over `text`, drawn by `draw`.
+    fn cursor_over(text: &str, mut draw: impl FnMut(&mut egui::Ui)) -> egui::CursorIcon {
+        let ctx = egui::Context::default();
+        apply_theme(&ctx);
+        let screen = Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1180.0, 800.0)));
+        let mut place = None;
+        // The first passes lay it out and say where the text is.
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(egui::RawInput { screen_rect: screen, ..Default::default() }, &mut draw);
+            output.textures_delta.clear(); // No renderer in this test.
+            let mut pending: Vec<_> = output.shapes.into_iter().map(|s| s.shape).collect();
+            while let Some(shape) = pending.pop() {
+                match shape {
+                    egui::Shape::Vec(inner) => pending.extend(inner),
+                    egui::Shape::Text(t) if t.galley.text() == text => place = Some(t.galley.rect.translate(t.pos.to_vec2()).center()),
+                    _ => {}
+                }
+            }
+        }
+        let at = place.unwrap_or_else(|| panic!("{text:?} is not drawn"));
+        let input = egui::RawInput { screen_rect: screen, events: vec![egui::Event::PointerMoved(at)], ..Default::default() };
+        let mut output = ctx.run_ui(input, &mut draw);
+        output.textures_delta.clear();
+        output.platform_output.cursor_icon
+    }
+
+    #[test]
+    fn clickable_texts_show_the_pointing_hand() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.status = Some(saved("Recording saved to 'rec.mp4'".into(), PathBuf::from("rec.mp4")));
+        app.update = Some(Release { version: "10.10.10".into(), installer: None });
+        app.cpu.percent = 12.3;
+        let mut status_bar = |ui: &mut egui::Ui| {
+            egui::Panel::bottom("status").show(ui, |ui| app.status_bar(ui));
+        };
+        for link in ["New version 10.10.10 available", "Show in folder", "Recording saved to 'rec.mp4'"] {
+            assert_eq!(cursor_over(link, &mut status_bar), egui::CursorIcon::PointingHand, "{link}");
+        }
+        // A text that does nothing does not look like a link (it can still be selected).
+        assert_eq!(cursor_over("CPU: 12.3%", &mut status_bar), egui::CursorIcon::Text);
+
+        let mut app = test_app();
+        app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::General, capturing: None });
+        let frame = eframe::Frame::_new_kittest();
+        let cursor = cursor_over("Report a bug", |ui: &mut egui::Ui| app.settings_dialog(ui.ctx(), &frame));
+        assert_eq!(cursor, egui::CursorIcon::PointingHand);
         i18n::set(Language::Spanish);
     }
 
