@@ -19,16 +19,22 @@ env:
 jobs:
   # Pull requests that change only text (*.md), docs/ (pictures for the README) or site/ (the
   # website, published by pages.yml) cannot change what the jobs below check, so those jobs are
-  # skipped there. The macOS jobs are also skipped for pull requests that change only what the
-  # macOS build does not use (Windows or Linux code, the MSI, the Flatpak, other workflows,
-  # GitHub's forms). Pushes to main and runs by hand always run everything.
+  # skipped there. A system's jobs are also skipped for pull requests that change only what its
+  # build does not use: Windows (tests, MSI) for Linux or macOS code and the Flatpak; Linux
+  # (tests, Flatpak) for Windows or macOS code and the MSI; macOS for Windows or Linux code, the
+  # MSI, the Flatpak and other workflows. GitHub's forms and dependabot.yml count for none.
+  # Pushes to main and runs by hand always run everything.
   changes:
     name: changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       code: ${{ steps.files.outputs.code }}
+      windows: ${{ steps.files.outputs.windows }}
+      linux: ${{ steps.files.outputs.linux }}
       mac: ${{ steps.files.outputs.mac }}
+      # The test job's systems, as a JSON list.
+      oses: ${{ steps.files.outputs.oses }}
     steps:
       # A pull request is checked out as its merge commit; its first parent is the base branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,12 +42,14 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Anything besides text, docs/ and site/? Anything the macOS build uses?
+      - name: Anything besides text, docs/ and site/? Anything each system's build uses?
         id: files
         env:
           EVENT: ${{ github.event_name }}
         run: |
           code=false
+          windows=false
+          linux=false
           mac=false
           if [ "$EVENT" = pull_request ]; then
             # Without renames, a file moved into docs/ also counts where it came from. An empty
@@ -53,7 +61,17 @@ jobs:
                 *.md | docs/* | site/*) ;;
                 *) code=true ;;
               esac
-              # Anything not listed here counts for macOS, ci.yml included.
+              # Anything not listed in these three counts for that system, ci.yml included.
+              case "$f" in
+                *.md | docs/* | site/* | src/linux/* | src/mac/* | packaging/flatpak/* | packaging/macos/*) ;;
+                .github/ISSUE_TEMPLATE/* | .github/dependabot.yml) ;;
+                *) windows=true ;;
+              esac
+              case "$f" in
+                *.md | docs/* | site/* | src/win/* | src/mac/* | installer/* | packaging/macos/*) ;;
+                .github/ISSUE_TEMPLATE/* | .github/dependabot.yml) ;;
+                *) linux=true ;;
+              esac
               case "$f" in
                 *.md | docs/* | site/* | src/win/* | src/linux/* | installer/* | packaging/flatpak/*) ;;
                 .github/ISSUE_TEMPLATE/* | .github/signpath/* | .github/dependabot.yml) ;;
@@ -64,21 +82,29 @@ jobs:
             done <<< "$files"
           else
             code=true
+            windows=true
+            linux=true
             mac=true
           fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
-          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+          oses=$( { [ "$windows" = true ] && echo '"windows-latest"'; [ "$linux" = true ] && echo '"ubuntu-latest"'; } | paste -sd, -)
+          {
+            echo "code=$code"
+            echo "windows=$windows"
+            echo "linux=$linux"
+            echo "mac=$mac"
+            echo "oses=[$oses]"
+          } | tee -a "$GITHUB_OUTPUT"
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.oses != '[]'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(needs.changes.outputs.oses) }}
         # Keep the first entry in sync with `rust-version` in Cargo.toml.
         toolchain: ["1.95", stable]
     steps:
@@ -246,7 +272,7 @@ jobs:
   installer:
     name: installer
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.windows == 'true'
     # Builds the MSI and installs, upgrades and uninstalls it for the runner's user.
     runs-on: windows-latest
     timeout-minutes: 30
@@ -286,7 +312,7 @@ jobs:
   flatpak:
     name: flatpak
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.linux == 'true'
     # Builds the Flatpak as release builds do, and validates its desktop entry and metainfo.
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -320,7 +346,7 @@ jobs:
           flatpak info --user --show-size io.github._25Dark25.ObsLite
 
   # Single stable check for the branch ruleset: fails if any job above failed or was cancelled,
-  # or was skipped when the pull request changes more than text, docs/ and site/.
+  # or was skipped when the changes job said it should run.
   all-tests:
     name: all-tests
     if: always()
@@ -332,12 +358,28 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          WINDOWS: ${{ needs.changes.outputs.windows }}
+          LINUX: ${{ needs.changes.outputs.linux }}
+          OSES: ${{ needs.changes.outputs.oses }}
+          TEST: ${{ needs.test.result }}
+          DENY: ${{ needs.deny.result }}
+          ZIZMOR: ${{ needs.zizmor.result }}
+          LICENSES: ${{ needs.licenses.result }}
+          INSTALLER: ${{ needs.installer.result }}
+          FLATPAK: ${{ needs.flatpak.result }}
         run: |
-          echo "Changes: $CHANGES, code: $CODE, results: $RESULTS"
+          echo "Changes: $CHANGES, code: $CODE, windows: $WINDOWS, linux: $LINUX"
           [ "$CHANGES" = success ] || exit 1
-          for result in $RESULTS; do
-            [ "$result" = success ] && continue
-            [ "$result" = skipped ] && [ "$CODE" = false ] && continue
-            exit 1
-          done
+          # A job passes if it succeeded, or was skipped when it was not to run.
+          check() {
+            echo "$1: $2"
+            [ "$2" = success ] || { [ "$2" = skipped ] && [ "$3" = false ]; } || exit 1
+          }
+          tests=true
+          [ "$OSES" = "[]" ] && tests=false
+          check test "$TEST" "$tests"
+          check cargo-deny "$DENY" "$CODE"
+          check zizmor "$ZIZMOR" "$CODE"
+          check licenses "$LICENSES" "$CODE"
+          check installer "$INSTALLER" "$WINDOWS"
+          check flatpak "$FLATPAK" "$LINUX"
