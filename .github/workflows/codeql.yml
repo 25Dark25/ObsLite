@@ -6,7 +6,9 @@ name: CodeQL
 on:
   push:
     branches: [main]
+  # Text, docs/ (pictures for the README) and site/ (the website) hold no code to analyse.
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "site/**"]
   schedule:
     - cron: "41 5 * * 2"
   workflow_dispatch:
