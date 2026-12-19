@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The installer's last page has *Open Obs Lite*, ticked, so Obs Lite starts when you click
+  *Finish*. It is not shown after a repair or a removal. *Update now* already opened the new
+  version by itself.
+
 ## [0.9.12] - 2026-12-19
 
 ### Added
