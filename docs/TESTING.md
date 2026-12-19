@@ -1979,19 +1979,21 @@ at 120 fps, which is recorded at 60 by `config::fitting_fps`.
 
 2026-12-19, release 0.9.12, Windows 11 (the release build of that branch), same PC as release 0.9.11,
 encoding on its Intel GPU (Quick Sync), portable copies of 0.9.12 and of the published 0.9.11,
-alternating, nothing else running (the Linux virtual machine shut down first):
+alternating, nothing else running (the Linux virtual machine shut down first), with #313
+merged:
 
 | Step | Result |
 |---|---|
-| Self-test 8 s 1080p60, 3 runs each alternating with 0.9.11 | Quick Sync, 0 lagged in every run; 0.9.11 376, 443 and 442 frames encoded, 0.9.12 443, 442 and 442 (the first run of a series gives fewer frames with either version, as for 0.9.11) |
-| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 330 frames, 0 lagged; replay saved; 28 preview pictures, the last 640×360; a 1920×1080 screenshot |
-| Window open, preview on (5 fps), desktop audio and microphone off, 15 s each, 3 runs each; CPU cycles of the process, millions a second | On a still screen: 0.9.11 30.0 / 54.2 / 49.8, 0.9.12 32.1 / 53.6 / 57.0, the same; 77–88 MB private for both. Above a window changing colour every 15 ms: 0.9.11 80.5 / 80.2 / 82.1, 0.9.12 81.6 / 79.6 / 84.5, the same; 88 MB private for both |
-| The same, recording 1080p60 above that window | 0.9.11 520.2 / 526.5 / 498.5, 0.9.12 512.7 / 506.9 / 517.3, the same; private memory read about 3 s after the recording stopped, as for 0.9.11: 134–137 MB for 0.9.11, 132–137 MB for 0.9.12. Each run left an MP4 of 3.8 to 3.9 MB |
-| Still screen with desktop audio on, preview on, 3 runs each | 0.9.11 67.0 / 65.2 / 66.8, 0.9.12 68.3 / 68.7 / 67.6, the same; 89 MB private for both (README ~80 MB) |
-| Recording 1080p60 with desktop audio on above the changing window, 3 runs each | 0.9.11 522.4 / 519.5 / 540.5, 0.9.12 526.2 / 547.0 / 523.1, the same (1.0 to 1.3 % of 16 threads by process time; README ~1.5 %); 133–136 MB private for 0.9.11, 129–134 MB for 0.9.12, read after the recording stopped. Each run left an MP4 of 4.3 to 4.4 MB |
+| Self-test 8 s 1080p60, 3 runs each alternating with 0.9.11 | Quick Sync, 0 lagged in every run; 0.9.11 464, 442 and 442 frames encoded, 0.9.12 443, 443 and 440. A series before #313 was merged gave 0.9.11 376, 443, 442 and 0.9.12 443, 442, 442 (the first run of a series gives fewer frames with either version) |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam`, 5 runs of 0.9.12 and 2 of 0.9.11 | 1280×720, 262 to 330 frames, 0 lagged; replay saved; a 1920×1080 screenshot; 22 to 28 preview pictures, the last 640×360, the same as 0.9.11 (28), except once 1 picture in the first run of a series. `preview` alone, 3 runs: 0.9.12 21 and 27, 0.9.11 27 |
+| Window open, preview on (5 fps), desktop audio and microphone off, 15 s each, 3 runs each; CPU cycles of the process, millions a second | On a still screen: 0.9.11 29.9 / 50.4 / 55.5, 0.9.12 31.5 / 53.8 / 52.8, the same; 77–84 MB private for both. Above a window changing colour every 15 ms: 0.9.11 93.6 / 87.6 / 85.8, 0.9.12 95.0 / 87.5 / 93.1, the same; 84 MB private for both |
+| The same, recording 1080p60 above that window | 0.9.11 521.4 / 518.2 / 496.1, 0.9.12 504.1 / 507.7 / 499.6, the same; private memory read about 3 s after the recording stopped, as for 0.9.11: 131–137 MB for both. Each run left an MP4 of 3.9 to 4.0 MB |
+| Still screen with desktop audio on, preview on, 3 runs each | 0.9.11 72.9 / 71.4 / 72.0, 0.9.12 68.3 / 66.8 / 66.8, the same; 85 MB private for both (README ~80 MB) |
+| Recording 1080p60 with desktop audio on above the changing window, 3 runs each | 0.9.11 516.6 / 525.5 / 531.6, 0.9.12 540.7 / 538.1 / 538.4, the same within the noise (1.0 to 1.3 % of 16 threads by process time; README ~1.5 %); 132–136 MB private for 0.9.11, 133–134 MB for 0.9.12, read after the recording stopped. Each run left an MP4 of 4.4 MB |
 | Flatpak in CI, `flatpak info --show-size` | 13,388,800 bytes installed, 12.8 MB (0.9.11: 14,090,752; ashpd went back to 0.13 and zbus 5) |
-| Executable | 8,429,568 bytes (0.9.11 as published: 8,418,304) |
-| Automated tests and clippy | 246 passed (five ignored) on Windows; clippy clean |
+| Flatpak of this branch (built before #313, which changes only Windows) in the Linux Mint 22.3 Cinnamon virtual machine (xdg-dbus-proxy 0.1.5) | Installs and starts; no "D-Bus handshake failed" or "Invalid message header" in its output; desktop audio in the mixer; the status bar says the desktop does not offer screen sharing to apps |
+| Executable | 8,433,152 bytes (0.9.11 as published: 8,418,304) |
+| Automated tests and clippy | 247 passed (five ignored) on Windows; clippy clean |
 
 Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, a second
 screen or other display scales, Linux outside CI and the Mint virtual machine (the Flatpak is built
