@@ -1,5 +1,5 @@
-//! Linux implementation: the ScreenCast and Camera portals and PipeWire for capture,
-//! GStreamer for audio, encoding and MP4, and the GlobalShortcuts portal for hotkeys.
+//! Linux implementation: the ScreenCast and Camera portals and PipeWire for capture (or X11 for
+//! the screen), GStreamer for audio, encoding and MP4, and the GlobalShortcuts portal for hotkeys.
 
 pub mod audio;
 pub mod camera;
@@ -9,6 +9,7 @@ mod gpu;
 pub mod hotkeys;
 mod portal;
 pub mod sys;
+mod x11;
 
 use crate::i18n::tr;
 

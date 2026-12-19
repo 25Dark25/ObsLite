@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On Linux X11 desktops, such as Cinnamon, MATE and Xfce on Linux Mint, which have no
+  screen-sharing portal, the screen can now be recorded: each monitor is listed in *Sources › + ›
+  Display Capture* and read directly, without a dialog, with the pointer. It is the first source
+  on a new installation there. Picking *Screen or Window Capture…* on such a desktop says to use
+  *Display Capture*. Thanks to @Kura-XXII for asking.
+
 - A *Help* menu next to *File*, with *Check for updates…* (moved there from *File*, on Windows),
   *Report a bug* and the version of Obs Lite.
 - With no source yet, the preview shows a *+ Add Source* button that opens the same menu as the

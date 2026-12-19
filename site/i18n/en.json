@@ -166,7 +166,7 @@
   "req_win_1": "Windows 10 (version 2004 or later) or Windows 11, 64-bit.",
   "req_win_2": "A GPU with a working driver: NVIDIA, Intel or AMD. Without a hardware encoder, Windows' software encoder takes over (more CPU).",
   "req_linux_1": "Flatpak and PipeWire, on x86_64.",
-  "req_linux_2": "A desktop with the screen-sharing portal: GNOME, KDE Plasma and most Wayland desktops. Works on Wayland and X11. Cinnamon, MATE and Xfce (as on Linux Mint) do not have it.",
+  "req_linux_2": "A desktop with the screen-sharing portal (GNOME, KDE Plasma and most Wayland desktops), or an X11 session such as Cinnamon, MATE or Xfce on Linux Mint, where each screen is captured directly.",
   "faq_kicker": "FAQ",
   "faq_title": "Questions, answered.",
   "faq1_q": "What is the best screen recorder for a low-end PC?",

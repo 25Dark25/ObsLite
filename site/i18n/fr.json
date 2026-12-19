@@ -166,7 +166,7 @@
   "req_win_1": "Windows 10 (version 2004 ou ultérieure) ou Windows 11, 64 bits.",
   "req_win_2": "Un GPU avec un pilote fonctionnel : NVIDIA, Intel ou AMD. Sans encodeur matériel, l'encodeur logiciel de Windows prend le relais (plus de processeur).",
   "req_linux_1": "Flatpak et PipeWire, en x86_64.",
-  "req_linux_2": "Un bureau avec le portail de partage d'écran : GNOME, KDE Plasma et la plupart des bureaux Wayland. Fonctionne sous Wayland et X11. Cinnamon, MATE et Xfce (comme sous Linux Mint) ne l'ont pas.",
+  "req_linux_2": "Un bureau avec le portail de partage d'écran (GNOME, KDE Plasma et la plupart des bureaux Wayland), ou une session X11 comme Cinnamon, MATE ou Xfce sous Linux Mint, où chaque écran est capturé directement.",
   "faq_kicker": "FAQ",
   "faq_title": "Vos questions, nos réponses.",
   "faq1_q": "Quel est le meilleur enregistreur d'écran pour un PC peu puissant ?",

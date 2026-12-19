@@ -2561,6 +2561,7 @@ dependencies = [
  "windows-capture",
  "windows-future",
  "winresource",
+ "x11rb",
 ]
 
 [[package]]
