@@ -9,9 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A *Help* menu next to *File*, with *Check for updates…* (moved there from *File*, on Windows),
+  *Report a bug* and the version of Obs Lite.
+- With no source yet, the preview shows a *+ Add Source* button that opens the same menu as the
+  Sources dock.
+- While recording, the window title, and so the taskbar, starts with the recording's length.
 - The installer's last page has *Open Obs Lite*, ticked, so Obs Lite starts when you click
   *Finish*. It is not shown after a repair or a removal. *Update now* already opened the new
   version by itself.
+
+### Changed
+
+- On Windows the interface uses the system's own font, Segoe UI, with Segoe UI Semibold for
+  titles. It is read from Windows' Fonts folder, so the program does not grow.
+- *Start Recording* has a red record dot; while recording, *Stop Recording* is red with a stop
+  square, so it is clear at a glance that it records.
+- The Sources list shows an icon for each kind of source, in calmer rows that light up under the
+  pointer. A click opens a source's options too, as a right-click still does, and the + button
+  reads *+ Add Source*.
+- A saved recording, replay, screenshot or settings copy shows a green check mark in the status
+  bar and a *Show in folder* link, instead of a link that was only found by hovering over the text.
+- Secondary text is a grey with the window's blue tint, and the mixer's dB value and the
+  recording timer use the interface's font instead of a monospaced one.
 
 ## [0.9.12] - 2026-12-19
 

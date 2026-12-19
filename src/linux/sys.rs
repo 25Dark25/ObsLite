@@ -46,6 +46,11 @@ pub fn system_language() -> Language {
     Language::from_locale(&messages_locale(var("LC_ALL"), var("LC_MESSAGES"), var("LANG"), var("LANGUAGE")))
 }
 
+/// The interface keeps its bundled font.
+pub fn ui_fonts() -> Option<[(eframe::egui::epaint::text::Blob, u32); 2]> {
+    None
+}
+
 /// A system font with the characters of Chinese or Japanese, as the file and the face in it.
 pub fn cjk_font(language: Language) -> Option<(eframe::egui::epaint::text::Blob, u32)> {
     let lang = match language {
