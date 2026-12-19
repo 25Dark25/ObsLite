@@ -86,9 +86,10 @@ than half the memory and much less CPU idle; recording, about the same CPU.
 - A GPU with a working driver (NVIDIA, Intel or AMD). Its hardware H.264 encoder is used; without
   one, the Windows software encoder takes over (more CPU). Tested: Intel Quick Sync, and the
   software encoder.
-- Linux: Flatpak, PipeWire and a desktop with the screen-sharing portal (GNOME, KDE Plasma and
-  most Wayland desktops; not Cinnamon, MATE or Xfce, as on Linux Mint). Tested: GNOME 50 on Wayland with the x264 software encoder, and COSMIC
-  (Pop!_OS 24.04) with Intel VA-API.
+- Linux: Flatpak and PipeWire, and either a desktop with the screen-sharing portal (GNOME, KDE
+  Plasma and most Wayland desktops) or an X11 session, such as Cinnamon, MATE or Xfce on Linux
+  Mint. Tested: GNOME 50 on Wayland with the x264 software encoder, COSMIC (Pop!_OS 24.04) with
+  Intel VA-API, and Linux Mint 22.3 Cinnamon on X11 in a virtual machine.
 - macOS: experimental, built from source only (see [Development](#development)), with no signed
   app. Tested only on macOS 27 on Apple silicon; see [macOS](#macos-experimental) for what was
   and was not tested.
@@ -222,6 +223,11 @@ The same interface and recordings, with what Linux desktops allow:
 - **Screen or window**: *Sources › + › Screen or Window Capture…* asks the desktop, which shows
   its sharing dialog. With *Remember this decision* ticked it asks only once; choosing the source
   again asks again. Works on Wayland and X11 (through PipeWire).
+- **Display Capture on X11**: in an X11 session each monitor is listed in *Sources › + › Display
+  Capture* and read directly, without a dialog, also where the desktop has no screen-sharing
+  portal (Cinnamon, MATE, Xfce). It is the first source on a new installation there. X11 does
+  not say when the picture changes, so it is read at the recording's frame rate, and at the
+  preview's while not recording.
 - **Global hotkeys** go through the desktop, which keeps them: Obs Lite proposes its combinations
   and GNOME asks to confirm them; they can be changed in the system's keyboard settings.
   Push-to-talk needs a desktop that tells when a shortcut is let go; otherwise Mic/Aux stays on
@@ -351,8 +357,9 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
   COSMIC with Intel VA-API. KDE Plasma, GNOME on X11, AMD and recording with NVENC have not been
   tested.
 - Cinnamon, MATE and Xfce (Linux Mint and others) have no screen-sharing or global-shortcuts
-  portal, so Obs Lite cannot capture the screen or use hotkeys there; the status bar says so.
-  Seen on Linux Mint 22.3 Cinnamon in a virtual machine.
+  portal: the screen is captured with *Display Capture* (X11), but windows cannot be captured on
+  their own and hotkeys do not work there; the status bar says so. Seen on Linux Mint 22.3
+  Cinnamon in a virtual machine.
 - COSMIC (Pop!_OS 24.04): its screen-sharing portal crashes now and then (a COSMIC bug).
   Obs Lite shares the screen again by itself; a recording keeps going, with the picture frozen
   for under a second. COSMIC has no global-shortcuts portal yet, so hotkeys do not work there (the

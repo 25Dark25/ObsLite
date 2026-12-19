@@ -166,7 +166,7 @@
   "req_win_1": "Windows 10 (versione 2004 o successiva) o Windows 11, a 64 bit.",
   "req_win_2": "Una GPU con driver funzionante: NVIDIA, Intel o AMD. Senza encoder hardware subentra l'encoder software di Windows (più CPU).",
   "req_linux_1": "Flatpak e PipeWire, su x86_64.",
-  "req_linux_2": "Un desktop con il portale di condivisione dello schermo: GNOME, KDE Plasma e la maggior parte dei desktop Wayland. Funziona su Wayland e X11. Cinnamon, MATE e Xfce (come su Linux Mint) non lo hanno.",
+  "req_linux_2": "Un desktop con il portale di condivisione dello schermo (GNOME, KDE Plasma e la maggior parte dei desktop Wayland), oppure una sessione X11 come Cinnamon, MATE o Xfce su Linux Mint, dove ogni schermo viene catturato direttamente.",
   "faq_kicker": "FAQ",
   "faq_title": "Domande e risposte.",
   "faq1_q": "Qual è il miglior registratore dello schermo per un PC poco potente?",

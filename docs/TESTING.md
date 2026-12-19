@@ -25,6 +25,7 @@ cargo test --locked
 | `media::replay_asks_for_a_keyframe_when_none_comes` | An encoder that makes no keyframe after the first: once the replay buffer holds twice its length it asks for one, once, and after it the buffer is back to its length. |
 | `media::a_recording_starts_at_the_next_keyframe_with_the_audio_since_then` | A recording started while encoding asks for a keyframe once, starts on it and keeps only the audio from then on. |
 | `media::the_file_size_counts_what_reaches_the_file` | The recording's size shown in the status bar counts only what reaches the file, from its first keyframe, and starts from nothing for the next recording. |
+| `linux::x11::the_pointer_is_drawn_over_the_picture_and_cut_at_its_edges` | On X11 the pointer is drawn onto the picture with its transparency, in BGRx and RGBx, and the part that falls outside the monitor is left out. |
 | `media::a_recording_without_frames_is_an_error` | Stopping a recording before any frame reports an error instead of an empty file. |
 | `media::audio_waiting_for_the_first_keyframe_reports_a_write_failure` | A write failure in audio buffered before the first keyframe fails the recording immediately and is reported at stop even if later writes recover; the partial file is still finalized. |
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
@@ -260,6 +261,23 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-19, Linux Mint 22.3 Cinnamon (X11, 1024x768, 24-bit) in the VirtualBox VM without a GPU,
+the Flatpak of this change built by the Release build workflow. X11 Display Capture: on a new
+installation the source is *Display Capture · Display 1 (1024×768) VGA-1*, with no dialog, and the
+preview shows the screen with the pointer; *+ › Display Capture* lists the monitor. A 20 s
+recording played as 1024x768 at 60 fps, 21.8 s; a screenshot from *File* kept its colours (the
+red record dot stayed red) and the pointer was drawn with its outline. CPU of the capture thread
+alone (reading the screen, drawing the pointer, the preview picture and handing frames to the
+encoder): 0.75 s in 20 s with the preview at 5 fps, 1.6 s in 20 s recording at 60 fps, about
+1.3 ms a frame; the whole app used 6.6 s and 15 s, most of it drawing the window in software
+(llvmpipe) and x264. Two monitors, made by splitting the screen with `xrandr --setmonitor` into
+512x768 at x 0 and 512x768 at x 512: both listed, *Display 1 (512×768) izquierda* chosen on its own,
+*Display 2* showed exactly the right half with the pointer in its place, and recorded 512x768.
+*Screen or Window Capture…* fails there, as Cinnamon has no portal, and now says "this desktop does
+not offer screen sharing to apps: use Display Capture". In this VM x264 drops frames while
+recording (59 % at 60 fps, shown in the status bar), as it did before this change: it is the
+encoder, whose clock asks for 60 pictures a second whatever is captured, and not the capture.
 
 2026-12-19, Windows 11, Intel UHD with Quick Sync, release build. Recording's size and free space:
 recording the screen in Spanish, the status bar read "15 MB · 784 GB libres" at 20 s, with the

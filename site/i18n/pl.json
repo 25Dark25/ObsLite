@@ -166,7 +166,7 @@
   "req_win_1": "Windows 10 (wersja 2004 lub nowsza) lub Windows 11, 64-bitowy.",
   "req_win_2": "Karta graficzna z działającym sterownikiem: NVIDIA, Intel lub AMD. Bez enkodera sprzętowego używany jest programowy enkoder Windows (więcej procesora).",
   "req_linux_1": "Flatpak i PipeWire, na x86_64.",
-  "req_linux_2": "Środowisko z portalem udostępniania ekranu: GNOME, KDE Plasma i większość środowisk Wayland. Działa na Wayland i X11. Cinnamon, MATE i Xfce (np. w Linux Mint) go nie mają.",
+  "req_linux_2": "Środowisko z portalem udostępniania ekranu (GNOME, KDE Plasma i większość środowisk Wayland) albo sesja X11, np. Cinnamon, MATE lub Xfce w Linux Mint, gdzie każdy ekran jest przechwytywany bezpośrednio.",
   "faq_kicker": "FAQ",
   "faq_title": "Pytania i odpowiedzi.",
   "faq1_q": "Jaki program do nagrywania ekranu jest najlepszy na słaby komputer?",
