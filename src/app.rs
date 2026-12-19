@@ -2837,17 +2837,20 @@ impl DiskMeter {
 }
 
 /// A file or disk size as the system's file manager shows it: 1024-based, with a decimal only
-/// below 10.
+/// below 10, so a recording of a still screen does not read 0 MB for its first seconds.
 fn size_text(bytes: u64) -> String {
-    let gb = bytes as f64 / (1u64 << 30) as f64;
+    let mb = bytes as f64 / (1u64 << 20) as f64;
+    let gb = mb / 1024.0;
     if gb >= 1024.0 {
         format!("{:.1} TB", gb / 1024.0)
     } else if gb >= 10.0 {
         format!("{gb:.0} GB")
     } else if gb >= 1.0 {
         format!("{gb:.1} GB")
+    } else if mb >= 10.0 {
+        format!("{mb:.0} MB")
     } else {
-        format!("{} MB", bytes >> 20)
+        format!("{mb:.1} MB")
     }
 }
 
@@ -4870,9 +4873,11 @@ mod tests {
 
     #[test]
     fn sizes_read_as_the_file_manager_shows_them() {
-        assert_eq!(size_text(0), "0 MB");
+        assert_eq!(size_text(0), "0.0 MB");
+        assert_eq!(size_text(400 << 10), "0.4 MB");
+        assert_eq!(size_text(5_557_452), "5.3 MB");
         assert_eq!(size_text(300 << 20), "300 MB");
-        assert_eq!(size_text((1 << 30) - 1), "1023 MB");
+        assert_eq!(size_text((1 << 30) - (1 << 20)), "1023 MB");
         assert_eq!(size_text(1 << 30), "1.0 GB");
         assert_eq!(size_text(1_288_490_189), "1.2 GB");
         assert_eq!(size_text(85 << 30), "85 GB");
