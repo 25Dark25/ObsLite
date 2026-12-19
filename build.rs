@@ -2,7 +2,8 @@
 //!
 //! The same drawing is written as a multi-size .ico (for Explorer and the taskbar), as raw
 //! RGBA (for the window icon) and as a 256 px PNG (for the Linux desktop entry, installed by
-//! the Flatpak build, and the macOS app's icon), so there is a single source of truth.
+//! the Flatpak build, and the macOS app's icon), so there is a single source of truth. On
+//! Windows it is also drawn on the installer's pictures.
 
 use std::env;
 use std::fs;
@@ -102,6 +103,115 @@ fn bmp_entry(size: u32, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The installer's pictures, 8-bit RLE like WixUI's own: its first and last pages
+/// (493×312) and the strip at the top of the others (493×58). `face` is the colour of Windows
+/// dialogs, so the text and the checkbox drawn on them sit on the colour they expect.
+fn installer_pictures(out: &std::path::Path) {
+    const FACE: [u8; 3] = [0xF0, 0xF0, 0xF0];
+    const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
+    // The app's window colour (GREY7 in src/app.rs).
+    const PANEL: [u8; 3] = [0x1D, 0x1F, 0x26];
+    // WixUI writes its text from 180 px on; the panel stops short of it.
+    const PANEL_WIDTH: u32 = 164;
+
+    let (w, h) = (493, 312);
+    let mut dialog: Vec<[u8; 3]> = (0..w * h).map(|i| if i % w < PANEL_WIDTH { PANEL } else { FACE }).collect();
+    // A large faint ring, the icon's own, cut by the panel's lower edge.
+    const RING: [u8; 3] = [0x28, 0x2B, 0x35];
+    for y in 0..h {
+        for x in 0..PANEL_WIDTH {
+            let mut cover = 0.0;
+            for s in 0..16 {
+                let (px, py) = (x as f32 + (s % 4) as f32 / 4.0 + 0.125, y as f32 + (s / 4) as f32 / 4.0 + 0.125);
+                let d = ((px - 30.0).powi(2) + (py - 330.0).powi(2)).sqrt();
+                if (118.0..140.0).contains(&d) {
+                    cover += 1.0 / 16.0;
+                }
+            }
+            let pixel = &mut dialog[(y * w + x) as usize];
+            for c in 0..3 {
+                pixel[c] = (RING[c] as f32 * cover + PANEL[c] as f32 * (1.0 - cover)).round() as u8;
+            }
+        }
+    }
+    paste_icon(&mut dialog, w, 96, ((PANEL_WIDTH - 96) / 2, 64));
+    fs::write(out.join("installer-dialog.bmp"), bmp_rle8(w, h, &dialog)).unwrap();
+
+    let (w, h) = (493, 58);
+    let mut banner = vec![WHITE; (w * h) as usize];
+    paste_icon(&mut banner, w, 40, (w - 40 - 12, (h - 40) / 2));
+    fs::write(out.join("installer-banner.bmp"), bmp_rle8(w, h, &banner)).unwrap();
+}
+
+/// Draws the icon at `size` with its top left at `at`, over what is there.
+fn paste_icon(picture: &mut [[u8; 3]], width: u32, size: u32, at: (u32, u32)) {
+    let icon = render(size);
+    for y in 0..size {
+        for x in 0..size {
+            let i = ((y * size + x) * 4) as usize;
+            let a = icon[i + 3] as f32 / 255.0;
+            let pixel = &mut picture[((at.1 + y) * width + at.0 + x) as usize];
+            for c in 0..3 {
+                pixel[c] = (icon[i + c] as f32 * a + pixel[c] as f32 * (1.0 - a)).round() as u8;
+            }
+        }
+    }
+}
+
+/// A bottom-up 8-bit BMP with RLE8 compression. Up to 256 colours are kept as they are; with more,
+/// the commonest 256 are kept and the rest (anti-aliased edges) take the nearest of them.
+fn bmp_rle8(width: u32, height: u32, rgb: &[[u8; 3]]) -> Vec<u8> {
+    let mut counts = std::collections::HashMap::new();
+    for &c in rgb {
+        *counts.entry(c).or_insert(0u32) += 1;
+    }
+    let mut palette: Vec<([u8; 3], u32)> = counts.into_iter().collect();
+    palette.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    palette.truncate(256);
+    let palette: Vec<[u8; 3]> = palette.into_iter().map(|(c, _)| c).collect();
+    let mut index = std::collections::HashMap::new();
+    let mut nearest = |c: [u8; 3]| -> u8 {
+        *index.entry(c).or_insert_with(|| {
+            let distance = |p: &[u8; 3]| (0..3).map(|i| (p[i] as i32 - c[i] as i32).pow(2)).sum::<i32>();
+            (0..palette.len()).min_by_key(|&i| distance(&palette[i])).unwrap() as u8
+        })
+    };
+    let mut data = Vec::new();
+    for y in (0..height).rev() {
+        let row: Vec<u8> = (0..width).map(|x| nearest(rgb[(y * width + x) as usize])).collect();
+        let mut x = 0;
+        while x < row.len() {
+            let run = row[x..].iter().take(255).take_while(|&&i| i == row[x]).count();
+            data.extend_from_slice(&[run as u8, row[x]]);
+            x += run;
+        }
+        data.extend_from_slice(&[0, 0]); // end of line
+    }
+    data.extend_from_slice(&[0, 1]); // end of picture
+    let colours = palette.len() as u32;
+    let offset = 14 + 40 + 4 * colours;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&(offset + data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&offset.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(width as i32).to_le_bytes());
+    out.extend_from_slice(&(height as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&8u16.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes()); // BI_RLE8
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 8]); // pixels per metre: unspecified
+    out.extend_from_slice(&colours.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    for c in &palette {
+        out.extend_from_slice(&[c[2], c[1], c[0], 0]);
+    }
+    out.extend_from_slice(&data);
+    out
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -126,6 +236,8 @@ fn main() {
     }
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        // For installer/build.ps1, which finds them next to icon.ico.
+        installer_pictures(&out);
         let mut res = winresource::WindowsResource::new();
         res.set_icon(ico_path.to_str().unwrap());
         res.set("FileDescription", "obs-lite");
