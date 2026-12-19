@@ -145,6 +145,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   *Cancel* discards.
 - **Status bar**: messages (a saved file with a *Show in folder* link), CPU usage, dropped frames
   and the recording indicator with elapsed time, which the window title shows too while recording.
+  Next to it, the recording's size and the free space on its disk, in yellow below 5 GB.
 - **Help** menu: *Check for updates…* (Windows), *Report a bug* and the version.
 - **File**: *Take Screenshot*, *Show Recordings* and *Export Settings*, which saves a copy of the
   settings wherever you choose (see [Configuration](#configuration)).

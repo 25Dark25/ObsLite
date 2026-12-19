@@ -24,6 +24,7 @@ cargo test --locked
 | `media::replay_starts_at_the_first_keyframe` | Packets before the first keyframe are not kept (they would not play). |
 | `media::replay_asks_for_a_keyframe_when_none_comes` | An encoder that makes no keyframe after the first: once the replay buffer holds twice its length it asks for one, once, and after it the buffer is back to its length. |
 | `media::a_recording_starts_at_the_next_keyframe_with_the_audio_since_then` | A recording started while encoding asks for a keyframe once, starts on it and keeps only the audio from then on. |
+| `media::the_file_size_counts_what_reaches_the_file` | The recording's size shown in the status bar counts only what reaches the file, from its first keyframe, and starts from nothing for the next recording. |
 | `media::a_recording_without_frames_is_an_error` | Stopping a recording before any frame reports an error instead of an empty file. |
 | `media::audio_waiting_for_the_first_keyframe_reports_a_write_failure` | A write failure in audio buffered before the first keyframe fails the recording immediately and is reported at stop even if later writes recover; the partial file is still finalized. |
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
@@ -130,6 +131,7 @@ cargo test --locked
 | `i18n::fill_puts_the_arguments_in_order` / `i18n::a_translated_format_fills_its_holes` | A translated text with `{}` and `{:.1}` holes gets its values in order. |
 | `app::chinese_or_japanese_without_a_font_shows_in_english` | With no system font for Japanese or Chinese, obs-lite shows in English and says why; other languages need no extra font. |
 | `app::titles_have_a_font_with_or_without_the_systems` | On Windows the system's Segoe UI is found and drawn first, with Segoe UI Semibold for titles; elsewhere, or without it, titles use the bundled font. Either way the title font exists and draws the language's letters. |
+| `app::sizes_read_as_the_file_manager_shows_them` | Sizes in the status bar are 1024-based as in the file manager: MB below 1 GB, one decimal below 10 GB, none above, TB from 1024 GB. |
 | `app::clickable_texts_show_the_pointing_hand` | The status bar's new-version link, a saved file's text and its *Show in folder* link, and *Report a bug* in Settings show the pointing hand under the pointer; a plain text such as the CPU keeps the text cursor. |
 | `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). On Windows the font is the system file mapped into memory, not read into it. |
 | `linux::encoder::stretch_fills_the_frame_as_the_resize_does` | Linux only: a frame stretched into the wider canvas matches the bilinear resize of the same picture, and a region stretches from where it starts. |
@@ -258,6 +260,16 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-19, Windows 11, Intel UHD with Quick Sync, release build. Recording's size and free space:
+recording the screen in Spanish, the status bar read "15 MB · 784 GB libres" at 20 s, with the
+file at 14.7 MB and Windows reporting 783.9 GB free on the disk; the tooltip reads *Tamaño de la
+grabación y espacio libre en el disco*. A build with the limit raised showed the text in yellow
+with *Queda poco espacio en el disco: la grabación se detendrá si se llena.* Cost, main against this change, recording 20 s, runs
+alternated in both orders: 2.42-3.69 s of CPU (9 runs, mean 3.03 s) against 2.05-3.80 s (10
+runs, mean 3.04 s), peak working set 236.3-242.0 MB against 236.4-242.1 MB. The executable grew
+by 4,608 bytes. Not verified: a disk really below 5 GB, and Linux and macOS (their free space
+comes from `statvfs`).
 
 2026-12-19, Windows 11, 1920x1080 at 100 %, MSI from the Release build workflow (unsigned).
 Installer pictures: installed with the full interface, every page was checked; the welcome and

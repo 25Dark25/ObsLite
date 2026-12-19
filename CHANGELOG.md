@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With no source yet, the preview shows a *+ Add Source* button that opens the same menu as the
   Sources dock.
 - While recording, the window title, and so the taskbar, starts with the recording's length.
+- While recording, the status bar shows how big the recording is so far and the space left on its
+  disk, such as "1.2 GB · 85 GB free". With less than 5 GB left it turns yellow, as a warning that
+  the recording stops if the disk fills up.
 - The installer's last page has *Open Obs Lite*, ticked, so Obs Lite starts when you click
   *Finish*. It is not shown after a repair or a removal. *Update now* already opened the new
   version by itself.
