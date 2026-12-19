@@ -143,7 +143,7 @@ h1 .soft{color:var(--text-3)}
 .win{font-size:1.52cqw;font-family:var(--sans);color:#e6e7ea;background:#13141a;border:1px solid #3c404d;border-radius:.9em;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.8),0 0 0 1px rgba(0,0,0,.4);line-height:1.3;user-select:none}
 .win-title{height:2.6em;background:#202020;display:flex;align-items:center;justify-content:center;position:relative;font-weight:600;font-size:1.05em}
 .win-title .ctl{position:absolute;right:1em;display:flex;gap:1.3em;color:#8d929e;font-size:.95em}
-.win-menu{height:2.2em;display:flex;align-items:center;padding:0 1em;font-size:.95em}
+.win-menu{height:2.2em;display:flex;align-items:center;gap:.8em;padding:0 1em;font-size:.95em}
 .win-prev{background:#13141a;padding:.6em 0;display:flex;justify-content:center}
 .scene{position:relative;width:62%;aspect-ratio:16/9;overflow:hidden;background:linear-gradient(180deg,#1f1a3d 0%,#4b2f68 38%,#b45c73 70%,#f0a070 100%)}
 .scene .sun{position:absolute;left:58%;top:46%;width:18%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#ffe3b0 0 55%,rgba(255,200,140,0) 72%)}
@@ -156,11 +156,12 @@ h1 .soft{color:var(--text-3)}
 .cam::after{content:"";position:absolute;left:20%;top:62%;width:60%;height:60%;border-radius:50% 50% 0 0;background:#8d97ad}
 .docks{display:grid;grid-template-columns:1fr 1.45fr 1fr;gap:.45em;padding:.45em;background:#13141a}
 .dock{background:#2b2e38;border-radius:.35em;overflow:hidden;min-height:13.5em;display:flex;flex-direction:column}
-.dock-h{padding:.5em .7em;background:#1d1f26;font-size:.95em}
+.dock-h{padding:.5em .7em;background:#1d1f26;font-size:.95em;font-weight:600}
 .dock-b{padding:.6em .7em;display:flex;flex-direction:column;gap:.5em;flex:1}
-.row-sel{background:#284cb8;border-radius:.3em;padding:.4em .6em;font-size:.88em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-sel{background:#2a3865;border-radius:.3em;padding:.4em .6em;font-size:.88em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row{padding:.4em .6em;font-size:.88em;color:#c9ccd3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.plus{margin-top:auto;width:2em;height:1.7em;border-radius:.3em;background:#3c404d;display:grid;place-items:center;color:#c9ccd3}
+.si{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.2em;margin-right:.55em;color:#c9ccd3}
+.plus{margin-top:auto;align-self:flex-start;padding:.3em .7em;border-radius:.3em;background:#333743;color:#8d929e;font-size:.88em;white-space:nowrap}
 .ch{display:flex;flex-direction:column;gap:.3em;margin-bottom:.4em}
 .ch-top{display:flex;justify-content:space-between;font-size:.88em}
 .ch-top span:last-child{color:#969696;font-size:.82em}
@@ -169,18 +170,20 @@ h1 .soft{color:var(--text-3)}
 .meter.b i{animation-duration:1.9s;animation-delay:-.7s}
 @keyframes lvl{0%{clip-path:inset(0 58% 0 0)}12%{clip-path:inset(0 39% 0 0)}22%{clip-path:inset(0 50% 0 0)}37%{clip-path:inset(0 30% 0 0)}49%{clip-path:inset(0 54% 0 0)}63%{clip-path:inset(0 36% 0 0)}78%{clip-path:inset(0 61% 0 0)}90%{clip-path:inset(0 42% 0 0)}100%{clip-path:inset(0 58% 0 0)}}
 .slider{display:flex;align-items:center;gap:.6em}
-.slider .track{flex:1;height:.4em;border-radius:1em;background:#1d1f26;position:relative}
-.slider .track::after{content:"";position:absolute;right:8%;top:50%;width:.8em;height:1.3em;transform:translateY(-50%);border-radius:.25em;background:#e6e7ea}
+.slider .track{flex:1;height:.4em;border-radius:1em;background:linear-gradient(90deg,#4a6fd6 0 50%,#1d1f26 50%);position:relative}
+.slider .track::after{content:"";position:absolute;left:50%;top:50%;width:1.05em;height:1.05em;transform:translate(-50%,-50%);border-radius:50%;background:#f2f2f5;box-shadow:0 0 0 1px #13141a}
 .slider .spk{width:1.7em;height:1.5em;border-radius:.3em;background:#3c404d}
 .ctrls{display:flex;flex-direction:column;gap:.42em}
 .b{background:#3c404d;border-radius:.3em;padding:.42em;text-align:center;font-size:.88em}
-.b.on{background:#284cb8}
+.b.on{background:#c42b45;color:#fff}
+.b.on::before{content:"";display:inline-block;width:.62em;height:.62em;border-radius:.1em;background:#fff;margin-right:.6em;vertical-align:.02em}
 .b-pair{display:flex;gap:.35em}
 .b-pair .b:first-child{flex:1}
-.b-pair .b:last-child{width:2.1em;display:grid;place-items:center;font-weight:700;letter-spacing:-.1em}
+.b-pair .b:last-child{width:2.1em;display:flex;align-items:center;justify-content:center;gap:.18em}
+.b-pair .b i{width:.2em;height:.75em;border-radius:.05em;background:#e6e7ea}
 .status{height:2.3em;display:flex;align-items:center;justify-content:flex-end;gap:1.1em;padding:0 1em;font-size:.82em;background:#13141a}
-.status .cpu{color:#969696}
-.status .rec{display:flex;align-items:center;gap:.6em;font-family:var(--mono);font-weight:700;font-size:1.05em}
+.status .cpu,.status .size{color:#8d929e}
+.status .rec{display:flex;align-items:center;gap:.6em;font-weight:600;font-size:1.05em;font-variant-numeric:tabular-nums;color:#fff}
 .status .rec::before{content:"";width:.7em;height:.7em;border-radius:50%;background:#e33b57}
 .app-cap{margin:16px 0 0;font-size:13px;color:var(--text-3);text-align:center}
 
@@ -452,8 +455,8 @@ footer .langs a[aria-current]{color:var(--text-2)}
 
     <figure class="app" style="margin:0">
       <div class="win" role="img" aria-label="{{a:mockup_label}}">
-        <div class="win-title">Obs Lite<span class="ctl" aria-hidden="true"><span>–</span><span>▢</span><span>✕</span></span></div>
-        <div class="win-menu">{{t:m_file}}</div>
+        <div class="win-title"><span id="m-ttl">● 00:00:07 · Obs Lite</span><span class="ctl" aria-hidden="true"><span>–</span><span>▢</span><span>✕</span></span></div>
+        <div class="win-menu"><span>{{t:m_file}}</span><span>{{t:m_help}}</span></div>
         <div class="win-prev">
           <div class="scene">
             <div class="sun"></div><div class="m1"></div><div class="m2"></div><div class="m3"></div>
@@ -465,9 +468,9 @@ footer .langs a[aria-current]{color:var(--text-2)}
           <div class="dock">
             <div class="dock-h">{{t:m_sources}}</div>
             <div class="dock-b">
-              <div class="row-sel">{{t:m_display}}</div>
-              <div class="row">{{t:m_webcam}}</div>
-              <div class="plus">+</div>
+              <div class="row-sel"><svg class="si" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 14h5M8 11.5V14" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>{{t:m_display}}</div>
+              <div class="row"><svg class="si" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="9" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 7l4-2v6l-4-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>{{t:m_webcam}}</div>
+              <div class="plus">+&nbsp; {{t:m_add_source}}</div>
             </div>
           </div>
           <div class="dock">
@@ -480,14 +483,14 @@ footer .langs a[aria-current]{color:var(--text-2)}
           <div class="dock">
             <div class="dock-h">{{t:m_controls}}</div>
             <div class="dock-b ctrls">
-              <div class="b-pair"><div class="b on">{{t:m_stop}}</div><div class="b">II</div></div>
+              <div class="b-pair"><div class="b on">{{t:m_stop}}</div><div class="b"><i></i><i></i></div></div>
               <div class="b">{{t:m_replay}}</div>
               <div class="b">{{t:m_settings}}</div>
               <div class="b">{{t:m_exit}}</div>
             </div>
           </div>
         </div>
-        <div class="status"><span class="cpu" id="m-cpu">CPU: {{N:1.4}}%</span><span class="rec" id="m-time">00:00:07</span></div>
+        <div class="status"><span class="cpu" id="m-cpu">CPU: {{N:1.4}}%</span><span class="size"><span id="m-size">13 MB</span> · {{t:m_free}}</span><span class="rec" id="m-time">00:00:07</span></div>
       </div>
       <figcaption class="app-cap">{{t:mockup_caption}}</figcaption>
     </figure>
@@ -787,12 +790,16 @@ footer .langs a[aria-current]{color:var(--text-2)}
   window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
 
   // The mockup's recording timer and CPU readout, only while the page is visible.
-  var t = 7, timer = $("m-time"), cpu = $("m-cpu"), dec = {{j:decimal}};
+  var t = 7, timer = $("m-time"), cpu = $("m-cpu"), size = $("m-size"), ttl = $("m-ttl"), dec = {{j:decimal}};
   var pad = function (n) { return (n < 10 ? "0" : "") + n; };
   setInterval(function () {
     if (document.hidden) return;
     t++;
     timer.textContent = pad(Math.floor(t / 3600)) + ":" + pad(Math.floor(t / 60) % 60) + ":" + pad(t % 60);
+    ttl.textContent = "● " + timer.textContent + " · Obs Lite";
+    // About 1.9 MB a second, written as the app writes it (one decimal below 10).
+    var mb = t * 1.9, gb = mb / 1024;
+    size.textContent = gb >= 1 ? gb.toFixed(1) + " GB" : mb < 10 ? mb.toFixed(1) + " MB" : Math.round(mb) + " MB";
     if (t % 2 === 0) cpu.textContent = "CPU: " + (1.2 + Math.random() * 0.5).toFixed(1).replace(".", dec) + "%";
   }, 1000);
 })();
