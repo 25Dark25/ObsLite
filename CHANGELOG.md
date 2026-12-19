@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.12] - 2026-12-19
+
 ### Added
 
 - 120 fps can be chosen in Settings › Video › Common FPS Values, next to 30 and 60. It is meant
@@ -47,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.1.6, such as Ubuntu 24.04, Debian 12 and Linux Mint 22. Since 0.8.0 the preview stayed black
   with "D-Bus handshake failed": the proxy cut off the connection to the desktop, so no screen,
   camera or shortcut could be asked for.
+- On Linux, a quick push-to-talk tap no longer leaves Mic/Aux on when the desktop gives its press
+  and its release the same time and the release arrives first. Thanks to @louisdibiasi.
 - On Windows, the preview could show stripes of wrong colours while recording, and the recording
   could stutter, on some Intel graphics (seen with an Iris Xe and an older driver, with HDR off)
   (#305). The screen was sometimes handed over in a 16-bit HDR format that Obs Lite read as 8-bit.
@@ -917,7 +921,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.11...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v0.9.12...HEAD
+[0.9.12]: https://github.com/25Dark25/ObsLite/compare/v0.9.11...v0.9.12
 [0.9.11]: https://github.com/25Dark25/ObsLite/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/25Dark25/ObsLite/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...v0.9.9
