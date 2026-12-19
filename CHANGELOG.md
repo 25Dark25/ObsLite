@@ -47,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.1.6, such as Ubuntu 24.04, Debian 12 and Linux Mint 22. Since 0.8.0 the preview stayed black
   with "D-Bus handshake failed": the proxy cut off the connection to the desktop, so no screen,
   camera or shortcut could be asked for.
+- On Windows, the preview could show stripes of wrong colours while recording, and the recording
+  could stutter, on some Intel graphics (seen with an Iris Xe and an older driver, with HDR off)
+  (#305). The screen was sometimes handed over in a 16-bit HDR format that Obs Lite read as 8-bit.
+  Screen capture now asks Windows for 8-bit pictures, and converts any that still come in 16 bits
+  on the graphics card.
 
 ## [0.9.11] - 2026-12-14
 
