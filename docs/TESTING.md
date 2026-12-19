@@ -1994,6 +1994,6 @@ alternating, nothing else running (the Linux virtual machine shut down first):
 
 Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, a second
 screen or other display scales, Linux outside CI and the Mint virtual machine (the Flatpak is built
-and validated in CI; the D-Bus fix was tested in the virtual machine and by the reporter), macOS
+and validated in CI; the D-Bus fix was tested in the virtual machine, not by the reporter), macOS
 outside CI, a hand test of this build by the owner, and *Update now* from 0.9.11 to 0.9.12 (only
 possible once 0.9.12 is published).
