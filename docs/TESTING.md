@@ -1989,6 +1989,7 @@ alternating, nothing else running (the Linux virtual machine shut down first):
 | The same, recording 1080p60 above that window | 0.9.11 520.2 / 526.5 / 498.5, 0.9.12 512.7 / 506.9 / 517.3, the same; private memory read about 3 s after the recording stopped, as for 0.9.11: 134–137 MB for 0.9.11, 132–137 MB for 0.9.12. Each run left an MP4 of 3.8 to 3.9 MB |
 | Still screen with desktop audio on, preview on, 3 runs each | 0.9.11 67.0 / 65.2 / 66.8, 0.9.12 68.3 / 68.7 / 67.6, the same; 89 MB private for both (README ~80 MB) |
 | Recording 1080p60 with desktop audio on above the changing window, 3 runs each | 0.9.11 522.4 / 519.5 / 540.5, 0.9.12 526.2 / 547.0 / 523.1, the same (1.0 to 1.3 % of 16 threads by process time; README ~1.5 %); 133–136 MB private for 0.9.11, 129–134 MB for 0.9.12, read after the recording stopped. Each run left an MP4 of 4.3 to 4.4 MB |
+| Flatpak in CI, `flatpak info --show-size` | 13,388,800 bytes installed, 12.8 MB (0.9.11: 14,090,752; ashpd went back to 0.13 and zbus 5) |
 | Executable | 8,429,568 bytes (0.9.11 as published: 8,418,304) |
 | Automated tests and clippy | 246 passed (five ignored) on Windows; clippy clean |
 
