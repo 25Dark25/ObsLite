@@ -2075,3 +2075,23 @@ screen or other display scales, Linux outside CI and the Mint virtual machine (t
 and validated in CI; the D-Bus fix was tested in the virtual machine, not by the reporter), macOS
 outside CI, a hand test of this build by the owner, and *Update now* from 0.9.11 to 0.9.12 (only
 possible once 0.9.12 is published).
+
+2026-12-19, release 0.9.13, Windows 11 (the release build of that branch), same PC as release 0.9.12,
+encoding on its Intel GPU (Quick Sync), portable copies of 0.9.13 and of the published 0.9.12,
+alternating, nothing else running:
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60, 3 runs each alternating with 0.9.12 | Quick Sync, 0 lagged in every run; 0.9.12 375, 440 and 441 frames encoded, 0.9.13 440, 441 and 440 (the first run of a series gives fewer frames, as before) |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 327 frames, 0 lagged; replay saved; 27 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| Window open, preview on (5 fps), desktop audio and microphone off, 15 s each, 3 runs each; CPU cycles of the process, millions a second | On a still screen: 0.9.12 77.6 / 43.0 / 42.6, 0.9.13 76.7 / 42.6 / 45.1, the same; 82–87 MB private for both. Above a window changing colour every 15 ms: 0.9.12 66.4 / 70.0 / 67.5, 0.9.13 68.0 / 70.2 / 69.1, the same; 88–89 MB private for both |
+| The same, recording 1080p60 above that window | 0.9.12 439.1 / 419.6 / 412.2, 0.9.13 415.7 / 412.4 / 422.3, the same; private memory read about 3 s after the recording stopped: 131–132 MB for 0.9.12, 130–135 MB for 0.9.13. Each run left an MP4 of 4.0 to 4.1 MB, 18.8 s |
+| Still screen with desktop audio on, preview on, 3 runs each | 0.9.12 52.0 / 50.2 / 50.0, 0.9.13 51.9 / 51.6 / 51.5, the same; 87–90 MB private for both (README ~80 MB) |
+| Recording 1080p60 with desktop audio on above the changing window, 3 runs each | 0.9.12 437.7 / 445.7 / 465.9, 0.9.13 461.8 / 441.9 / 461.0, the same by cycles; by process time, which Windows counts in 15.6 ms steps, 0.8 to 0.9 % of 16 threads for 0.9.12 and 1.1 to 1.2 % for 0.9.13 (README ~1.5 %); 132–136 MB private for both, read after the recording stopped. Each run left an MP4 of 4.5 MB with 190 kb/s stereo audio |
+| Executable | 8,478,208 bytes (0.9.12 as published: 8,435,200) |
+| Automated tests and clippy | 253 passed (five ignored) on Windows; clippy clean |
+
+Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, a second
+screen or other display scales, Linux outside CI and the Mint virtual machine (X11 capture was
+tested there with the Flatpak of its pull request), macOS outside CI, a hand test of this build by
+the owner, and *Update now* from 0.9.12 to 0.9.13 (only possible once 0.9.13 is published).
