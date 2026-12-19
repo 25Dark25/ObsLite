@@ -122,6 +122,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Replay buffer active", "リプレイバッファー動作中"),
     ("Starting…", "開始中…"),
     ("Dropped frames {} ({:.1}%)", "ドロップしたフレーム {} ({:.1}%)"),
+    ("{} · {} free", "{} · 空き {}"),
+    ("Size of the recording and free space on the disk", "録画のサイズとディスクの空き容量"),
+    ("Little space left on the disk: the recording stops if it fills up.", "ディスクの空き容量が少なくなっています。いっぱいになると録画は停止します。"),
     (
         "This computer can't keep up: try a lower resolution or FPS in Settings › Video",
         "このコンピューターでは処理が追いつきません: 設定 › 映像 で解像度か FPS を下げてみてください",

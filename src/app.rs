@@ -236,6 +236,16 @@ struct CpuMeter {
     percent: f64,
 }
 
+/// The space free on the recordings' disk, asked for every few seconds while recording.
+#[derive(Default)]
+struct DiskMeter {
+    checked: Option<Instant>,
+    free: Option<u64>,
+}
+
+/// Less free space than this is shown as a warning while recording.
+const LOW_DISK: u64 = 5 << 30;
+
 pub struct App {
     config: Config,
     sources: Vec<Source>,
@@ -296,6 +306,7 @@ pub struct App {
     title: String,
     settings: Option<SettingsDialog>,
     cpu: CpuMeter,
+    disk: DiskMeter,
     actions: Arc<Mutex<Vec<Action>>>,
     hotkeys: Option<GlobalHotkeys>,
     /// The global hotkeys are registered (see `sync_hotkeys`).
@@ -395,6 +406,7 @@ impl App {
             title: "Obs Lite".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
+            disk: DiskMeter::default(),
             actions,
             hotkeys,
             hotkeys_bound: false,
@@ -1389,6 +1401,8 @@ impl App {
         }
         self.camera_ended();
         self.cpu.update();
+        let recording = matches!(self.rec, RecState::Active { recording: Some(_), .. });
+        self.disk.update(recording.then_some(self.config.output_dir.as_path()));
     }
 
     /// `with_screen`: a new picture of the screen goes on screen in this pass.
@@ -2269,15 +2283,27 @@ impl App {
             ui.spinner();
             return;
         }
-        let (recorded, paused) = {
+        let (recorded, paused, bytes) = {
             let outputs = shared.outputs.lock().unwrap();
-            (outputs.recorded(), outputs.file_paused())
+            (outputs.recorded(), outputs.file_paused(), outputs.file_bytes())
         };
         let time = clock(recorded);
         if paused {
             status_icon(ui, Icon::Pause, YELLOW, &time);
         } else {
             status_icon(ui, Icon::Record, RED, &time);
+        }
+        // The file so far and, when the system tells, the space left for it.
+        let low = self.disk.free.is_some_and(|free| free < LOW_DISK);
+        let text = match self.disk.free {
+            Some(free) => tr!("{} · {} libres", "{} · {} free", size_text(bytes), size_text(free)),
+            None => size_text(bytes),
+        };
+        let size = ui.label(RichText::new(text).small().color(if low { YELLOW } else { TEXT_MUTED }));
+        if low {
+            size.on_hover_text(tr!("Queda poco espacio en el disco: la grabación se detendrá si se llena.", "Little space left on the disk: the recording stops if it fills up."));
+        } else if self.disk.free.is_some() {
+            size.on_hover_text(tr!("Tamaño de la grabación y espacio libre en el disco", "Size of the recording and free space on the disk"));
         }
         if let Some((encoded, lagged)) = shared.encoder.lock().unwrap().as_ref().map(|e| e.stats())
             && lagged > 0
@@ -2795,6 +2821,33 @@ fn finish_on_exit(rec: RecState) -> Option<PathBuf> {
         // UI deadline could cut it short while the encoder or writer is still finishing.
         RecState::Saving(rx) => rx.recv().ok()?.ok(),
         RecState::Idle => None,
+    }
+}
+
+impl DiskMeter {
+    /// `dir`: the recordings' folder while recording, None otherwise.
+    fn update(&mut self, dir: Option<&Path>) {
+        let Some(dir) = dir else { return *self = Self::default() };
+        if self.checked.is_some_and(|at| at.elapsed() < Duration::from_secs(5)) {
+            return;
+        }
+        self.free = crate::platform::sys::free_space(dir);
+        self.checked = Some(Instant::now());
+    }
+}
+
+/// A file or disk size as the system's file manager shows it: 1024-based, with a decimal only
+/// below 10.
+fn size_text(bytes: u64) -> String {
+    let gb = bytes as f64 / (1u64 << 30) as f64;
+    if gb >= 1024.0 {
+        format!("{:.1} TB", gb / 1024.0)
+    } else if gb >= 10.0 {
+        format!("{gb:.0} GB")
+    } else if gb >= 1.0 {
+        format!("{gb:.1} GB")
+    } else {
+        format!("{} MB", bytes >> 20)
     }
 }
 
@@ -3846,6 +3899,7 @@ mod tests {
             title: "Obs Lite".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
+            disk: DiskMeter::default(),
             actions: Arc::new(Mutex::new(Vec::new())),
             hotkeys: None,
             hotkeys_bound: false,
@@ -4812,6 +4866,17 @@ mod tests {
         let warning = apply_language(&ctx, Some(Language::German), None, |_| panic!("German needs no extra font"));
         assert_eq!((warning, i18n::current()), (None, Language::German));
         i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn sizes_read_as_the_file_manager_shows_them() {
+        assert_eq!(size_text(0), "0 MB");
+        assert_eq!(size_text(300 << 20), "300 MB");
+        assert_eq!(size_text((1 << 30) - 1), "1023 MB");
+        assert_eq!(size_text(1 << 30), "1.0 GB");
+        assert_eq!(size_text(1_288_490_189), "1.2 GB");
+        assert_eq!(size_text(85 << 30), "85 GB");
+        assert_eq!(size_text(2 << 40), "2.0 TB");
     }
 
     #[test]

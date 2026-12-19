@@ -132,6 +132,8 @@ pub struct Outputs<M: Muxer> {
     resumed_at: i64,
     file_start: i64,
     file_end: i64,
+    /// What has been written to the file so far: the encoded data, without the MP4 boxes.
+    file_bytes: u64,
 }
 
 impl<M: Muxer> Default for Outputs<M> {
@@ -153,6 +155,7 @@ impl<M: Muxer> Default for Outputs<M> {
             resumed_at: 0,
             file_start: 0,
             file_end: 0,
+            file_bytes: 0,
         }
     }
 }
@@ -164,6 +167,7 @@ impl<M: Muxer> Outputs<M> {
         // A failed encoder makes no frame for it.
         self.error = self.encoder_error.clone();
         (self.paused, self.resuming, self.skipped, self.paused_from, self.resumed_at) = (false, false, 0, 0, 0);
+        self.file_bytes = 0;
     }
 
     /// Pauses or resumes the recording (not the replay buffer).
@@ -193,6 +197,11 @@ impl<M: Muxer> Outputs<M> {
     pub fn recorded(&self) -> Duration {
         let ticks = if self.file.is_some() { self.file_end - self.file_start - self.skipped } else { 0 };
         Duration::from_nanos(ticks.max(0) as u64 * 100)
+    }
+
+    /// About how big the file is so far, in bytes.
+    pub fn file_bytes(&self) -> u64 {
+        self.file_bytes
     }
 
     /// The recording asked for has failed (its file could not be created or written, or the
@@ -330,8 +339,9 @@ impl<M: Muxer> Outputs<M> {
         }
         let time = packet.time - self.skipped;
         let result = if self.skipped == 0 { file.write(video, packet) } else { file.write(video, &Packet { time, ..packet.clone() }) };
-        if let Err(e) = result {
-            self.error.get_or_insert(e);
+        match result {
+            Ok(()) => self.file_bytes += packet.data.len() as u64,
+            Err(e) => _ = self.error.get_or_insert(e),
         }
     }
 }
@@ -776,6 +786,22 @@ mod tests {
         // Nothing before the keyframe at 20 reaches the file (the audio at 5 and 15 is older);
         // the rest is written relative to it (the frame once the next one, or the end, comes).
         assert_eq!(*written.lock().unwrap(), vec![(false, 5), (true, 0)]);
+    }
+
+    #[test]
+    fn the_file_size_counts_what_reaches_the_file() {
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let mut outputs = Outputs::<FakeMuxer>::default();
+        outputs.video(packet(0, true), || Ok(written.clone()));
+        outputs.start_file(PathBuf::from("rec.mp4"));
+        outputs.video(packet(10, false), || unreachable!());
+        assert_eq!(outputs.file_bytes(), 0, "nothing before the keyframe is in the file");
+        outputs.video(packet(20, true), || unreachable!());
+        outputs.audio(vec![packet(25, true)]);
+        assert_eq!(outputs.file_bytes(), 8);
+        outputs.take_file().unwrap().finish().unwrap();
+        outputs.start_file(PathBuf::from("next.mp4"));
+        assert_eq!(outputs.file_bytes(), 0, "a new recording starts from nothing");
     }
 
     #[test]

@@ -113,6 +113,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Replay buffer active", "回放缓存运行中"),
     ("Starting…", "正在启动…"),
     ("Dropped frames {} ({:.1}%)", "丢帧 {}（{:.1}%）"),
+    ("{} · {} free", "{} · 剩余 {}"),
+    ("Size of the recording and free space on the disk", "录制文件大小和磁盘剩余空间"),
+    ("Little space left on the disk: the recording stops if it fills up.", "磁盘空间不足：磁盘写满时录制会停止。"),
     (
         "This computer can't keep up: try a lower resolution or FPS in Settings › Video",
         "这台电脑跟不上：请在 设置 › 视频 中尝试降低分辨率或 FPS",

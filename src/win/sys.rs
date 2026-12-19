@@ -97,6 +97,14 @@ pub fn process_cpu_time() -> Option<u64> {
     Some(ticks(kernel) + ticks(user))
 }
 
+/// The space free for Obs Lite on the disk of `dir`, a folder that exists, in bytes.
+pub fn free_space(dir: &Path) -> Option<u64> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let mut free = 0;
+    unsafe { GetDiskFreeSpaceExW(&windows::core::HSTRING::from(dir.as_os_str()), Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
 /// The local date and time: year, month, day, hour, minute, second.
 pub fn local_time() -> [u32; 6] {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };

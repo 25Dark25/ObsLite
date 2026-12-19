@@ -125,6 +125,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Replay buffer active", "Bufor powtórek aktywny"),
     ("Starting…", "Uruchamianie…"),
     ("Dropped frames {} ({:.1}%)", "Utracone klatki {} ({:.1}%)"),
+    ("{} · {} free", "{} · {} wolne"),
+    ("Size of the recording and free space on the disk", "Rozmiar nagrania i wolne miejsce na dysku"),
+    ("Little space left on the disk: the recording stops if it fills up.", "Mało miejsca na dysku: nagrywanie zatrzyma się, gdy się zapełni."),
     (
         "This computer can't keep up: try a lower resolution or FPS in Settings › Video",
         "Ten komputer nie nadąża: spróbuj niższej rozdzielczości lub FPS w Ustawienia › Wideo",
