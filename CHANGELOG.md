@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   camera or shortcut could be asked for.
 - On Linux, a quick push-to-talk tap no longer leaves Mic/Aux on when the desktop gives its press
   and its release the same time and the release arrives first. Thanks to @louisdibiasi.
+- On Windows, the preview could show stripes of wrong colours while recording, and the recording
+  could stutter, on some Intel graphics (seen with an Iris Xe and an older driver, with HDR off)
+  (#305). The screen was sometimes handed over in a 16-bit HDR format that Obs Lite read as 8-bit.
+  Screen capture now asks Windows for 8-bit pictures, and converts any that still come in 16 bits
+  on the graphics card.
 
 ## [0.9.11] - 2026-12-14
 

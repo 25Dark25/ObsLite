@@ -17,19 +17,21 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
     ID3D11Multithread, ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED,
     DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1,
-    DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIOutput, IDXGIOutput1, IDXGIOutputDuplication, IDXGISurface1,
+    DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIOutput, IDXGIOutput1, IDXGIOutput5, IDXGIOutputDuplication, IDXGISurface1,
 };
 use windows::Win32::Graphics::Gdi::{DeleteObject, GetMonitorInfoW, HMONITOR, MONITORINFO};
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, GetCursorInfo, GetIconInfo, HCURSOR, HICON, ICONINFO,
 };
 use windows::core::Interface;
 
 use super::encoder::Com;
+use super::preview::Converter;
 
 type BoxError = Box<dyn Error + Send + Sync>;
 
@@ -146,7 +148,7 @@ impl Output {
                 return Err(windows::core::Error::new(E_FAIL, "the screen was rotated"));
             }
             self.origin = (desc.DesktopCoordinates.left, desc.DesktopCoordinates.top);
-            self.output.DuplicateOutput(&self.device)
+            duplicate(&self.output, &self.device)
         }
     }
 
@@ -171,11 +173,34 @@ impl Output {
             let lock: ID3D11Multithread = context.cast()?;
             let _ = lock.SetMultithreadProtected(true);
             let output: IDXGIOutput1 = output.cast()?;
-            let duplication = output.DuplicateOutput(&device)?;
+            let duplication = duplicate(&output, &device)?;
             let origin = (desc.DesktopCoordinates.left, desc.DesktopCoordinates.top);
             Ok((Self { device, context, lock, output, monitor, origin }, duplication))
         }
     }
+}
+
+/// Duplicates `output` in 8-bit BGRA. With the older `DuplicateOutput`, some pictures came in
+/// 16-bit floating point now and then (an Intel Iris Xe with an older driver, even with HDR off):
+/// read as BGRA they showed half the screen, twice as wide, in wrong colours, and the encoder
+/// could not copy them (frames were repeated). `DuplicateOutput1`
+/// converts them (that driver still sends some, which `copy` converts); it needs the thread to be per-monitor DPI aware, so it is made so for the call.
+/// Where it fails (Windows 10 before 1803), the older call.
+fn duplicate(output: &IDXGIOutput1, device: &ID3D11Device) -> windows::core::Result<IDXGIOutputDuplication> {
+    if let Ok(output5) = output.cast::<IDXGIOutput5>() {
+        let duplicated = unsafe {
+            let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let duplicated = output5.DuplicateOutput1(device, 0, &[DXGI_FORMAT_B8G8R8A8_UNORM]);
+            if !previous.is_invalid() {
+                SetThreadDpiAwarenessContext(previous);
+            }
+            duplicated
+        };
+        if duplicated.is_ok() {
+            return duplicated;
+        }
+    }
+    unsafe { output.DuplicateOutput(device) }
 }
 
 /// A device on the graphics card `monitor` is connected to, which can duplicate that screen.
@@ -226,6 +251,7 @@ fn run(
     // A new duplication's first picture can come before the desktop is in it (black).
     let mut have_image = false;
     let mut picture: Option<Com<ID3D11Texture2D>> = None;
+    let mut converter = None;
     let mut pointer = Pointer::default();
     let mut next = Instant::now();
     // Invalid calls since the last picture.
@@ -297,15 +323,18 @@ fn run(
         // The picture is changed whole while no other thread uses the context: a screenshot
         // reading it in between would get it without the pointer.
         unsafe { output.lock.Enter() };
-        let copied = resource.ok_or_else(|| "no picture".into()).and_then(|r| copy(&output, &r.cast()?, &mut picture));
+        let copied = resource.ok_or_else(|| "no picture".into()).and_then(|r| copy(&output, &r.cast()?, &mut picture, &mut converter));
         // Held as short as possible: Windows waits for it to draw the next desktop picture.
         let _ = unsafe { dup.ReleaseFrame() };
-        if copied.is_ok() && cursor {
+        if matches!(copied, Ok(true)) && cursor {
             // A pointer that cannot be drawn leaves the picture without it.
             let _ = pointer.draw(&picture.as_ref().expect("set by copy").0, &output);
         }
         unsafe { output.lock.Leave() };
-        copied.map_err(|e: BoxError| e.to_string())?;
+        // A picture in another format was left out: as if the screen had not changed.
+        if !copied.map_err(|e: BoxError| e.to_string())? {
+            continue;
+        }
         let picture = &picture.as_ref().expect("set by copy").0;
         on_frame(&output.device, &output.context, picture).map_err(|e| e.to_string())?;
         // Steady steps; after a hold-up (a slow picture, the thread held up), a step from now.
@@ -318,10 +347,18 @@ fn run(
 }
 
 /// Copies the desktop picture into `picture`, made (again) when its size changes. Our own copy
-/// can be drawn on with GDI, for the pointer.
-fn copy(output: &Output, desktop: &ID3D11Texture2D, picture: &mut Option<Com<ID3D11Texture2D>>) -> Result<(), BoxError> {
+/// can be drawn on with GDI, for the pointer. Everything after capture reads 8-bit BGRA: a 16-bit
+/// floating point picture (see `duplicate`) is converted, by a `converter` made the first time one
+/// comes. Says whether it copied: a picture in any other format, or one that could not be
+/// converted, is left out.
+fn copy(output: &Output, desktop: &ID3D11Texture2D, picture: &mut Option<Com<ID3D11Texture2D>>, converter: &mut Option<Option<Converter>>) -> Result<bool, BoxError> {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
     unsafe { desktop.GetDesc(&mut desc) };
+    let wide = desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+    if desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM && !wide {
+        return Ok(false);
+    }
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     let same = picture.as_ref().is_some_and(|p| {
         let mut have = D3D11_TEXTURE2D_DESC::default();
         unsafe { p.0.GetDesc(&mut have) };
@@ -331,14 +368,21 @@ fn copy(output: &Output, desktop: &ID3D11Texture2D, picture: &mut Option<Com<ID3
         desc.Usage = D3D11_USAGE_DEFAULT;
         desc.BindFlags = (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32;
         desc.CPUAccessFlags = 0;
-        desc.MiscFlags = if desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM { D3D11_RESOURCE_MISC_GDI_COMPATIBLE.0 as u32 } else { 0 };
+        desc.MiscFlags = D3D11_RESOURCE_MISC_GDI_COMPATIBLE.0 as u32;
         (desc.MipLevels, desc.ArraySize) = (1, 1);
         let mut texture = None;
         unsafe { output.device.CreateTexture2D(&desc, None, Some(&mut texture))? };
         *picture = Some(Com(texture.expect("CreateTexture2D returned no texture")));
     }
-    unsafe { output.context.CopyResource(&picture.as_ref().expect("set above").0, desktop) };
-    Ok(())
+    let picture = &picture.as_ref().expect("set above").0;
+    if !wide {
+        unsafe { output.context.CopyResource(picture, desktop) };
+        return Ok(true);
+    }
+    let Some(converter) = converter.get_or_insert_with(|| Converter::new(&output.device)) else {
+        return Ok(false);
+    };
+    Ok(converter.convert(&output.device, &output.context, desktop, picture).is_ok())
 }
 
 /// The mouse pointer, drawn by us: duplication leaves it out of the picture.
