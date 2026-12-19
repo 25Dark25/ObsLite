@@ -531,9 +531,10 @@ WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
 
 ## Privacy
 
-Obs Lite collects no data: no telemetry, no analytics, no accounts. Recordings, screenshots and
-settings stay on your computer, in the folders shown in Settings. On Windows it goes online only
-to GitHub, in these cases:
+Obs Lite collects no data: no telemetry, no crash reports, no analytics, no accounts. Nothing it
+records is uploaded or sent anywhere. Recordings, replays and screenshots are written only to the
+folder in *Settings › Output* (*Videos* by default; screenshots use the same folder), and the
+settings to the file named in [Configuration](#configuration). On Windows it goes online only to GitHub, in these cases:
 
 - **Update check**, on by default: at start-up it asks `api.github.com` for the latest release.
   *Settings › General* turns it off. *Help › Check for updates…* makes the same request when you
@@ -544,8 +545,9 @@ to GitHub, in these cases:
 Those requests carry nothing but the program's name and version (`obs-lite/<version>`); GitHub sees
 your IP address like for any web page, under the
 [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
-Links in the app (the website, a release page) open in your browser. On Linux, Obs Lite has no
-network access at all.
+Links in the app (the website, a release page) open in your browser. For no network at all on
+Windows, turn the update check off, or block Obs Lite in Windows Firewall. On Linux, Obs Lite has
+no network access at all.
 
 ## Security
 
