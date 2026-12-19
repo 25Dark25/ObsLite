@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With no source yet, the preview shows a *+ Add Source* button that opens the same menu as the
   Sources dock.
 - While recording, the window title, and so the taskbar, starts with the recording's length.
+- The installer's last page has *Open Obs Lite*, ticked, so Obs Lite starts when you click
+  *Finish*. It is not shown after a repair or a removal. *Update now* already opened the new
+  version by itself.
 
 ### Changed
 

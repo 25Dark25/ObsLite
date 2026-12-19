@@ -99,7 +99,8 @@ than half the memory and much less CPU idle; recording, about the same CPU.
    [verify](#verifying-a-release) either:
    - `obs-lite-X.Y.Z-windows-x64.msi`, the installer: it needs no administrator rights, installs
      to `%LOCALAPPDATA%\Programs\obs-lite`, adds *Obs Lite* to the Start menu and, if you tick the
-     box, to the desktop. A newer `.msi` upgrades it in place; uninstall it from *Settings › Apps*.
+     box, to the desktop, and opens it when you click *Finish* (untick *Open Obs Lite* to not).
+     A newer `.msi` upgrades it in place; uninstall it from *Settings › Apps*.
    - `obs-lite-X.Y.Z-portable-windows-x64.zip`, the portable version: unzip it anywhere and run
      `obs-lite.exe`. There is nothing to install. To keep its settings in that folder too, see
      [Configuration](#configuration).

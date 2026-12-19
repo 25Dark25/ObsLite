@@ -65,10 +65,13 @@
       <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
+    <!-- Run from the last page of the installer, as the user, without waiting for it. -->
+    <CustomAction Id="LaunchObsLite" Directory="INSTALLFOLDER" ExeCommand="&quot;[#ObsLiteExe]&quot;" Return="asyncNoWait" />
+
     <UIRef Id="ObsLiteUI" />
   </Package>
 
-  <!-- Welcome, shortcuts, ready, progress, finish. No licence page (MIT, shipped as LICENSE.txt)
+  <!-- Welcome, shortcuts, ready, progress, finish (with Open Obs Lite). No licence page (MIT, shipped as LICENSE.txt)
        and no folder choice: the per-user Programs folder needs no administrator rights. -->
   <Fragment>
     <UI Id="ObsLiteUI">
@@ -101,6 +104,12 @@
         </Control>
       </Dialog>
 
+      <!-- The last page offers to open Obs Lite, ticked. Not after a repair or removal (WixUI shows the
+           box only when NOT Installed), and not with /passive or /qn, which show no last page: Update
+           now opens the new version itself. -->
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Obs Lite" />
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchObsLite" Order="998" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ShortcutsDlg" Condition="NOT Installed" />
