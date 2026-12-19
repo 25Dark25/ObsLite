@@ -28,8 +28,10 @@ windows-capture = "2.0.1"
 windows-future = "0.3.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The desktop portals (D-Bus), driven with pollster.
-ashpd = { version = "0.14.0", default-features = false, features = ["async-io", "camera", "documents", "global_shortcuts", "notification", "open_uri", "screencast"] }
+# The desktop portals (D-Bus), driven with pollster. Held at 0.13: 0.14 brings zbus 6, whose
+# handshake the xdg-dbus-proxy of Flatpak before 0.1.6 (Ubuntu 24.04, Linux Mint 22, Debian 12)
+# cuts off, so a Flatpak there reaches no portal.
+ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "camera", "documents", "global_shortcuts", "notification", "open_uri", "screencast"] }
 eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow", "default_fonts", "wayland", "x11"] }
 futures-util = { version = "0.3.34", default-features = false }
 gstreamer = "0.25.4"

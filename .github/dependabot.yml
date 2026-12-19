@@ -19,3 +19,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # ashpd 0.14 brings zbus 6, which the xdg-dbus-proxy of older distributions cuts off (Cargo.toml).
+    ignore:
+      - dependency-name: ashpd
+        versions: [">=0.14"]

@@ -20,9 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Small text is easier to read: the status bar (CPU, messages, errors, a new version), the notes
+  in Settings and the version there are drawn at 11 pixels instead of 9.
 - On macOS, the webcam uses about 35 MB less memory: a camera that sends pictures wider than 1280
   pixels (such as the MacBook Air's with Background Replacement on) is scaled down by the system,
   and each picture is copied into the memory of the one before. Thanks to @DavidsonRafaelK.
+- On Linux desktops that cannot share the screen with apps, such as Cinnamon, MATE and Xfce
+  (Linux Mint), the status bar says so in plain words instead of "A portal frontend implementing
+  org.freedesktop.portal.ScreenCast was not found". The same for global hotkeys.
 
 ### Fixed
 
@@ -38,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, thin coloured lines keep their colour in recordings: a red line one pixel wide in
   some columns showed grey, and the left edge of a red shape was darker than its right. Each
   2x2 block's colour is now the average of all four pixels, not of the left two.
+- The Linux Flatpak reaches the desktop again on systems with an xdg-dbus-proxy older than
+  0.1.6, such as Ubuntu 24.04, Debian 12 and Linux Mint 22. Since 0.8.0 the preview stayed black
+  with "D-Bus handshake failed": the proxy cut off the connection to the desktop, so no screen,
+  camera or shortcut could be asked for.
 
 ## [0.9.11] - 2026-12-14
 

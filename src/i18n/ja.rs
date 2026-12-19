@@ -221,6 +221,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("not available on Linux yet", "Linux ではまだ使用できません"),
     ("choosing a screen or window was cancelled", "画面またはウィンドウの選択がキャンセルされました"),
     ("the portal returned no stream", "ポータルからストリームが返されませんでした"),
+    ("this desktop does not offer screen sharing to apps (GNOME and KDE Plasma do)", "このデスクトップはアプリに画面共有を提供していません（GNOME と KDE Plasma は提供しています）"),
+    ("this desktop does not offer them to apps", "このデスクトップはアプリに提供していません"),
     ("the replay buffer is still empty", "リプレイバッファーはまだ空です"),
     ("no frame was encoded", "フレームが 1 つもエンコードされませんでした"),
     ("{} (what was recorded until then is in '{}')", "{} (それまでに録画した分は「{}」にあります)"),

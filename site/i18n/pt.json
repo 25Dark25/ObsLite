@@ -166,7 +166,7 @@
   "req_win_1": "Windows 10 (versão 2004 ou posterior) ou Windows 11, 64 bits.",
   "req_win_2": "Uma GPU com driver funcionando: NVIDIA, Intel ou AMD. Sem codificador por hardware, o codificador por software do Windows assume (mais CPU).",
   "req_linux_1": "Flatpak e PipeWire, em x86_64.",
-  "req_linux_2": "Um desktop com o portal de compartilhamento de tela: GNOME, KDE Plasma e a maioria dos desktops Wayland. Funciona em Wayland e X11.",
+  "req_linux_2": "Um desktop com o portal de compartilhamento de tela: GNOME, KDE Plasma e a maioria dos desktops Wayland. Funciona em Wayland e X11. Cinnamon, MATE e Xfce (como no Linux Mint) não o têm.",
   "faq_kicker": "Perguntas",
   "faq_title": "Perguntas respondidas.",
   "faq1_q": "Qual é o melhor gravador de tela para um PC fraco?",
