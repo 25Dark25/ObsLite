@@ -130,6 +130,7 @@ cargo test --locked
 | `i18n::fill_puts_the_arguments_in_order` / `i18n::a_translated_format_fills_its_holes` | A translated text with `{}` and `{:.1}` holes gets its values in order. |
 | `app::chinese_or_japanese_without_a_font_shows_in_english` | With no system font for Japanese or Chinese, obs-lite shows in English and says why; other languages need no extra font. |
 | `app::titles_have_a_font_with_or_without_the_systems` | On Windows the system's Segoe UI is found and drawn first, with Segoe UI Semibold for titles; elsewhere, or without it, titles use the bundled font. Either way the title font exists and draws the language's letters. |
+| `app::clickable_texts_show_the_pointing_hand` | The status bar's new-version link, a saved file's text and its *Show in folder* link, and *Report a bug* in Settings show the pointing hand under the pointer; a plain text such as the CPU keeps the text cursor. |
 | `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). On Windows the font is the system file mapped into memory, not read into it. |
 | `linux::encoder::stretch_fills_the_frame_as_the_resize_does` | Linux only: a frame stretched into the wider canvas matches the bilinear resize of the same picture, and a region stretches from where it starts. |
 | `linux::encoder::stretch_matches_the_resize_on_a_wide_frame` | Linux only: the stretch matches the resize within 2 bytes on a 1350x1080 frame to 1920x1080, on an odd 1351x1081 frame to 1921x1081, on a tall 3840x2400 frame scaled down to 3840x2160, and on a portrait 1440x2560 frame scaled to 3840x2160. |
@@ -257,6 +258,10 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-19, Windows 11, release build. With Settings open, the real mouse pointer over *Report a
+bug* is the pointing hand, over the version next to it the text cursor, and over empty space the
+arrow, read from Windows with `GetCursorInfo`.
 
 2026-12-19, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, release builds. Interface
 polish, checked by hand in Spanish, German, Russian and Japanese, with screenshots zoomed 6-16x:

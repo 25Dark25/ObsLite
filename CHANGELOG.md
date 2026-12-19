@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Secondary text is a grey with the window's blue tint, and the mixer's dB value and the
   recording timer use the interface's font instead of a monospaced one.
 
+### Fixed
+
+- Links, such as *Report a bug*, *Show in folder* and a new version in the status bar, show the
+  pointing hand under the pointer, as links do, instead of the text cursor.
+
 ## [0.9.12] - 2026-12-19
 
 ### Added
