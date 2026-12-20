@@ -133,7 +133,7 @@
   "f2_p": "File MP4 a 30, 60 o 120 fps costanti che ogni lettore e programma di montaggio apre, ridimensionati sulla GPU a 1440p, 1080p o 720p se vuoi.",
   "f3_tag": "Desktop · Mic/Aux",
   "f3_t": "Audio del desktop e microfono",
-  "f3_p": "Mixati insieme, ognuno con il suo indicatore, volume e pulsante muto. Il muto funziona anche durante la registrazione.",
+  "f3_p": "Mixati insieme, ognuno con il suo indicatore, volume e pulsante muto. Il muto funziona anche durante la registrazione. A scelta, ognuno anche nella sua traccia, per il montaggio.",
   "f4_t": "L'audio di una sola app",
   "f4_p": "Registra il suono di un gioco senza la chiamata Discord: la Cattura audio applicazione dà a un programma il suo canale nel mixer.",
   "f5_t": "Buffer di replay",

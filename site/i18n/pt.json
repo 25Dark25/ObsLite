@@ -133,7 +133,7 @@
   "f2_p": "Arquivos MP4 a 30, 60 ou 120 fps constantes, que abrem em qualquer player e editor de vídeo, redimensionados na GPU para 1440p, 1080p ou 720p se você quiser.",
   "f3_tag": "Desktop · Mic/Aux",
   "f3_t": "Áudio do desktop e microfone",
-  "f3_p": "Mixados juntos, cada um com seu medidor, volume e botão de silenciar. Silenciar funciona no meio de uma gravação.",
+  "f3_p": "Mixados juntos, cada um com seu medidor, volume e botão de silenciar. Silenciar funciona no meio de uma gravação. Opcionalmente, cada um também em sua própria faixa, para edição.",
   "f4_t": "O áudio de um aplicativo",
   "f4_p": "Grave o som de um jogo sem a sua chamada do Discord: a Captura de áudio de aplicativo dá a um programa o seu próprio canal no mixer.",
   "f5_t": "Buffer de replay",

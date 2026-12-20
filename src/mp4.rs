@@ -500,10 +500,17 @@ fn full_index(init: Vec<Node>, tracks: &[Track]) -> io::Result<Vec<u8>> {
     let mut movie_duration = 0;
     let mut moov = Vec::new();
     let mut traks = tracks.iter();
-    for node in init {
+    // Several audio tracks (each source, then the mix) are alternatives of each other, with the
+    // last one, the mix, the default; one audio track is left as it is.
+    let sound: Vec<usize> = init.iter().enumerate().filter(|(_, n)| is_sound(n)).map(|(i, _)| i).collect();
+    let alternatives = if sound.len() > 1 { sound.clone() } else { Vec::new() };
+    for (i, node) in init.into_iter().enumerate() {
         match node {
             Node::Leaf(kind, _) if &kind == b"mvex" => {}
-            Node::Container(kind, trak) if &kind == b"trak" => {
+            Node::Container(kind, mut trak) if &kind == b"trak" => {
+                if alternatives.contains(&i) {
+                    set_alternative(&mut trak, Some(&i) == alternatives.last())?;
+                }
                 let track = traks.next().ok_or_else(|| invalid("track count"))?;
                 let media_scale = u64::from(timescale(leaf(children(&trak, b"mdia")?, b"mdhd")?)?.max(1));
                 let duration: u64 = track.samples.iter().map(|s| u64::from(s.duration)).sum();
@@ -524,6 +531,32 @@ fn full_index(init: Vec<Node>, tracks: &[Track]) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     serialize(&[Node::Container(*b"moov", moov)], &mut out);
     Ok(out)
+}
+
+/// Whether `node` is a sound track (`hdlr` of type `soun`).
+fn is_sound(node: &Node) -> bool {
+    let Node::Container(kind, trak) = node else { return false };
+    kind == b"trak"
+        && children(trak, b"mdia").and_then(|mdia| leaf(mdia, b"hdlr")).is_ok_and(|hdlr| hdlr.get(8..12) == Some(&b"soun"[..]))
+}
+
+/// Puts a track in alternate group 1, enabled (played by default) or not; still in the movie.
+fn set_alternative(trak: &mut [Node], enabled: bool) -> io::Result<()> {
+    for node in trak {
+        if let Node::Leaf(kind, body) = node
+            && kind == b"tkhd"
+        {
+            // After the version and flags: times, id, reserved, duration, reserved, layer.
+            let group_at = if body.first() == Some(&1) { 4 + 8 + 8 + 4 + 4 + 8 + 8 + 2 } else { 4 + 4 + 4 + 4 + 4 + 4 + 8 + 2 };
+            if body.len() < group_at + 2 {
+                return Err(invalid("tkhd too short"));
+            }
+            // Flags: 1 enabled, 2 in the movie.
+            body[3] = if enabled { 3 } else { 2 };
+            body[group_at..group_at + 2].copy_from_slice(&1u16.to_be_bytes());
+        }
+    }
+    Ok(())
 }
 
 fn rebuild_trak(trak: Vec<Node>, track: &Track, duration: u64, in_movie: u64) -> io::Result<Vec<Node>> {

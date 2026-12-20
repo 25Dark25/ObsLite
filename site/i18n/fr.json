@@ -133,7 +133,7 @@
   "f2_p": "Des fichiers MP4 à 30, 60 ou 120 fps constants que tous les lecteurs et logiciels de montage ouvrent, redimensionnés sur le GPU en 1440p, 1080p ou 720p si vous le souhaitez.",
   "f3_tag": "Bureau · Mic/Aux",
   "f3_t": "Son du bureau et micro",
-  "f3_p": "Mixés ensemble, chacun avec son vumètre, son volume et son bouton muet. Le muet fonctionne en plein enregistrement.",
+  "f3_p": "Mixés ensemble, chacun avec son vumètre, son volume et son bouton muet. Le muet fonctionne en plein enregistrement. En option, chacun aussi sur sa propre piste, pour le montage.",
   "f4_t": "Le son d'une seule application",
   "f4_p": "Enregistrez le son d'un jeu sans votre appel Discord : la Capture audio d'application donne à un programme son propre canal dans le mixeur.",
   "f5_t": "Tampon de relecture",

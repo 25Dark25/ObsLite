@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- *Settings › Output › Audio Tracks*: each audio source on its own track, for editing, besides
+  the mix. Desktop Audio, Mic/Aux and the application, those in use, each at its volume, then
+  the mix as the last track, which is what players play (Windows' players take the last track,
+  most others the one marked as the default). Off by default; with it on, each extra track is
+  another AAC encoder: about 9 MB more memory each on Windows, and no CPU difference measured.
+  The replay buffer keeps every track too. Thanks to @jaspengomez for asking (#308).
+
 ### Fixed
 
 - On Windows, when the graphics driver cannot convert the video for the encoder (no proper

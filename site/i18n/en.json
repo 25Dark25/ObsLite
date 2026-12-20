@@ -133,7 +133,7 @@
   "f2_p": "MP4 files at a constant 30, 60 or 120 fps that open in every player and video editor, scaled on the GPU to 1440p, 1080p or 720p if you like.",
   "f3_tag": "Desktop · Mic/Aux",
   "f3_t": "Desktop audio and mic",
-  "f3_p": "Mixed together, each with its own meter, volume and mute button. Mute works in the middle of a recording.",
+  "f3_p": "Mixed together, each with its own meter, volume and mute button. Mute works in the middle of a recording. Optionally each one on its own track too, for editing.",
   "f4_t": "One app's audio",
   "f4_p": "Record a game's sound without your Discord call: Application Audio Capture gives one program its own mixer channel.",
   "f5_t": "Replay buffer",

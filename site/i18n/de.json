@@ -133,7 +133,7 @@
   "f2_p": "MP4-Dateien mit konstanten 30, 60 oder 120 fps, die jeder Player und jedes Schnittprogramm öffnet, auf Wunsch auf der GPU auf 1440p, 1080p oder 720p skaliert.",
   "f3_tag": "Desktop · Mic/Aux",
   "f3_t": "Desktop-Audio und Mikrofon",
-  "f3_p": "Zusammen gemischt, jeweils mit eigener Pegelanzeige, Lautstärke und Stummschaltung. Stummschalten geht auch mitten in der Aufnahme.",
+  "f3_p": "Zusammen gemischt, jeweils mit eigener Pegelanzeige, Lautstärke und Stummschaltung. Stummschalten geht auch mitten in der Aufnahme. Auf Wunsch jede Quelle zusätzlich auf eigener Spur, zum Schneiden.",
   "f4_t": "Der Ton einer einzelnen App",
   "f4_p": "Nimm den Ton eines Spiels ohne deinen Discord-Anruf auf: Die Anwendungsaudioaufnahme gibt einem Programm einen eigenen Kanal im Mixer.",
   "f5_t": "Wiederholungspuffer",

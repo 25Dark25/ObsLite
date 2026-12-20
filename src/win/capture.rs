@@ -638,7 +638,7 @@ impl Sink {
                         output,
                         fps,
                         bitrate: rec.quality.bitrate(output.0, output.1, fps),
-                        audio: rec.audio,
+                        audio_tracks: rec.audio_tracks,
                         overlay: rec.overlay,
                         stretch_16_9: rec.stretch_16_9,
                     },

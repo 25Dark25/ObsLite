@@ -12,7 +12,7 @@
     </p>
     <ul>
       <li>Records the screen or a window, chosen in the desktop's sharing dialog</li>
-      <li>Desktop audio and microphone, each with a meter, volume and mute</li>
+      <li>Desktop audio and microphone, each with a meter, volume and mute, and optionally each on its own track for editing</li>
       <li>Pause, a region of the screen, screenshots and a webcam overlay</li>
       <li>Replay buffer: keeps the last seconds in memory and saves them on demand</li>
       <li>Global hotkeys, kept by the desktop</li>

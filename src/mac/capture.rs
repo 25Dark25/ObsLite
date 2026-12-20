@@ -357,7 +357,7 @@ impl Handler {
             output,
             fps,
             bitrate: rec.quality.bitrate(output.0, output.1, fps),
-            audio: rec.audio,
+            audio_tracks: rec.audio_tracks,
             overlay: rec.overlay,
         };
         let shared = &self.shared;

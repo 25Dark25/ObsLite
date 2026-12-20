@@ -67,6 +67,7 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Replay buffer | ✓ | ✓ |
 | Recording kept after a crash | ✓ (fragmented MP4, repaired at the next start) | ✓ (MKV, or hybrid MP4) |
 | Microphone noise suppression | ✓ (RNNoise) | ✓ (RNNoise, Speex, NVIDIA) |
+| Separate audio tracks | each source, plus the mix | up to 6, chosen per source |
 | Webcam | one, anywhere, any size | any number, anywhere |
 | Region of the source | ✓ | ✓ (crop filter) |
 | Scenes, several sources, filters, transitions | — | ✓ |
@@ -157,7 +158,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*.
 - **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture), *Output*
-  (recording path and quality, maximum replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled
+  (recording path and quality, separate audio tracks, maximum replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled
   output resolution, FPS and preview FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
   *Cancel* discards.
 - **Status bar**: messages (a saved file with a *Show in folder* link), CPU usage, dropped frames
@@ -177,6 +178,10 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   exclusive full screen; windows go through Windows Graphics Capture, and a window that fills its
   screen alone (a game in full screen) is recorded by duplicating that screen.
 - **Desktop audio + microphone** mixed together, with volume, mute, meters and device selection.
+- **Separate audio tracks** for editing (Settings › Output, off by default): each source on its
+  own track at its volume (Desktop Audio, Mic/Aux, then the application), and the mix as the last
+  track. Players play the mix: Windows' players take the last track, and most others the one
+  marked as the default, which is the mix. Each extra track is another AAC encoder (192 kbps).
 - **Application audio**: the sound of a single application (and its child processes), e.g. a game
   without Discord, as its own mixer channel; desktop audio then leaves that application out, so it
   is heard once. Needs Windows 10 version 2004 or later.

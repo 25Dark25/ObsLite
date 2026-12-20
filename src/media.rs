@@ -22,6 +22,18 @@ pub struct Packet {
     pub duration: i64,
     /// A video keyframe (playback can start here); always true for audio.
     pub key: bool,
+    /// The audio track it belongs to, in the file's order (`Audio::tracks`). Always 0 for video.
+    pub track: u8,
+}
+
+/// A file's audio: how its tracks are encoded, all alike, and how many there are. With the
+/// sources recorded apart, each source comes first and the mix last: players that do not choose
+/// by the tracks' flags (Windows' Media Foundation) play the last one; the others play the one
+/// marked as the default, also the mix (see `mp4::defragment`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Audio<F> {
+    pub format: F,
+    pub tracks: usize,
 }
 
 /// Writes already encoded packets into an MP4 file.
@@ -30,7 +42,7 @@ pub trait Muxer: Sized + Send {
     type Format: Clone + Send;
 
     /// Creates the file; packet times are shifted so it starts at `start` (a video keyframe).
-    fn create(path: &Path, video: &Self::Format, audio: Option<&Self::Format>, start: i64) -> Result<Self, String>;
+    fn create(path: &Path, video: &Self::Format, audio: Option<&Audio<Self::Format>>, start: i64) -> Result<Self, String>;
     /// Writes a packet; audio from before the file's start is skipped.
     fn write(&self, video: bool, packet: &Packet) -> Result<(), String>;
     fn finish(self) -> Result<(), String>;
@@ -115,7 +127,7 @@ pub struct Outputs<M: Muxer> {
     pending_audio: VecDeque<Packet>,
     replay: Option<Ring>,
     video_format: Option<M::Format>,
-    audio_format: Option<M::Format>,
+    audio_format: Option<Audio<M::Format>>,
     /// The encoder should make its next frame a keyframe, for a recording to start on.
     keyframe_wanted: bool,
     /// Why the recording failed, and why the encoder did (which outlives the recording).
@@ -236,7 +248,7 @@ impl<M: Muxer> Outputs<M> {
     }
 
     /// Set by the encoder before any audio packet.
-    pub fn set_audio_format(&mut self, format: Option<M::Format>) {
+    pub fn set_audio_format(&mut self, format: Option<Audio<M::Format>>) {
         self.audio_format = format;
     }
 
@@ -356,7 +368,7 @@ struct Paced<M: Muxer> {
 }
 
 impl<M: Muxer> Paced<M> {
-    fn create(path: &Path, video: &M::Format, audio: Option<&M::Format>, start: i64) -> Result<Self, String> {
+    fn create(path: &Path, video: &M::Format, audio: Option<&Audio<M::Format>>, start: i64) -> Result<Self, String> {
         Ok(Self { muxer: M::create(path, video, audio, start)?, held: Mutex::new(None) })
     }
 
@@ -471,7 +483,7 @@ impl Ring {
 /// A copy of the replay buffer.
 pub struct Replay<M: Muxer> {
     video_format: M::Format,
-    audio_format: Option<M::Format>,
+    audio_format: Option<Audio<M::Format>>,
     video: Vec<Packet>,
     audio: Vec<Packet>,
 }
@@ -515,7 +527,7 @@ mod tests {
     use super::*;
 
     fn packet(time: i64, key: bool) -> Packet {
-        Packet { data: vec![0; 4].into(), time, duration: 0, key }
+        Packet { data: vec![0; 4].into(), time, duration: 0, key, track: 0 }
     }
 
     /// 30 fps video with a keyframe every 2 s, and audio every 1024 samples, for `seconds`.
@@ -538,7 +550,7 @@ mod tests {
     impl Muxer for Timing {
         type Format = Arc<Mutex<Vec<(i64, i64)>>>;
 
-        fn create(_: &Path, video: &Self::Format, _: Option<&Self::Format>, _: i64) -> Result<Self, String> {
+        fn create(_: &Path, video: &Self::Format, _: Option<&Audio<Self::Format>>, _: i64) -> Result<Self, String> {
             Ok(Self(video.clone()))
         }
 
@@ -659,7 +671,7 @@ mod tests {
     impl Muxer for FakeMuxer {
         type Format = Arc<Mutex<Vec<(bool, i64)>>>;
 
-        fn create(_: &Path, video: &Self::Format, _: Option<&Self::Format>, start: i64) -> Result<Self, String> {
+        fn create(_: &Path, video: &Self::Format, _: Option<&Audio<Self::Format>>, start: i64) -> Result<Self, String> {
             Ok(Self { start, written: video.clone() })
         }
 
@@ -691,7 +703,7 @@ mod tests {
     impl Muxer for Broken {
         type Format = Arc<Mutex<Calls>>;
 
-        fn create(_: &Path, calls: &Self::Format, _: Option<&Self::Format>, _: i64) -> Result<Self, String> {
+        fn create(_: &Path, calls: &Self::Format, _: Option<&Audio<Self::Format>>, _: i64) -> Result<Self, String> {
             let mut c = calls.lock().unwrap();
             c.creates += 1;
             if c.fail_create { Err("cannot create".into()) } else { Ok(Self(calls.clone())) }

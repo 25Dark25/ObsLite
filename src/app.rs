@@ -934,7 +934,7 @@ impl App {
                 quality: self.config.quality,
                 resolution: self.config.resolution,
                 stretch_16_9: self.config.stretch_16_9,
-                audio: !inputs.is_empty(),
+                audio_tracks: audio_tracks(inputs.len(), self.config.separate_audio_tracks),
                 region: self.config.region,
                 overlay: self.overlay(),
                 camera: self.overlay().and(self.camera.as_ref()).map(|c| c.shared.clone()),
@@ -950,9 +950,10 @@ impl App {
         };
         let mixer = (!inputs.is_empty()).then(|| {
             let shared = session.shared.clone();
-            Mixer::start(inputs, shared.encoder_ready.clone(), shared.clock.clone(), move |pcm| {
+            let separate = audio_tracks(inputs.len(), self.config.separate_audio_tracks) > 1;
+            Mixer::start(inputs, separate, shared.encoder_ready.clone(), shared.clock.clone(), move |track, pcm| {
                 if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                    enc.push_audio(pcm);
+                    enc.push_audio(track, pcm);
                 }
             })
         });
@@ -1483,6 +1484,7 @@ impl App {
         c.mic = new.mic;
         c.mic_device = new.mic_device;
         c.mic_denoise = new.mic_denoise;
+        c.separate_audio_tracks = new.separate_audio_tracks;
         c.resolution = new.resolution;
         c.fps = new.fps;
         c.preview_fps = new.preview_fps;
@@ -2593,6 +2595,13 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 ui.end_row();
                 ui.label(tr!("Codificador", "Encoder"));
                 ui.label(tr!("H.264 por hardware (por software si la GPU no tiene)", "Hardware H.264 (software if the GPU has none)"));
+                ui.end_row();
+                ui.label(tr!("Pistas de audio", "Audio Tracks"));
+                ui.checkbox(&mut c.separate_audio_tracks, tr!("Cada fuente en su pista, además de la mezcla", "Each source on its own track, plus the mix"))
+                    .on_hover_text(tr!(
+                        "Para editar después: Audio del escritorio, Mic/Aux y la aplicación, las que estén en uso, cada una con su volumen, y la mezcla como última pista, que es la que suena en los reproductores.",
+                        "For editing later: Desktop Audio, Mic/Aux and the application, those in use, each at its volume, and the mix as the last track, which is what players play."
+                    ));
                 ui.end_row();
             });
             ui.add_space(8.0);
@@ -3818,6 +3827,17 @@ fn app_audio_stale(captured: Option<u32>, running: Option<u32>, failed: bool) ->
     captured != running || failed
 }
 
+/// How many audio tracks a recording of `inputs` sources has: none without sources, else the
+/// mix, after each source on its own with `separate` (with one source the mix is it).
+fn audio_tracks(inputs: usize, separate: bool) -> usize {
+    match inputs {
+        0 => 0,
+        1 => 1,
+        n if separate => n + 1,
+        _ => 1,
+    }
+}
+
 /// Why a recording session is stopped.
 enum StopReason {
     /// The user stopped it.
@@ -4363,6 +4383,14 @@ mod tests {
         // must not end up recording another source the user never chose.
         app.refresh_source_list();
         assert!(app.selected.is_none(), "{:?} chosen without the user", app.selected);
+    }
+
+    #[test]
+    fn separate_tracks_add_one_per_source_to_the_mix() {
+        assert_eq!(audio_tracks(0, true), 0, "no sound, no track");
+        assert_eq!(audio_tracks(1, true), 1, "one source is the mix");
+        assert_eq!(audio_tracks(3, false), 1);
+        assert_eq!(audio_tracks(3, true), 4);
     }
 
     #[test]

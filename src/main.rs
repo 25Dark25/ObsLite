@@ -87,7 +87,9 @@ fn main() -> eframe::Result {
 /// `out-shot.png` (replacing one from an earlier run). With `region`, a 960×540 region from (480, 270) is recorded; with `webcam`, a
 /// magenta 1280×720 webcam sending 30 pictures a second is scaled into the bottom-right corner, as
 /// in a recording. With `window=TEXT`, the first window whose name has TEXT in it is recorded
-/// instead of the monitor. With `fps=N`, it is recorded at N frames a second instead of 60.
+/// instead of the monitor. With `fps=N`, it is recorded at N frames a second instead of 60. With
+/// `mic`, the default microphone is recorded too; with `tracks`, also each source on its own track
+/// and then the mix (three audio tracks).
 fn selftest(args: &[String]) -> Result<(), String> {
     let seconds = selftest_seconds(args.first().map(String::as_str));
     let out = args.get(1).map_or_else(|| PathBuf::from("selftest.mp4"), PathBuf::from);
@@ -105,6 +107,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
     let shot = args.iter().any(|a| a == "shot");
     let region = args.iter().any(|a| a == "region").then_some(config::Region { x: 480, y: 270, width: 960, height: 540 });
     let webcam = args.iter().any(|a| a == "webcam");
+    let tracks = args.iter().any(|a| a == "tracks");
     let resolution = if args.iter().any(|a| a == "720") { config::Resolution::P720 } else { config::Resolution::Native };
 
     let window = args.iter().find_map(|a| a.strip_prefix("window="));
@@ -118,6 +121,8 @@ fn selftest(args: &[String]) -> Result<(), String> {
         .find(|s| window.is_none_or(|w| matches!(s.id, capture::SourceId::Window(_)) && s.label.contains(w)))
         .ok_or("no capture sources")?;
     let system = audio::Input::start(audio::InputKind::System, None, 1.0, None);
+    let mic = (tracks || args.iter().any(|a| a == "mic")).then(|| audio::Input::start(audio::InputKind::Microphone, None, 1.0, None));
+    let inputs: Vec<_> = std::iter::once(&system).chain(&mic).map(|i| i.shared.clone()).collect();
     let session = capture::Session::start(
         capture::SessionOptions {
             source: source.id,
@@ -128,7 +133,7 @@ fn selftest(args: &[String]) -> Result<(), String> {
                 quality: config::Quality::Medium,
                 resolution,
                 stretch_16_9: false,
-                audio: true,
+                audio_tracks: if tracks { 1 + inputs.len() } else { 1 },
                 region,
                 overlay: webcam.then_some(camera::Place::default()),
                 // Its pictures come from the thread below.
@@ -145,16 +150,11 @@ fn selftest(args: &[String]) -> Result<(), String> {
         outputs.set_replay(replay.then_some(3));
     }
     let shared = session.shared.clone();
-    let mixer = audio::Mixer::start(
-        vec![system.shared.clone()],
-        shared.encoder_ready.clone(),
-        shared.clock.clone(),
-        move |pcm| {
-            if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
-                enc.push_audio(pcm);
-            }
-        },
-    );
+    let mixer = audio::Mixer::start(inputs, tracks, shared.encoder_ready.clone(), shared.clock.clone(), move |track, pcm| {
+        if let Some(enc) = shared.encoder.lock().unwrap().as_ref() {
+            enc.push_audio(track, pcm);
+        }
+    });
     let third = Duration::from_secs_f64(seconds / 3.0);
     // A 1280×720 webcam sending 30 pictures a second, each scaled and placed as a recording does.
     let camera_stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -224,6 +224,9 @@ fn selftest(args: &[String]) -> Result<(), String> {
     println!("file: {}", out.display());
     if let Some(e) = system.shared.error() {
         println!("system audio error: {e}");
+    }
+    if let Some(e) = mic.as_ref().and_then(|m| m.shared.error()) {
+        println!("microphone error: {e}");
     }
     Ok(())
 }
