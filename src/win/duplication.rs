@@ -33,6 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::Interface;
 
 use super::encoder::Com;
+use crate::i18n::tr;
 use super::preview::Converter;
 
 type BoxError = Box<dyn Error + Send + Sync>;
@@ -64,7 +65,11 @@ impl Duplication {
                     let output = match Output::open(HMONITOR(monitor as *mut _), None) {
                         Ok(output) => output,
                         Err(e) => {
-                            let _ = started.send(Err(e.to_string()));
+                            let busy = tr!(
+                                "demasiadas aplicaciones capturan esta pantalla: cierra otra grabadora de pantalla",
+                                "too many apps are capturing this screen: close another screen recorder"
+                            );
+                            let _ = started.send(Err(super::sys::explain(&e, &[(DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, busy)])));
                             return Ok(());
                         }
                     };

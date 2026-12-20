@@ -264,6 +264,16 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-20, Windows 11, Integrated Camera and the laptop's microphone, debug build. Plain
+errors: with *Let desktop apps access your microphone* and *... your camera* turned off in
+Settings > Privacy & security, a test that opens the default microphone and the first camera got
+"Obs Lite no tiene acceso al micrófono: actívalo en Configuración > Privacidad y seguridad >
+Micrófono (0x80070005)" and the same for the camera (Spanish system); with both turned on again,
+no error. Turning the same switches off only in the registry (ConsentStore, NonPackaged) had no
+effect. Not verified by hand: an audio device or camera used by another app or unplugged, and a
+screen too many apps capture at once (their codes are matched as above; a unit test covers the
+wording and the code).
+
 2026-12-20, Windows 11, Intel UHD with Quick Sync, 1920x1080. Separate audio tracks (#308):
 `--selftest 4 out.mp4 tracks replay` (desktop audio with music playing, and the laptop's
 microphone) wrote video and three audio tracks of the same length, Desktop Audio, Mic/Aux and the
