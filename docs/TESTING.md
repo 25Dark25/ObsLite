@@ -274,6 +274,27 @@ effect. Not verified by hand: an audio device or camera used by another app or u
 screen too many apps capture at once (their codes are matched as above; a unit test covers the
 wording and the code).
 
+2026-12-20, Windows 11, Intel UHD with Quick Sync, 1920x1080. Separate audio tracks (#308):
+`--selftest 4 out.mp4 tracks replay` (desktop audio with music playing, and the laptop's
+microphone) wrote video and three audio tracks of the same length, Desktop Audio, Mic/Aux and the
+mix, in the recording and in the saved replay. Decoded with Media Foundation, the Mic/Aux track
+was near silence (-71 dBFS) and the other two at -34 dBFS, the mix with the microphone added.
+Media Foundation (Windows' players) plays the last audio track and ignores the tracks' flags,
+language and ids: in the first build the mix was the first track and Windows played the
+microphone; with the mix last it plays the mix. Settings › Output shows the new row in Spanish,
+sharp at 3x. Cost, release build, 20 s at 1080p60, desktop audio and microphone, 3 runs
+alternated: one track 2.33-3.14 s of CPU and 153-154 MB peak working set, three tracks
+2.13-3.28 s and 171-173 MB (two more AAC encoders, about 9 MB each). Not verified: which track
+VLC, QuickTime, mpv, browsers and video editors play or show first (the file marks the mix as
+the default and the others as alternatives, as ffmpeg does), and macOS (CI builds it).
+
+2026-12-20, Linux Mint 22.3 Cinnamon (X11) in the VirtualBox VM, the Flatpak of this change built
+by the Release build workflow. Separate audio tracks: `--selftest 6 out.mp4 tracks replay` wrote
+video and three audio tracks of the same length through GStreamer's muxer, in the recording and
+the saved replay; after `mp4::defragment` the audio tracks are in alternate group 1 with only the
+last, the mix, enabled. The VM's desktop audio was silent (6-byte AAC packets) and its virtual
+microphone and the mix carried the same faint noise.
+
 2026-12-20, Windows 11, Intel UHD with Quick Sync, debug build. Graphics driver that cannot convert
 the video (#357): with the converter made to fail with E_FAIL (0x80004005), as a GeForce GT 240
 on Windows 11 does, `--selftest` stopped with "el controlador gráfico no puede convertir el vídeo:

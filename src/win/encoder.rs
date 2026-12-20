@@ -28,7 +28,7 @@ use crate::camera::{self, PixelRect, Place};
 use crate::capture::{Placement, placement};
 use crate::i18n::tr;
 use crate::fmp4::{Format, Mp4};
-use crate::media::{self, Clock, TICKS_PER_SECOND};
+use crate::media::{self, Audio, Clock, Packet, TICKS_PER_SECOND};
 use super::mf::{AAC_BITRATE, Aac, Converter, H264, Media, Scaler, VideoEvent};
 pub use super::mf::list_hardware_encoders_early;
 
@@ -50,7 +50,8 @@ pub struct EncoderSettings {
     pub output: (u32, u32),
     pub fps: u32,
     pub bitrate: u32,
-    pub audio: bool,
+    /// Audio tracks to encode: none, the mix, or the mix and each source on its own.
+    pub audio_tracks: usize,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
     /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
@@ -215,7 +216,8 @@ struct Inner {
 
 pub struct Encoder {
     inner: Arc<Inner>,
-    audio_tx: Option<Sender<Vec<u8>>>,
+    /// PCM blocks for the audio thread, with their track.
+    audio_tx: Option<Sender<(u8, Vec<u8>)>>,
     threads: Vec<JoinHandle<()>>,
     /// The recorded part of the source, the frame the recording was set up for.
     area: (u32, u32),
@@ -261,8 +263,9 @@ impl Encoder {
         let h264 = H264::new(device, s.output, fps, s.bitrate)
             .map_err(|e| tr!("no se pudo iniciar el codificador H.264: {}", "could not start the H.264 encoder: {}", e))?;
         let encoder_name = h264.name.clone();
-        let aac = if s.audio { Some(Aac::new().map_err(|e| e.to_string())?) } else { None };
-        outputs.lock().unwrap().set_audio_format(aac.as_ref().map(|_| Format::aac(AAC_BITRATE)));
+        let aacs = (0..s.audio_tracks).map(|_| Aac::new().map(Com)).collect::<windows::core::Result<Vec<_>>>().map_err(|e| e.to_string())?;
+        let audio = (!aacs.is_empty()).then(|| Audio { format: Format::aac(AAC_BITRATE), tracks: aacs.len() });
+        outputs.lock().unwrap().set_audio_format(audio);
         let canvas = create_canvas(device, s.input, s.output)?;
         let inner = Arc::new(Inner {
             canvas,
@@ -306,17 +309,16 @@ impl Encoder {
             move || produce_frames(&inner)
         }))?;
         let (audio_tx, audio_rx) = mpsc::channel();
-        if let Some(aac) = aac {
-            let aac = Com(aac);
+        if !aacs.is_empty() {
             spawn(&mut threads, "audio-encoder", Box::new({
                 let inner = inner.clone();
-                move || encode_audio(&inner, aac, audio_rx)
+                move || encode_audio(&inner, aacs, audio_rx)
             }))?;
         }
 
         Ok(Self {
             inner,
-            audio_tx: s.audio.then_some(audio_tx),
+            audio_tx: (s.audio_tracks > 0).then_some(audio_tx),
             threads,
             area: s.area,
             input: s.input,
@@ -420,9 +422,10 @@ impl Encoder {
         &self.encoder_name
     }
 
-    pub fn push_audio(&self, pcm: Vec<u8>) {
+    /// A block of 16-bit PCM for audio track `track` (see `audio::Mixer`).
+    pub fn push_audio(&self, track: u8, pcm: Vec<u8>) {
         if let Some(tx) = &self.audio_tx {
-            let _ = tx.send(pcm);
+            let _ = tx.send((track, pcm));
         }
     }
 
@@ -721,19 +724,24 @@ fn encode_video(inner: &Inner, h264: Com<H264>) {
 }
 
 /// Encodes the mixer's PCM to AAC until the encoder is finished.
-fn encode_audio(inner: &Inner, aac: Com<Aac>, rx: Receiver<Vec<u8>>) {
-    let mut aac = aac.0;
+/// The audio thread: encodes each track's PCM blocks with that track's encoder.
+fn encode_audio(inner: &Inner, aacs: Vec<Com<Aac>>, rx: Receiver<(u8, Vec<u8>)>) {
+    let mut aacs: Vec<Aac> = aacs.into_iter().map(|a| a.0).collect();
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    for pcm in rx {
+    let tagged = |track: u8, packets: Vec<Packet>| packets.into_iter().map(|p| Packet { track, ..p }).collect();
+    for (track, pcm) in rx {
+        let Some(aac) = aacs.get_mut(usize::from(track)) else { continue };
         match aac.encode(&pcm) {
-            Ok(packets) => inner.output.lock().unwrap().audio(packets),
+            Ok(packets) => inner.output.lock().unwrap().audio(tagged(track, packets)),
             Err(e) => {
                 inner.output.lock().unwrap().record_error(e.to_string());
             }
         }
     }
-    if let Ok(packets) = aac.drain() {
-        inner.output.lock().unwrap().audio(packets);
+    for (track, aac) in (0..).zip(&mut aacs) {
+        if let Ok(packets) = aac.drain() {
+            inner.output.lock().unwrap().audio(tagged(track, packets));
+        }
     }
 }
 

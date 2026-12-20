@@ -274,13 +274,15 @@ pub struct Mixer {
 }
 
 impl Mixer {
-    /// Starts mixing once `ready` becomes true (the encoder has restarted `clock`),
-    /// delivering PCM blocks to `sink`.
+    /// Starts mixing once `ready` becomes true (the encoder has restarted `clock`), delivering
+    /// PCM blocks to `sink` with their audio track: with `separate`, each input on its own at its
+    /// volume (0, 1...) and then the mix; otherwise only the mix, as track 0.
     pub fn start(
         inputs: Vec<Arc<InputShared>>,
+        separate: bool,
         ready: Arc<AtomicBool>,
         clock: Arc<Clock>,
-        mut sink: impl FnMut(Vec<u8>) + Send + 'static,
+        mut sink: impl FnMut(u8, Vec<u8>) + Send + 'static,
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let limited_at: Arc<Mutex<Option<Instant>>> = Arc::default();
@@ -299,6 +301,7 @@ impl Mixer {
                     clear();
                     let mut produced: u64 = 0;
                     let mut mix = Vec::new();
+                    let mut sources = vec![Vec::new(); if separate { inputs.len() } else { 0 }];
                     let mut backlogs = vec![Backlog::default(); inputs.len()];
                     let mut limiter = Limiter::new();
                     while !stop.load(Ordering::Relaxed) {
@@ -309,13 +312,14 @@ impl Mixer {
                             continue;
                         }
                         produced += frames as u64;
-                        mix_block(&inputs, frames * CHANNELS, &mut mix, &mut backlogs);
+                        mix_block(&inputs, frames * CHANNELS, &mut mix, &mut sources, &mut backlogs);
                         if limiter.process(&mut mix) {
                             *limited_at.lock().unwrap() = Some(Instant::now());
                         }
-                        let pcm =
-                            mix.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).to_le_bytes());
-                        sink(pcm.collect());
+                        for (track, source) in (0..).zip(&sources) {
+                            sink(track, pcm(source));
+                        }
+                        sink(sources.len() as u8, pcm(&mix));
                     }
                 }
             })
@@ -337,6 +341,11 @@ impl Drop for Mixer {
             let _ = t.join();
         }
     }
+}
+
+/// 16-bit PCM of `samples`, clipped to full scale.
+fn pcm(samples: &[f32]) -> Vec<u8> {
+    samples.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).to_le_bytes()).collect()
 }
 
 /// Whether a peak going from `before` to `now` is sound starting after silence, on a meter that
@@ -404,18 +413,27 @@ impl Default for Backlog {
     }
 }
 
-fn mix_block(inputs: &[Arc<InputShared>], samples: usize, out: &mut Vec<f32>, backlogs: &mut [Backlog]) {
+fn mix_block(inputs: &[Arc<InputShared>], samples: usize, out: &mut Vec<f32>, sources: &mut [Vec<f32>], backlogs: &mut [Backlog]) {
     out.clear();
     out.resize(samples, 0.0);
-    for (input, backlog) in inputs.iter().zip(backlogs) {
+    for (i, (input, backlog)) in inputs.iter().zip(backlogs).enumerate() {
         let gain = input.gain();
         let mut buf = input.buffer.lock().unwrap();
         // Bound latency at once if a device delivers far faster than the clock.
         let excess = buf.len().saturating_sub(samples + MAX_LATENCY);
         buf.drain(..excess);
         let take = buf.len().min(samples);
-        for (o, s) in out.iter_mut().zip(buf.drain(..take)) {
-            *o += s * gain;
+        // Each input on its own too, when they are recorded apart; silence where it fell short.
+        let mut source = sources.get_mut(i);
+        if let Some(source) = &mut source {
+            source.clear();
+            source.resize(samples, 0.0);
+        }
+        for (j, s) in buf.drain(..take).enumerate() {
+            out[j] += s * gain;
+            if let Some(source) = &mut source {
+                source[j] = s * gain;
+            }
         }
         // Once a second, give back the delay that was never needed, keeping a cushion.
         backlog.least = backlog.least.min(buf.len());
@@ -483,9 +501,9 @@ mod tests {
     fn a_sleep_of_the_computer_is_not_mixed_as_one_block() {
         let clock = Arc::new(Clock::new());
         let blocks = Arc::new(Mutex::new(Vec::new()));
-        let mixer = Mixer::start(vec![input_with(&[], 1.0)], Arc::new(AtomicBool::new(true)), clock.clone(), {
+        let mixer = Mixer::start(vec![input_with(&[], 1.0)], false, Arc::new(AtomicBool::new(true)), clock.clone(), {
             let blocks = blocks.clone();
-            move |pcm| blocks.lock().unwrap().push(pcm.len())
+            move |_, pcm| blocks.lock().unwrap().push(pcm.len())
         });
         thread::sleep(Duration::from_millis(50));
         // Ten minutes asleep: they were allocated, encoded and written at once (and an
@@ -502,9 +520,19 @@ mod tests {
         let a = input_with(&[0.5, 0.5], 1.0);
         let b = input_with(&[0.2, 0.2, 0.2, 0.2], 0.5);
         let mut out = Vec::new();
-        mix_block(&[a.clone(), b], 4, &mut out, &mut [Backlog::default(), Backlog::default()]);
+        mix_block(&[a.clone(), b], 4, &mut out, &mut [], &mut [Backlog::default(), Backlog::default()]);
         assert_eq!(out, vec![0.6, 0.6, 0.1, 0.1]);
         assert!(a.buffer.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn each_input_is_also_kept_on_its_own_at_its_volume() {
+        let a = input_with(&[0.5, 0.5], 1.0);
+        let b = input_with(&[0.2, 0.2, 0.2, 0.2], 0.5);
+        let (mut out, mut sources) = (Vec::new(), vec![Vec::new(); 2]);
+        mix_block(&[a, b], 4, &mut out, &mut sources, &mut [Backlog::default(), Backlog::default()]);
+        assert_eq!(out, vec![0.6, 0.6, 0.1, 0.1]);
+        assert_eq!(sources, [vec![0.5, 0.5, 0.0, 0.0], vec![0.1, 0.1, 0.1, 0.1]]);
     }
 
     /// A 50 Hz tone: low sounds are where a limiter's gain would wobble from cycle to cycle.
@@ -521,7 +549,7 @@ mod tests {
         let samples = sine(0.7, 0.5).len();
         let inputs = [input_with(&sine(0.7, 0.5), 1.0), input_with(&sine(0.7, 0.5), 1.0)];
         let mut mix = Vec::new();
-        mix_block(&inputs, samples, &mut mix, &mut [Backlog::default(), Backlog::default()]);
+        mix_block(&inputs, samples, &mut mix, &mut [], &mut [Backlog::default(), Backlog::default()]);
         let summed = mix.clone();
         let limited = Limiter::new().process(&mut mix);
         assert!(mix.iter().all(|s| s.abs() <= 1.0), "nothing left over full scale");
@@ -586,7 +614,7 @@ mod tests {
                 105 => deliver(6),
                 _ => deliver(1),
             }
-            mix_block(std::slice::from_ref(&input), block, &mut out, &mut backlog);
+            mix_block(std::slice::from_ref(&input), block, &mut out, &mut [], &mut backlog);
         }
         let left = input.buffer.lock().unwrap().len();
         assert!(left <= CUSHION, "{left} samples still waiting: the delay stayed");
@@ -597,7 +625,7 @@ mod tests {
         let data: Vec<f32> = (0..(MAX_LATENCY + 10)).map(|i| i as f32).collect();
         let a = input_with(&data, 1.0);
         let mut out = Vec::new();
-        mix_block(std::slice::from_ref(&a), 4, &mut out, &mut [Backlog::default()]);
+        mix_block(std::slice::from_ref(&a), 4, &mut out, &mut [], &mut [Backlog::default()]);
         // Six oldest samples dropped, then four consumed.
         assert_eq!(out[0], 6.0);
         assert_eq!(a.buffer.lock().unwrap().len(), MAX_LATENCY);
@@ -617,7 +645,7 @@ mod tests {
         let shared = Arc::new(InputShared::new(1.0, None));
         shared.deliver(vec![f32::INFINITY, 0.5, 0.5, 0.5]);
         let mut out = Vec::new();
-        mix_block(&[shared], 4, &mut out, &mut [Backlog::default()]);
+        mix_block(&[shared], 4, &mut out, &mut [], &mut [Backlog::default()]);
         let mut limiter = Limiter::new();
         limiter.process(&mut out);
         assert_eq!(out, [0.0, 0.5, 0.5, 0.5]);

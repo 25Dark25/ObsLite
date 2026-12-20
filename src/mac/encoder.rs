@@ -50,7 +50,7 @@ use crate::fmp4::{Format, Mp4};
 use crate::audio::{CHANNELS, SAMPLE_RATE};
 use crate::camera::{self, PixelRect, Place};
 use crate::i18n::tr;
-use crate::media::{self, Clock, Packet, TICKS_PER_SECOND};
+use crate::media::{self, Audio, Clock, Packet, TICKS_PER_SECOND};
 
 pub type Outputs = media::Outputs<Mp4>;
 pub type PendingFile = media::PendingFile<Mp4>;
@@ -71,7 +71,8 @@ pub struct EncoderSettings {
     pub output: (u32, u32),
     pub fps: u32,
     pub bitrate: u32,
-    pub audio: bool,
+    /// Audio tracks to encode: none, the mix, or the mix and each source on its own.
+    pub audio_tracks: usize,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
 }
@@ -129,7 +130,8 @@ struct Inner {
 pub struct Encoder {
     inner: Arc<Inner>,
     producer: Option<JoinHandle<()>>,
-    audio: Option<Mutex<Aac>>,
+    /// One AAC encoder per audio track.
+    audio: Vec<Mutex<Aac>>,
     /// Where the webcam goes; it can move while recording (see `set_overlay_place`).
     overlay: Mutex<Option<Place>>,
     name: String,
@@ -146,13 +148,10 @@ impl Encoder {
             .and_then(|v| v.downcast::<CFBoolean>().ok())
             .is_some_and(|b| b.as_bool());
         let name = if hardware { "VideoToolbox H.264 (hardware)" } else { "VideoToolbox H.264 (software)" }.to_owned();
-        let audio = if s.audio {
-            let aac = Aac::new()?;
-            outputs.lock().unwrap().set_audio_format(Some(Format::aac(AAC_BITRATE)));
-            Some(Mutex::new(aac))
-        } else {
-            None
-        };
+        let audio = (0..s.audio_tracks).map(|_| Aac::new().map(Mutex::new)).collect::<Result<Vec<_>, String>>()?;
+        if !audio.is_empty() {
+            outputs.lock().unwrap().set_audio_format(Some(Audio { format: Format::aac(AAC_BITRATE), tracks: audio.len() }));
+        }
         let inner = Arc::new(Inner {
             latest: Mutex::new(None),
             overlay: Mutex::new(None),
@@ -219,11 +218,11 @@ impl Encoder {
         *overlay = Some((Arc::new(pixels), rect, count));
     }
 
-    /// Interleaved 16-bit stereo PCM from the mixer.
-    pub fn push_audio(&self, pcm: Vec<u8>) {
-        let Some(aac) = &self.audio else { return };
+    /// Interleaved 16-bit stereo PCM from the mixer, for audio track `track` (see `audio::Mixer`).
+    pub fn push_audio(&self, track: u8, pcm: Vec<u8>) {
+        let Some(aac) = self.audio.get(usize::from(track)) else { return };
         let packets = match aac.lock().unwrap().encode(&pcm) {
-            Ok(packets) => packets,
+            Ok(packets) => packets.into_iter().map(|p| Packet { track, ..p }).collect::<Vec<_>>(),
             Err(e) => {
                 self.inner.delivery.output.lock().unwrap().record_error(e);
                 return;
@@ -256,11 +255,11 @@ impl Encoder {
             session.complete_frames(kCMTimeInvalid);
             session.invalidate();
         }
-        // The AAC encoder's last packets too.
-        if let Some(aac) = &self.audio {
+        // The AAC encoders' last packets too.
+        for (track, aac) in (0..).zip(&self.audio) {
             let mut output = self.inner.delivery.output.lock().unwrap();
             match aac.lock().unwrap().finish() {
-                Ok(packets) if !packets.is_empty() => output.audio(packets),
+                Ok(packets) if !packets.is_empty() => output.audio(packets.into_iter().map(|p| Packet { track, ..p }).collect()),
                 Ok(_) => {}
                 Err(e) => output.record_error(e),
             }
@@ -385,6 +384,7 @@ unsafe fn video_packet(sample: &CMSampleBuffer) -> Option<Packet> {
             time: to_ticks(sample.presentation_time_stamp()),
             duration: to_ticks(sample.duration()),
             key: !not_sync,
+            track: 0,
         })
     }
 }
@@ -763,6 +763,7 @@ impl Aac {
             time: first * TICKS_PER_SECOND / SAMPLE_RATE as i64,
             duration: AAC_FRAMES as i64 * TICKS_PER_SECOND / SAMPLE_RATE as i64,
             key: true,
+            track: 0,
         }))
     }
 }
@@ -841,7 +842,7 @@ mod tests {
     #[test]
     fn a_new_encoder_gets_the_cameras_newest_picture_at_once() {
         let settings =
-            EncoderSettings { origin: (0, 0), input: (640, 480), output: (320, 240), fps: 30, bitrate: 1_000_000, audio: false, overlay: Some(Place::default()) };
+            EncoderSettings { origin: (0, 0), input: (640, 480), output: (320, 240), fps: 30, bitrate: 1_000_000, audio_tracks: 0, overlay: Some(Place::default()) };
         let encoder = Encoder::new(settings, Arc::new(Clock::new()), Arc::new(AtomicBool::new(false)), Arc::default()).unwrap();
         // No picture yet: nothing to hand over.
         let camera = camera::Camera::start_with(|shared, _| {
@@ -865,7 +866,7 @@ mod tests {
     fn the_webcam_is_placed_in_the_recordings_pixels() {
         let outputs: Arc<Mutex<Outputs>> = Arc::default();
         let settings =
-            EncoderSettings { origin: (0, 0), input: (640, 480), output: (320, 240), fps: 30, bitrate: 1_000_000, audio: false, overlay: Some(Place::default()) };
+            EncoderSettings { origin: (0, 0), input: (640, 480), output: (320, 240), fps: 30, bitrate: 1_000_000, audio_tracks: 0, overlay: Some(Place::default()) };
         let encoder = Encoder::new(settings, Arc::new(Clock::new()), Arc::new(AtomicBool::new(false)), outputs).unwrap();
         let rect = encoder.overlay_rect((640, 480)).unwrap();
         assert_eq!(rect, camera::overlay_rect((320, 240), (640, 480), Place::default()));
@@ -918,7 +919,7 @@ mod tests {
     #[test]
     fn a_frame_is_encoded_as_h264() {
         let outputs: Arc<Mutex<Outputs>> = Arc::default();
-        let settings = EncoderSettings { origin: (0, 0), input: (320, 240), output: (320, 240), fps: 30, bitrate: 1_000_000, audio: false, overlay: None };
+        let settings = EncoderSettings { origin: (0, 0), input: (320, 240), output: (320, 240), fps: 30, bitrate: 1_000_000, audio_tracks: 0, overlay: None };
         let encoder = Encoder::new(settings, Arc::new(Clock::new()), Arc::new(AtomicBool::new(false)), outputs.clone()).unwrap();
         outputs.lock().unwrap().set_replay(Some(5));
         encoder.push_frame(&picture((320, 240)).0);

@@ -22,7 +22,7 @@ use gstreamer_video as gst_video;
 use crate::audio::{CHANNELS, SAMPLE_RATE};
 use crate::camera::{self, PixelRect, Place};
 use crate::i18n::tr;
-use crate::media::{self, Clock, Muxer, Packet};
+use crate::media::{self, Audio, Clock, Muxer, Packet};
 
 pub type Outputs = media::Outputs<Mp4>;
 pub type PendingFile = media::PendingFile<Mp4>;
@@ -57,7 +57,8 @@ pub struct EncoderSettings {
     pub output: (u32, u32),
     pub fps: u32,
     pub bitrate: u32,
-    pub audio: bool,
+    /// Audio tracks to encode: none, the mix, or the mix and each source on its own.
+    pub audio_tracks: usize,
     /// Where the webcam goes, if there is one.
     pub overlay: Option<Place>,
     /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
@@ -135,13 +136,21 @@ pub struct Encoder {
     /// pictures go then, if there is a webcam.
     frames: Option<gst_app::AppSrc>,
     camera: Option<Camera>,
-    audio: Option<(gst::Pipeline, gst_app::AppSrc)>,
-    audio_frames: Mutex<u64>,
-    /// As `Inner::video_failed`, for the audio pipeline.
-    audio_failed: AtomicBool,
+    /// One pipeline per audio track.
+    audio: Vec<AudioTrack>,
     /// Where the webcam goes; it can move while recording (see `set_overlay_place`).
     overlay: Mutex<Option<Place>>,
     name: String,
+}
+
+/// An audio track's encoding pipeline: PCM in, AAC out to the outputs.
+struct AudioTrack {
+    pipeline: gst::Pipeline,
+    src: gst_app::AppSrc,
+    /// PCM frames pushed so far, which time the next block.
+    frames: Mutex<u64>,
+    /// As `Inner::video_failed`, for this pipeline.
+    failed: AtomicBool,
 }
 
 /// A handle to the encoder's frame-pushing state: pushing a frame through it needs only
@@ -236,20 +245,22 @@ impl Encoder {
         };
         let h264_element = by_name::<gst::Element>(&video, "enc")?;
 
-        let audio = if s.audio {
-            let aac = aac_encoder()?;
-            let pipeline = launch(&format!(
-                "appsrc name=src is-live=true format=time block=false \
-                   caps=audio/x-raw,format=S16LE,layout=interleaved,rate={SAMPLE_RATE},channels={CHANNELS} \
-                 ! audioconvert ! {aac} ! aacparse ! audio/mpeg,mpegversion=4,stream-format=raw \
-                 ! appsink name=sink sync=false"
-            ))?;
-            let src = by_name::<gst_app::AppSrc>(&pipeline, "src")?;
-            outputs.lock().unwrap().set_audio_format(Some(aac_caps()));
-            Some((pipeline, src))
-        } else {
-            None
-        };
+        let aac = if s.audio_tracks > 0 { aac_encoder()? } else { String::new() };
+        let audio = (0..s.audio_tracks)
+            .map(|_| {
+                let pipeline = launch(&format!(
+                    "appsrc name=src is-live=true format=time block=false \
+                       caps=audio/x-raw,format=S16LE,layout=interleaved,rate={SAMPLE_RATE},channels={CHANNELS} \
+                     ! audioconvert ! {aac} ! aacparse ! audio/mpeg,mpegversion=4,stream-format=raw \
+                     ! appsink name=sink sync=false"
+                ))?;
+                let src = by_name::<gst_app::AppSrc>(&pipeline, "src")?;
+                Ok(AudioTrack { pipeline, src, frames: Mutex::new(0), failed: AtomicBool::new(false) })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if !audio.is_empty() {
+            outputs.lock().unwrap().set_audio_format(Some(Audio { format: aac_caps(), tracks: audio.len() }));
+        }
 
         let inner = Arc::new(Inner {
             pictures: Mutex::new(Vec::new()),
@@ -320,15 +331,15 @@ impl Encoder {
                     .build(),
             );
         }
-        if let Some((pipeline, _)) = &audio {
-            let sink = by_name::<gst_app::AppSink>(pipeline, "sink")?;
+        for (track, a) in (0..).zip(&audio) {
+            let sink = by_name::<gst_app::AppSink>(&a.pipeline, "sink")?;
             let out = inner.output.clone();
             sink.set_callbacks(
                 gst_app::AppSinkCallbacks::builder()
                     .new_sample(move |sink| {
                         let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
                         if let Some(packet) = to_packet(&sample) {
-                            out.lock().unwrap().audio(vec![Packet { key: true, ..packet }]);
+                            out.lock().unwrap().audio(vec![Packet { key: true, track, ..packet }]);
                         }
                         Ok(gst::FlowSuccess::Ok)
                     })
@@ -336,7 +347,7 @@ impl Encoder {
             );
         }
 
-        let pipelines = || std::iter::once(&video).chain(audio.as_ref().map(|(p, _)| p));
+        let pipelines = || std::iter::once(&video).chain(audio.iter().map(|a| &a.pipeline));
         // The probe encoded a frame, but it also has to get through the crop, the webcam and the
         // conversion: unless its surface comes before recording starts, frames are taken in memory.
         let first = |()| match (&s.gpu, &frames) {
@@ -367,8 +378,6 @@ impl Encoder {
             frames,
             camera,
             audio,
-            audio_frames: Mutex::new(0),
-            audio_failed: AtomicBool::new(false),
             overlay: Mutex::new(s.overlay),
             name,
         })
@@ -462,15 +471,15 @@ impl Encoder {
         *self.inner.overlay.lock().unwrap() = Some((Arc::new(pixels), rect));
     }
 
-    /// Interleaved 16-bit stereo PCM from the mixer.
-    pub fn push_audio(&self, pcm: Vec<u8>) {
-        let Some((pipeline, src)) = &self.audio else { return };
+    /// Interleaved 16-bit stereo PCM from the mixer, for audio track `track` (see `audio::Mixer`).
+    pub fn push_audio(&self, track: u8, pcm: Vec<u8>) {
+        let Some(AudioTrack { pipeline, src, frames: done, failed }) = self.audio.get(usize::from(track)) else { return };
         if let Some(e) = posted_error(pipeline) {
-            self.audio_failed.store(true, Ordering::Release);
+            failed.store(true, Ordering::Release);
             self.inner.output.lock().unwrap().record_error(e);
         }
         let frames = (pcm.len() / (CHANNELS * 2)) as u64;
-        let mut done = self.audio_frames.lock().unwrap();
+        let mut done = done.lock().unwrap();
         let mut buffer = gst::Buffer::from_mut_slice(pcm);
         {
             let buffer = buffer.get_mut().expect("new buffer");
@@ -502,11 +511,11 @@ impl Encoder {
         for src in self.frames.iter().chain(self.camera.as_ref().map(|c| &c.src)) {
             let _ = src.end_of_stream();
         }
-        if let Some((_, src)) = &self.audio {
-            let _ = src.end_of_stream();
+        for a in &self.audio {
+            let _ = a.src.end_of_stream();
         }
         let video = (&self.video, self.inner.video_failed.load(Ordering::Acquire));
-        let audio = self.audio.as_ref().map(|(p, _)| (p, self.audio_failed.load(Ordering::Acquire)));
+        let audio = self.audio.iter().map(|a| (&a.pipeline, a.failed.load(Ordering::Acquire)));
         for (pipeline, failed) in std::iter::once(video).chain(audio) {
             if let Some(e) = end_pipeline(pipeline, failed) {
                 self.inner.output.lock().unwrap().record_error(e);
@@ -908,6 +917,7 @@ fn to_packet(sample: &gst::Sample) -> Option<Packet> {
         time: (time.nseconds() / NS_PER_TICK) as i64,
         duration: buffer.duration().map_or(0, |d| (d.nseconds() / NS_PER_TICK) as i64),
         key: !buffer.flags().contains(gst::BufferFlags::DELTA_UNIT),
+        track: 0,
     })
 }
 
@@ -1206,7 +1216,8 @@ pub struct Mp4 {
     pipeline: gst::Pipeline,
     path: std::path::PathBuf,
     video: gst_app::AppSrc,
-    audio: Option<gst_app::AppSrc>,
+    /// One per audio track, in the file's order.
+    audio: Vec<gst_app::AppSrc>,
     start: i64,
     /// Why the pipeline failed, once it has: it will not reach end-of-stream.
     failed: Mutex<Option<String>>,
@@ -1217,13 +1228,14 @@ pub struct Mp4 {
 impl Muxer for Mp4 {
     type Format = gst::Caps;
 
-    fn create(path: &Path, video: &gst::Caps, audio: Option<&gst::Caps>, start: i64) -> Result<Self, String> {
+    fn create(path: &Path, video: &gst::Caps, audio: Option<&Audio<gst::Caps>>, start: i64) -> Result<Self, String> {
         gst::init().map_err(|e| e.to_string())?;
         // The parsers adapt the encoders' caps to what mp4mux accepts. The file is written in
         // half-second fragments, so it plays up to the last one if the process dies; `finish`
         // makes it a regular MP4. (With mp4mux's own `first-moov-then-finalise` mode, a recording
         // cut short did not open.)
-        let audio_branch = if audio.is_some() { "appsrc name=a format=time ! aacparse ! queue ! mux." } else { "" };
+        let tracks = audio.map_or(0, |a| a.tracks);
+        let audio_branch: String = (0..tracks).map(|i| format!(" appsrc name=a{i} format=time ! aacparse ! queue ! mux.")).collect();
         let pipeline = launch(&format!(
             "appsrc name=v format=time ! h264parse ! queue \
              ! mp4mux name=mux fragment-duration=500 \
@@ -1231,15 +1243,14 @@ impl Muxer for Mp4 {
         ))?;
         let video_src = by_name::<gst_app::AppSrc>(&pipeline, "v")?;
         video_src.set_caps(Some(video));
-        let audio_src = match audio {
-            Some(caps) => {
-                let src = by_name::<gst_app::AppSrc>(&pipeline, "a")?;
-                src.set_caps(Some(caps));
-                Some(src)
-            }
-            None => None,
-        };
-        for src in std::iter::once(&video_src).chain(audio_src.as_ref()) {
+        let audio_src = (0..tracks)
+            .map(|i| {
+                let src = by_name::<gst_app::AppSrc>(&pipeline, &format!("a{i}"))?;
+                src.set_caps(audio.map(|a| &a.format));
+                Ok(src)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        for src in std::iter::once(&video_src).chain(&audio_src) {
             // Never block the encoder: the muxer waits for both streams to interleave them.
             src.set_max_bytes(0);
         }
@@ -1258,7 +1269,7 @@ impl Muxer for Mp4 {
         }
         drop(failed);
         let time = packet.time - self.start;
-        let src = if video { &self.video } else { self.audio.as_ref().ok_or("no audio stream")? };
+        let src = if video { &self.video } else { self.audio.get(usize::from(packet.track)).ok_or("no audio stream")? };
         if time < 0 {
             return Ok(());
         }
@@ -1282,7 +1293,7 @@ impl Muxer for Mp4 {
             return Err(e);
         }
         let _ = self.video.end_of_stream();
-        if let Some(audio) = &self.audio {
+        for audio in &self.audio {
             let _ = audio.end_of_stream();
         }
         let bus = self.pipeline.bus().ok_or("no bus")?;
@@ -1559,7 +1570,7 @@ mod tests {
             output: input,
             fps: 30,
             bitrate: 2_000_000,
-            audio: false,
+            audio_tracks: 0,
             overlay: webcam.map(|_| Place { x: 0.0, y: 0.0, width: 0.2 }),
             stretch_16_9: false,
             red_first: false,

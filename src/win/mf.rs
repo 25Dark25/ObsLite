@@ -1000,6 +1000,7 @@ fn to_packet(sample: &IMFSample, copy: impl FnOnce(&[u8]) -> Arc<[u8]>) -> Resul
             time: sample.GetSampleTime()?,
             duration: sample.GetSampleDuration().unwrap_or(0),
             key: sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0,
+            track: 0,
         })
     }
 }
@@ -1344,7 +1345,7 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("obs-lite-mf-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("out.mp4");
-            let file = Mp4::create(&path, &format, Some(&Format::aac(AAC_BITRATE)), 0).unwrap();
+            let file = Mp4::create(&path, &format, Some(&crate::media::Audio { format: Format::aac(AAC_BITRATE), tracks: 1 }), 0).unwrap();
             let mut sound = audio.iter().peekable();
             for frame in &video {
                 while let Some(block) = sound.next_if(|a| a.time <= frame.time) {

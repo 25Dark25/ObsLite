@@ -93,7 +93,8 @@ pub struct RecordConfig {
     // Not on macOS yet: the option is hidden there.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub stretch_16_9: bool,
-    pub audio: bool,
+    /// Audio tracks: none, the mix, or the mix and each source on its own.
+    pub audio_tracks: usize,
     pub region: Option<Region>,
     pub overlay: Option<Place>,
     /// The camera whose picture goes there: its newest picture is handed to the encoder as soon

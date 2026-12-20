@@ -344,6 +344,8 @@ pub struct Config {
     pub app_audio: Option<String>,
     pub app_volume: f32,
     pub app_muted: bool,
+    /// Besides the mix, each audio source on its own track, for editing.
+    pub separate_audio_tracks: bool,
     /// WASAPI endpoint IDs; `None` follows the Windows default device.
     pub system_device: Option<String>,
     pub mic_device: Option<String>,
@@ -395,6 +397,7 @@ impl Default for Config {
             app_audio: None,
             app_volume: 1.0,
             app_muted: false,
+            separate_audio_tracks: false,
             system_device: None,
             mic_device: None,
             source_label: None,

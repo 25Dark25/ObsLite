@@ -133,7 +133,7 @@
   "f2_p": "Pliki MP4 ze stałymi 30, 60 lub 120 fps, które otworzy każdy odtwarzacz i edytor wideo, w razie potrzeby skalowane na GPU do 1440p, 1080p lub 720p.",
   "f3_tag": "Pulpit · Mic/Aux",
   "f3_t": "Dźwięk pulpitu i mikrofon",
-  "f3_p": "Zmiksowane razem, każdy z własnym wskaźnikiem, głośnością i wyciszeniem. Wyciszenie działa także w trakcie nagrania.",
+  "f3_p": "Zmiksowane razem, każdy z własnym wskaźnikiem, głośnością i wyciszeniem. Wyciszenie działa także w trakcie nagrania. Opcjonalnie każdy także na osobnej ścieżce, do montażu.",
   "f4_t": "Dźwięk jednej aplikacji",
   "f4_p": "Nagraj dźwięk gry bez rozmowy na Discordzie: Przechwytywanie dźwięku aplikacji daje programowi osobny kanał w mikserze.",
   "f5_t": "Bufor powtórek",

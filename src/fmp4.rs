@@ -4,7 +4,7 @@
 //!
 //! Layout: `ftyp`, an empty `moov` describing the tracks (with `mvex`), then one `moof` + `mdat`
 //! about every half second. Each fragment holds the video samples and the audio samples that came
-//! with them, video first, in one `mdat`.
+//! with them, video first, then each audio track in order, in one `mdat`.
 
 use std::fs::File;
 use std::io::Write;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::audio::{CHANNELS, SAMPLE_RATE};
-use crate::media::{Muxer, Packet, TICKS_PER_SECOND};
+use crate::media::{Audio, Muxer, Packet, TICKS_PER_SECOND};
 
 /// Video times are kept in packet units (100 ns), so no rounding drifts them.
 const VIDEO_TIMESCALE: u32 = TICKS_PER_SECOND as u32;
@@ -20,6 +20,7 @@ const AUDIO_TIMESCALE: u32 = SAMPLE_RATE;
 /// How much video a fragment holds before the next one starts.
 const FRAGMENT: i64 = TICKS_PER_SECOND / 2;
 const VIDEO_TRACK: u32 = 1;
+/// The first audio track; the others follow it.
 const AUDIO_TRACK: u32 = 2;
 /// `sample_depends_on` = 2 (an independent sample).
 const KEY_FLAGS: u32 = 0x0200_0000;
@@ -85,19 +86,21 @@ pub struct Writer<W: Write = File> {
     start: i64,
     sequence: u32,
     video: Track,
-    audio: Option<Track>,
+    /// The mix, then each source recorded apart; none without audio.
+    audio: Vec<Track>,
     /// Packet time of the first video sample of the fragment being gathered.
     fragment_start: Option<i64>,
 }
 
 impl<W: Write> Writer<W> {
-    /// Writes the file's header for `video` and, if there is one, `audio`; packets are shifted
+    /// Writes the file's header for `video` and, if there is any, `audio`; packets are shifted
     /// so the file starts at `start`.
-    pub fn new(mut out: W, video: &Format, audio: Option<&Format>, start: i64) -> std::io::Result<Self> {
+    pub fn new(mut out: W, video: &Format, audio: Option<&Audio<Format>>, start: i64) -> std::io::Result<Self> {
         out.write_all(&ftyp())?;
         out.write_all(&init_moov(video, audio))?;
         out.flush()?;
-        Ok(Self { out, start, sequence: 0, video: Track::default(), audio: audio.map(|_| Track::default()), fragment_start: None })
+        let audio = (0..audio.map_or(0, |a| a.tracks)).map(|_| Track::default()).collect();
+        Ok(Self { out, start, sequence: 0, video: Track::default(), audio, fragment_start: None })
     }
 
     /// Adds a packet. Audio from before the start is left out; video starts a new fragment
@@ -117,7 +120,7 @@ impl<W: Write> Writer<W> {
                 self.flush(false)?;
             }
             self.fragment_start.get_or_insert(packet.time);
-        } else if let Some(audio) = &mut self.audio {
+        } else if let Some(audio) = self.audio.get_mut(usize::from(packet.track)) {
             let duration = to_audio(packet.duration) as u32;
             audio.push(to_audio(time), packet.data.clone(), duration, KEY_FLAGS);
         }
@@ -128,7 +131,7 @@ impl<W: Write> Writer<W> {
     fn flush(&mut self, last: bool) -> std::io::Result<()> {
         self.fragment_start = None;
         let tracks: Vec<(u32, &mut Track, usize)> = std::iter::once((VIDEO_TRACK, &mut self.video))
-            .chain(self.audio.as_mut().map(|a| (AUDIO_TRACK, a)))
+            .chain((AUDIO_TRACK..).zip(&mut self.audio))
             .map(|(id, t)| {
                 let count = t.ready(last);
                 (id, t, count)
@@ -186,7 +189,7 @@ pub struct Mp4 {
 impl Muxer for Mp4 {
     type Format = Format;
 
-    fn create(path: &Path, video: &Format, audio: Option<&Format>, start: i64) -> Result<Self, String> {
+    fn create(path: &Path, video: &Format, audio: Option<&Audio<Format>>, start: i64) -> Result<Self, String> {
         // Locked while the file is written (see `mp4::repair`). On Windows, where a lock would
         // also keep others from reading it, the file is shared for reading only: being open for
         // writing is the sign there, and it cannot be renamed or deleted under the recording.
@@ -277,7 +280,8 @@ fn matrix() -> Vec<u8> {
     [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000].iter().flat_map(|v| v.to_be_bytes()).collect()
 }
 
-fn init_moov(video: &Format, audio: Option<&Format>) -> Vec<u8> {
+fn init_moov(video: &Format, audio: Option<&Audio<Format>>) -> Vec<u8> {
+    let tracks = audio.map_or(0, |a| a.tracks) as u32;
     let mut mvhd = vec![0; 8]; // creation and modification times
     mvhd.extend(1000u32.to_be_bytes());
     mvhd.extend(0u32.to_be_bytes()); // duration, set by `defragment`
@@ -286,13 +290,15 @@ fn init_moov(video: &Format, audio: Option<&Format>) -> Vec<u8> {
     mvhd.extend([0; 10]);
     mvhd.extend(matrix());
     mvhd.extend([0; 24]);
-    mvhd.extend((if audio.is_some() { AUDIO_TRACK + 1 } else { VIDEO_TRACK + 1 }).to_be_bytes());
+    mvhd.extend((AUDIO_TRACK + tracks).to_be_bytes()); // the next track's id
     let mut moov = full(b"mvhd", 0, 0, &mvhd);
     moov.extend(trak(VIDEO_TRACK, video));
     let mut mvex = trex(VIDEO_TRACK);
     if let Some(audio) = audio {
-        moov.extend(trak(AUDIO_TRACK, audio));
-        mvex.extend(trex(AUDIO_TRACK));
+        for id in (AUDIO_TRACK..).take(tracks as usize) {
+            moov.extend(trak(id, &audio.format));
+            mvex.extend(trex(id));
+        }
     }
     moov.extend(bx(b"mvex", &mvex));
     bx(b"moov", &moov)
@@ -390,7 +396,7 @@ mod tests {
     use super::*;
 
     fn packet(time: i64, duration: i64, key: bool, byte: u8, len: usize) -> Packet {
-        Packet { data: vec![byte; len].into(), time, duration, key }
+        Packet { data: vec![byte; len].into(), time, duration, key, track: 0 }
     }
 
     /// Top-level boxes of a file: (kind, size).
@@ -406,10 +412,10 @@ mod tests {
         out
     }
 
-    fn formats() -> (Format, Format) {
+    fn formats() -> (Format, Audio<Format>) {
         let video = Format::Video { width: 640, height: 360, avcc: vec![1, 0x64, 0, 0x1F, 0xFF, 0xE0, 0] };
         let audio = Format::Audio { config: vec![0x11, 0x90], bitrate: 192_000 };
-        (video, audio)
+        (video, Audio { format: audio, tracks: 1 })
     }
 
     #[test]
@@ -455,8 +461,16 @@ mod tests {
 
     #[test]
     fn a_written_file_becomes_a_regular_mp4_with_every_sample() {
+        // One audio track, and the mix with three sources recorded apart.
+        for tracks in [1, 4] {
+            written_file_becomes_a_regular_mp4(tracks);
+        }
+    }
+
+    fn written_file_becomes_a_regular_mp4(tracks: usize) {
         let (video, audio) = formats();
-        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-{}", std::process::id()));
+        let audio = Audio { tracks, ..audio };
+        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-{}-{tracks}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("out.mp4");
         let frame = TICKS_PER_SECOND / 60;
@@ -467,7 +481,10 @@ mod tests {
         for n in 0..frames {
             let t = n * frame;
             while next_audio < blocks && next_audio * aac <= t {
-                writer.write(false, &packet(next_audio * aac, aac, true, 2, 20 + next_audio as usize)).unwrap();
+                for track in 0..tracks as u8 {
+                    let block = Packet { track, ..packet(next_audio * aac, aac, true, 2 + track, 20 + next_audio as usize) };
+                    writer.write(false, &block).unwrap();
+                }
                 next_audio += 1;
             }
             writer.write(true, &packet(t, frame, n % 120 == 0, 1, 50 + n as usize)).unwrap();
@@ -495,7 +512,37 @@ mod tests {
             .filter(|(_, w)| w == b"stsz")
             .map(|(at, _)| u32::from_be_bytes(moov[at + 12..at + 16].try_into().unwrap()))
             .collect();
-        assert_eq!(counts, [frames as u32, (next_audio) as u32]);
+        let expected: Vec<u32> = std::iter::once(frames as u32).chain(std::iter::repeat_n(next_audio as u32, tracks)).collect();
+        assert_eq!(counts, expected);
+        // Video is track 1, the audio tracks follow in order, each with its own blocks (their
+        // bytes say which track they were written to).
+        let first_bytes: Vec<u8> = moov
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| w == b"stco")
+            .map(|(at, _)| file[u32::from_be_bytes(moov[at + 12..at + 16].try_into().unwrap()) as usize])
+            .collect();
+        assert_eq!(first_bytes, (1..=1 + tracks as u8).collect::<Vec<_>>());
+        let ids: Vec<u32> = moov
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| w == b"tkhd")
+            .map(|(at, _)| u32::from_be_bytes(moov[at + 16..at + 20].try_into().unwrap()))
+            .collect();
+        assert_eq!(ids, (1..=1 + tracks as u32).collect::<Vec<_>>());
+        // Each track's flags (1 enabled, 2 in the movie) and alternate group: with several audio
+        // tracks only the last, the mix, is played by default; one track is left as it was.
+        let tkhds: Vec<(u8, u16)> = moov
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| w == b"tkhd")
+            .map(|(at, _)| (moov[at + 7], u16::from_be_bytes(moov[at + 38..at + 40].try_into().unwrap())))
+            .collect();
+        let audio: Vec<(u8, u16)> = match tracks {
+            1 => vec![(3, 0)],
+            n => [vec![(2, 1); n - 1], vec![(3, 1)]].concat(),
+        };
+        assert_eq!(tkhds, [vec![(3, 0)], audio].concat());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
