@@ -240,6 +240,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Obs Lite · Replay Buffer", "Obs Lite · Bufor powtórek"),
     ("Display {} ({}×{}) {}", "Ekran {} ({}×{}) {}"),
     ("could not start the H.264 encoder: {}", "nie można uruchomić kodera H.264: {}"),
+    ("the graphics driver cannot convert the video: {}", "sterownik graficzny nie może przekonwertować wideo: {}"),
     ("the GPU could not convert the picture", "GPU nie mógł przekonwertować obrazu"),
     ("the region no longer fits the source; select it again", "obszar nie mieści się już w źródle; wybierz go ponownie"),
     ("encoding did not finish in time; the end may be missing", "kodowanie nie zakończyło się na czas; może brakować końcówki"),

@@ -264,6 +264,12 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-20, Windows 11, Intel UHD with Quick Sync, debug build. Graphics driver that cannot convert
+the video (#357): with the converter made to fail with E_FAIL (0x80004005), as a GeForce GT 240
+on Windows 11 does, `--selftest` stopped with "el controlador gráfico no puede convertir el vídeo:
+Error no especificado (0x80004005)" in Spanish; before, only "Error no especificado (0x80004005)".
+Not verified on such a card.
+
 2026-12-19, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, release builds. Large
 mouse pointer (#346): with the pointer set to 128 px in Settings › Accessibility, Windows still
 gives the standard 32x32 picture through `GetIconInfo`, which is what was drawn before, while the
