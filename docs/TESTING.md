@@ -278,6 +278,13 @@ alternated: one track 2.33-3.14 s of CPU and 153-154 MB peak working set, three 
 VLC, QuickTime, mpv, browsers and video editors play or show first (the file marks the mix as
 the default and the others as alternatives, as ffmpeg does), and macOS (CI builds it).
 
+2026-12-20, Linux Mint 22.3 Cinnamon (X11) in the VirtualBox VM, the Flatpak of this change built
+by the Release build workflow. Separate audio tracks: `--selftest 6 out.mp4 tracks replay` wrote
+video and three audio tracks of the same length through GStreamer's muxer, in the recording and
+the saved replay; after `mp4::defragment` the audio tracks are in alternate group 1 with only the
+last, the mix, enabled. The VM's desktop audio was silent (6-byte AAC packets) and its virtual
+microphone and the mix carried the same faint noise.
+
 2026-12-20, Windows 11, Intel UHD with Quick Sync, debug build. Graphics driver that cannot convert
 the video (#357): with the converter made to fail with E_FAIL (0x80004005), as a GeForce GT 240
 on Windows 11 does, `--selftest` stopped with "el controlador gráfico no puede convertir el vídeo:
