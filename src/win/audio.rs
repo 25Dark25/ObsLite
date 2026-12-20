@@ -6,8 +6,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use wasapi::{AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+use windows::Win32::Foundation::E_ACCESSDENIED;
+use windows::core::HRESULT;
 
 use crate::audio::{CHANNELS, Device, InputKind, InputShared, SAMPLE_RATE};
+use crate::i18n::tr;
 
 fn direction(kind: InputKind) -> Direction {
     match kind {
@@ -54,10 +57,36 @@ pub fn capture(kind: InputKind, device_id: Option<&str>, shared: &InputShared) -
                     thread::sleep(Duration::from_millis(50));
                 }
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(explain(kind, e)),
         }
     }
     Ok(())
+}
+
+/// Says why a device could not be used, where the user can fix it.
+fn explain(kind: InputKind, e: Box<dyn Error>) -> Box<dyn Error> {
+    const AUDCLNT_E_DEVICE_INVALIDATED: HRESULT = HRESULT(0x88890004_u32 as i32);
+    const AUDCLNT_E_DEVICE_IN_USE: HRESULT = HRESULT(0x8889000A_u32 as i32);
+    let windows = match e.downcast_ref::<wasapi::WasapiError>() {
+        Some(wasapi::WasapiError::Windows(w)) => Some(w),
+        _ => e.downcast_ref::<windows::core::Error>(),
+    };
+    let Some(windows) = windows else { return e };
+    let mut known = vec![
+        (AUDCLNT_E_DEVICE_IN_USE, tr!("otra aplicación usa este dispositivo en modo exclusivo", "another app is using this device in exclusive mode")),
+        (AUDCLNT_E_DEVICE_INVALIDATED, tr!("el dispositivo se desconectó o se desactivó", "the device was unplugged or turned off")),
+    ];
+    // Windows' privacy settings block microphones only.
+    if kind == InputKind::Microphone {
+        known.push((
+            E_ACCESSDENIED,
+            tr!(
+                "Obs Lite no tiene acceso al micrófono: actívalo en Configuración > Privacidad y seguridad > Micrófono",
+                "Obs Lite has no access to the microphone: turn it on in Settings > Privacy & security > Microphone"
+            ),
+        ));
+    }
+    super::sys::explain(windows, &known).into()
 }
 
 /// One stream, until asked to stop or, when following the default device, until that changes.
