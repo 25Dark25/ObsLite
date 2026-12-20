@@ -263,7 +263,7 @@ impl Encoder {
         let encoder_name = h264.name.clone();
         let aac = if s.audio { Some(Aac::new().map_err(|e| e.to_string())?) } else { None };
         outputs.lock().unwrap().set_audio_format(aac.as_ref().map(|_| Format::aac(AAC_BITRATE)));
-        let canvas = create_canvas(device, s.input, s.output).map_err(|e| e.to_string())?;
+        let canvas = create_canvas(device, s.input, s.output)?;
         let inner = Arc::new(Inner {
             canvas,
             clock,
@@ -501,7 +501,30 @@ fn fit((w, h): (u32, u32), (cw, ch): (u32, u32)) -> RECT {
     RECT { left: left as i32, top: top as i32, right: (left + fw) as i32, bottom: (top + fh) as i32 }
 }
 
-fn create_canvas(device: &ID3D11Device, (w, h): (u32, u32), output: (u32, u32)) -> windows::core::Result<Canvas> {
+/// The canvas, and its converter to what the encoder takes. A graphics driver that cannot convert
+/// it (no proper driver, or a card too old for one) says so, not only its error code.
+fn create_canvas(device: &ID3D11Device, size: (u32, u32), output: (u32, u32)) -> Result<Canvas, String> {
+    let (texture, target, converted, context) = canvas_texture(device, size).map_err(|e| e.to_string())?;
+    let converter = Converter::new(device, &texture, size, output, FRAME_TEXTURES)
+        .map_err(|e| tr!("el controlador gráfico no puede convertir el vídeo: {}", "the graphics driver cannot convert the video: {}", e))?;
+    Ok(Canvas {
+        texture: Com(texture),
+        target: Com(target),
+        context: Com(context),
+        converter: Com(converter),
+        converted: Com(converted),
+        ready: AtomicBool::new(false),
+        drawn: AtomicU64::new(0),
+        lock: Mutex::new(()),
+    })
+}
+
+/// The canvas's texture, the view to draw into it, the query that tells when a conversion is done
+/// and the device's immediate context.
+fn canvas_texture(
+    device: &ID3D11Device,
+    (w, h): (u32, u32),
+) -> windows::core::Result<(ID3D11Texture2D, ID3D11RenderTargetView, ID3D11Query, ID3D11DeviceContext)> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: w,
         Height: h,
@@ -527,18 +550,12 @@ fn create_canvas(device: &ID3D11Device, (w, h): (u32, u32), output: (u32, u32)) 
         device.CreateRenderTargetView(texture, None, Some(&mut target))?;
         device.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut converted))?;
     }
-    let texture = texture.expect("CreateTexture2D returned no texture");
-    let converter = Converter::new(device, &texture, (w, h), output, FRAME_TEXTURES)?;
-    Ok(Canvas {
-        texture: Com(texture),
-        target: Com(target.expect("CreateRenderTargetView returned no view")),
-        context: Com(unsafe { device.GetImmediateContext()? }),
-        converter: Com(converter),
-        converted: Com(converted.expect("CreateQuery returned no query")),
-        ready: AtomicBool::new(false),
-        drawn: AtomicU64::new(0),
-        lock: Mutex::new(()),
-    })
+    Ok((
+        texture.expect("CreateTexture2D returned no texture"),
+        target.expect("CreateRenderTargetView returned no view"),
+        converted.expect("CreateQuery returned no query"),
+        unsafe { device.GetImmediateContext()? },
+    ))
 }
 
 /// The video thread: every 1/fps of recording time, converts the canvas into the queue. A
