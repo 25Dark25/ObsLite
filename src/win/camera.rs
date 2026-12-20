@@ -11,8 +11,10 @@ use windows::Win32::Media::MediaFoundation::{
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
     MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFCreateAttributes,
     MFCreateMediaType, MFCreateSourceReaderFromMediaSource, MFEnumDeviceSources, MFMediaType_Video, MFSTARTUP_FULL,
-    MFShutdown, MFStartup, MFVideoFormat_RGB32,
+    MFShutdown, MFStartup, MFVideoFormat_RGB32, MF_E_HW_MFT_FAILED_START_STREAMING, MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED,
+    MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED,
 };
+use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree};
 use windows::core::{GUID, Interface, PWSTR};
 
@@ -95,7 +97,27 @@ pub const OPENING_ASKS_USER: bool = false;
 
 /// Captures from `device` until asked to stop, handing every picture to `shared`.
 pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
-    with_media_foundation(|| capture_loop(device, shared, repaint)).map_err(|e| e.to_string())
+    with_media_foundation(|| capture_loop(device, shared, repaint)).map_err(|e| explain(&e))
+}
+
+/// Says why the camera could not be used, where the user can fix it.
+fn explain(e: &windows::core::Error) -> String {
+    let in_use = tr!("la cámara no pudo empezar: puede que otra aplicación la esté usando", "the camera could not start: another app may be using it");
+    super::sys::explain(
+        e,
+        &[
+            (
+                E_ACCESSDENIED,
+                tr!(
+                    "Obs Lite no tiene acceso a la cámara: actívalo en Configuración > Privacidad y seguridad > Cámara",
+                    "Obs Lite has no access to the camera: turn it on in Settings > Privacy & security > Camera"
+                ),
+            ),
+            (MF_E_HW_MFT_FAILED_START_STREAMING, in_use),
+            (MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED, in_use),
+            (MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED, tr!("la cámara se desconectó o se desactivó", "the camera was unplugged or turned off")),
+        ],
+    )
 }
 
 fn capture_loop(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> windows::core::Result<()> {

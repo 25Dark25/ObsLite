@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   driver, or a card too old to have one for Windows 10 or 11), the status bar now says "the
   graphics driver cannot convert the video" before the error code, instead of only "Unspecified
   error (0x80004005)". Thanks to @Modi02873 for reporting it.
+- On Windows, errors with a cause you can fix now say it, with the error code after: when
+  Windows' privacy settings block the microphone or the camera, where to allow it; a camera or
+  audio device another app is using, or that was unplugged; and a screen that too many apps are
+  capturing at once. Before, only Windows' own text was shown, such as "Access is denied.
+  (0x80070005)".
 
 ## [0.9.13] - 2026-12-19
 

@@ -401,6 +401,15 @@ fn uri(url: &str) -> windows::core::Result<windows::Foundation::Uri> {
     windows::Foundation::Uri::CreateUri(&windows::core::HSTRING::from(url))
 }
 
+/// For an error the user can do something about, a plain sentence from `known` followed by the
+/// error's code (for bug reports); any other error as Windows words it.
+pub fn explain(e: &windows::core::Error, known: &[(windows::core::HRESULT, &str)]) -> String {
+    match known.iter().find(|(code, _)| *code == e.code()) {
+        Some((code, text)) => format!("{text} ({code})"),
+        None => e.to_string(),
+    }
+}
+
 /// GET `url` and return the body as text.
 pub fn http_get(url: &str) -> Result<String, String> {
     let get = || -> windows::core::Result<String> { Ok(http_client()?.GetStringAsync(&uri(url)?)?.join()?.to_string()) };
@@ -768,6 +777,16 @@ fn system_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_known_error_is_said_plainly_with_its_code() {
+        use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL};
+        let known = [(E_ACCESSDENIED, "no access")];
+        assert_eq!(explain(&E_ACCESSDENIED.into(), &known), "no access (0x80070005)");
+        // Any other keeps Windows' own words.
+        let other = windows::core::Error::from(E_FAIL);
+        assert_eq!(explain(&other, &known), other.to_string());
+    }
 
     #[test]
     fn a_mapped_file_reads_as_its_bytes() {
