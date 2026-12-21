@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   regular MP4 at once when it can be, and the error says where the file is. A recording that
   could not be repaired at start-up because its disk was still full or its drive not plugged in
   is tried again at the next start instead of being forgotten.
+- Sound that starts after silence (desktop audio sends nothing while nothing plays), and every
+  input at the start of a recording, no longer has short gaps of silence inside it for up to a
+  quarter of a second, heard as crackling: each input now waits until it has a little sound in
+  hand (10 ms) before it is mixed.
 - A microphone or output chosen in Settings and unplugged while Obs Lite runs no longer leaves
   the next recording without that sound: the default device is used until it is back. A chosen
   device plugged in while Obs Lite runs is used from the next recording, without opening
