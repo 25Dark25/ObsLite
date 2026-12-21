@@ -1290,6 +1290,10 @@ impl Muxer for Mp4 {
     fn finish(self) -> Result<(), String> {
         if let Some(e) = self.failed.into_inner().unwrap() {
             let _ = self.pipeline.set_state(gst::State::Null);
+            // Writing failed partway (a full disk): what was written whole is made a regular MP4
+            // now if it can be, as the start-up repair would. Unlocked first, as it locks the file.
+            drop(self._lock);
+            let _ = crate::mp4::repair(&self.path);
             return Err(e);
         }
         let _ = self.video.end_of_stream();
@@ -1300,11 +1304,9 @@ impl Muxer for Mp4 {
         let message = bus.timed_pop_filtered(gst::ClockTime::from_seconds(60), &[gst::MessageType::Eos, gst::MessageType::Error]);
         let _ = self.pipeline.set_state(gst::State::Null);
         match message.as_ref().map(|m| m.view()) {
-            Some(gst::MessageView::Eos(_)) => {
-                // If this fails the file stays fragmented, which still plays.
-                let _ = crate::mp4::defragment(&self.path);
-                Ok(())
-            }
+            // If this fails the file stays fragmented, which still plays, and the error keeps it
+            // to be repaired at the next start.
+            Some(gst::MessageView::Eos(_)) => crate::mp4::defragment(&self.path).map_err(|e| e.to_string()),
             Some(gst::MessageView::Error(e)) => Err(e.error().to_string()),
             _ => Err(tr!("el archivo MP4 no terminó de escribirse", "the MP4 file did not finish writing").to_owned()),
         }

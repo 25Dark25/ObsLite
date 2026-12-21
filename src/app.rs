@@ -490,8 +490,10 @@ impl App {
                 let shown = crate::platform::sys::display_path(&path);
                 self.set_status(tr!("Se recuperó la grabación interrumpida '{}'", "Recovered the interrupted recording '{}'", shown.display()), Some(path), false);
             }
-            // Another Obs Lite is still writing it: kept, in case that one stops before finishing it.
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => self.config.last_recording = Some(path),
+            // Kept to be tried again at the next start, unless the file is gone or is no recording
+            // it can repair. Another Obs Lite may still be writing it (WouldBlock), the disk may still
+            // be full, the drive it is on may not be plugged in.
+            Err(e) if !repair_given_up(&e, &path) => self.config.last_recording = Some(path),
             _ => {}
         }
     }
@@ -3804,6 +3806,16 @@ fn take_from_others(slots: &mut [&mut Option<String>], row: usize) {
 }
 
 /// An audio input that stopped with an error (its device was unplugged, say).
+/// Whether a failed start-up repair is not tried again: the file is gone from a folder that is
+/// there, or it is no recording the repair can read.
+fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
+    use std::io::ErrorKind::{InvalidData, NotFound, UnexpectedEof};
+    match e.kind() {
+        NotFound => path.parent().is_some_and(Path::is_dir),
+        kind => matches!(kind, InvalidData | UnexpectedEof),
+    }
+}
+
 fn input_failed(input: &Option<Input>) -> bool {
     input.as_ref().is_some_and(|i| i.shared.error().is_some())
 }
@@ -4986,6 +4998,12 @@ mod tests {
             assert!(app.status.is_none());
             assert!(app.config.last_recording.is_none());
         }
+        // On a drive that is not plugged in now: tried again at the next start.
+        let elsewhere = dir.join("unplugged").join("cut.mp4");
+        let mut app = test_app();
+        app.config.last_recording = Some(elsewhere.clone());
+        app.recover_last_recording();
+        assert_eq!(app.config.last_recording, Some(elsewhere), "forgotten while its drive was out");
         std::fs::remove_dir_all(&dir).unwrap();
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
     }
