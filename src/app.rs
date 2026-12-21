@@ -228,6 +228,8 @@ struct WindowGone {
     next: Instant,
     /// The sources listed when it was first missed: a new window is one not among them.
     known: Vec<SourceId>,
+    /// The error shown then, if any.
+    error: Option<String>,
 }
 
 /// Process CPU usage as a share of all cores, like the OBS status bar.
@@ -603,6 +605,14 @@ impl App {
         self.status = Some(Status { text: text.into(), file, error });
     }
 
+    /// Shows how something that ended out of sight went, also as a notification if they are on.
+    fn announce(&mut self, status: Status) {
+        if self.config.notifications {
+            crate::platform::sys::notify(&status.text);
+        }
+        self.status = Some(status);
+    }
+
     fn channel(&self, kind: InputKind) -> (bool, Option<String>, f32) {
         let c = &self.config;
         match kind {
@@ -727,6 +737,7 @@ impl App {
             until: now + Duration::from_secs(2),
             next: now,
             known: sources.iter().map(|s| s.id).collect(),
+            error: self.status.as_ref().filter(|s| s.error).map(|s| s.text.clone()),
         });
         let known = std::mem::take(&mut gone.known);
         self.refresh_source_list();
@@ -742,9 +753,10 @@ impl App {
             gone.next = now + Duration::from_millis(250);
             ctx.request_repaint_after(Duration::from_millis(250));
         } else {
-            self.window_gone = None;
-            // A message shown meanwhile, such as where the recording of that window went, stays.
-            let shown = self.status.take().filter(|s| !s.error);
+            let error = self.window_gone.take().and_then(|gone| gone.error);
+            // A message shown meanwhile, such as where the recording of that window went or why it
+            // could not be saved, stays; an error from before does not.
+            let shown = self.status.take().filter(|s| !s.error || Some(&s.text) != error.as_ref());
             self.source_lost(
                 tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
             );
@@ -767,13 +779,13 @@ impl App {
 
     fn handle(&mut self, ctx: &egui::Context, action: Action) {
         match action {
+            // The buttons are off meanwhile; a hotkey or the tray must not be left without an answer.
+            Action::ToggleRecording | Action::ToggleReplay if matches!(self.rec, RecState::Saving(_)) => self.wait_until_saved(),
             Action::ToggleRecording => match self.rec {
-                RecState::Saving(_) => {}
                 RecState::Active { recording: Some(_), .. } => self.stop_recording(ctx),
                 _ => self.start_recording(ctx),
             },
             Action::ToggleReplay => match self.rec {
-                RecState::Saving(_) => {}
                 RecState::Active { replay: true, .. } => self.stop_replay(ctx),
                 _ => self.start_replay(ctx),
             },
@@ -797,6 +809,27 @@ impl App {
                 self.apply_mic_gain();
             }
         }
+    }
+
+    /// Does what a hotkey asks for and returns the notice to show over whatever is on screen, as
+    /// hotkeys work while the window is out of sight: what started or stopped (`true` for
+    /// started), or why nothing did.
+    fn handle_hotkey(&mut self, ctx: &egui::Context, action: Action) -> Option<(String, bool)> {
+        let before = (self.is_recording(), self.is_replaying());
+        // Out of the way, so that an error found there after is this hotkey's.
+        let shown = self.status.take();
+        self.handle(ctx, action);
+        let after = (self.is_recording(), self.is_replaying());
+        let error = self.status.as_ref().filter(|s| s.error).map(|s| (s.text.clone(), false));
+        // Starting a recording clears the message on purpose.
+        if self.status.is_none() && (before.0 || !after.0) {
+            self.status = shown;
+        }
+        hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error)
+    }
+
+    fn wait_until_saved(&mut self) {
+        self.set_status(tr!("Espera a que se guarde la grabación.", "Wait until the recording is saved."), None, true);
     }
 
     /// Mic/Aux is silent while push-to-talk is set up and its hotkey is not held.
@@ -1033,7 +1066,7 @@ impl App {
             }
             self.restart_preview(ctx);
             if let Some(reason) = reason {
-                self.set_status(reason, None, true);
+                self.announce(failed(reason));
             }
             return;
         }
@@ -1110,7 +1143,7 @@ impl App {
 
     fn take_screenshot(&mut self, ctx: &egui::Context) {
         if matches!(self.rec, RecState::Saving(_)) {
-            return self.set_status(tr!("Espera a que se guarde la grabación.", "Wait until the recording is saved."), None, true);
+            return self.wait_until_saved();
         }
         let Some(session) = self.active_session().or(self.preview.as_ref()) else {
             return self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
@@ -1221,13 +1254,11 @@ impl App {
         self.read_listing(ctx);
         let actions: Vec<Action> = self.actions.lock().unwrap().drain(..).collect();
         for action in actions {
-            let before = (self.is_recording(), self.is_replaying());
-            self.handle(ctx, action);
-            // Said for hotkeys, which work while the window is out of sight.
+            let notice = self.handle_hotkey(ctx, action);
             if self.config.notifications
-                && let Some((text, on)) = hotkey_notice(before, (self.is_recording(), self.is_replaying()))
+                && let Some((text, on)) = notice
             {
-                crate::platform::sys::flash(text, on);
+                crate::platform::sys::flash(&text, on);
             }
         }
         if let Some(e) = self.hotkeys.as_ref().and_then(GlobalHotkeys::take_error) {
@@ -1332,6 +1363,7 @@ impl App {
             can_pause: self.is_live(),
             paused: self.is_paused(),
             replay: self.is_replaying(),
+            saving: matches!(self.rec, RecState::Saving(_)),
             language: i18n::current(),
         };
         if let Some(tray) = &mut self.tray {
@@ -1348,28 +1380,23 @@ impl App {
                 Ok(path) => {
                     self.recording_finished(&path);
                     let msg = tr!("Grabación guardada en '{}'", "Recording saved to '{}'", crate::platform::sys::display_path(&path).display());
-                    if self.config.notifications {
-                        crate::platform::sys::notify(&msg);
-                    }
-                    self.set_status(msg, Some(path), false)
+                    self.announce(saved(msg, path));
                 }
-                Err(e) => self.set_status(tr!("Error al guardar la grabación: {}", "Error saving the recording: {}", e), None, true),
+                Err(e) => self.announce(failed(tr!("Error al guardar la grabación: {}", "Error saving the recording: {}", e))),
             }
         }
 
         let (done, running) = std::mem::take(&mut self.jobs).into_iter().partition(JoinHandle::is_finished);
         self.jobs = running;
-        for job in done {
-            if let Ok(status) = job.join() {
-                // A recording saved while the replay buffer goes on, a replay or a screenshot.
-                if let (false, Some(path)) = (status.error, &status.file) {
-                    self.recording_finished(path);
-                    if self.config.notifications {
-                        crate::platform::sys::notify(&status.text);
-                    }
-                }
-                self.status = Some(status);
+        // A recording saved while the replay buffer goes on, a replay or a screenshot. Errors
+        // last: a file saved at the same moment must not hide them.
+        let mut statuses: Vec<Status> = done.into_iter().filter_map(|job| job.join().ok()).collect();
+        statuses.sort_by_key(|s| s.error);
+        for status in statuses {
+            if let Some(path) = &status.file {
+                self.recording_finished(path);
             }
+            self.announce(status);
         }
 
         // An encoder that failed ends the session, replay buffer included: nothing more would be
@@ -4499,12 +4526,72 @@ mod tests {
         {
             assert!(app.window_gone.is_some(), "a new window is not looked for");
             let now = Instant::now();
-            app.window_gone = Some(WindowGone { until: now, next: now, known: Vec::new() });
+            app.window_gone = Some(WindowGone { until: now, next: now, known: Vec::new(), error: None });
             app.restart_preview(&ctx);
         }
         assert!(app.selected.is_none(), "the closed window is still shown as the source");
         let status = app.status.as_ref().expect("status");
         assert!(status.text.starts_with("Grabación guardada"), "status: {}", status.text);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_failed_save_is_still_said_once_its_window_is_gone() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        for failed_after in [true, false] {
+            let mut app = test_app();
+            app.selected = Some(SourceId::Window(0));
+            app.set_status("old error", None, true);
+            app.restart_preview(&ctx);
+            if failed_after {
+                app.set_status("disk full", None, true);
+            }
+            let gone = app.window_gone.as_mut().expect("a new window is looked for");
+            (gone.until, gone.next) = (Instant::now(), Instant::now());
+            app.restart_preview(&ctx);
+            let text = &app.status.as_ref().unwrap().text;
+            // An error from before the window closed gives way to what happened to the source.
+            assert!(if failed_after { text == "disk full" } else { text.starts_with("La fuente ya no") }, "status: {text}");
+        }
+    }
+
+    #[test]
+    fn a_hotkey_that_cannot_start_says_why() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        // The recording just stopped is still being written: neither can start yet.
+        let (_saving, rx) = mpsc::channel();
+        app.rec = RecState::Saving(rx);
+        for action in [Action::ToggleRecording, Action::ToggleReplay] {
+            app.set_status("Guardando grabación…", None, false);
+            let (text, on) = app.handle_hotkey(&ctx, action).expect("nothing said");
+            assert!(text.starts_with("Espera a que se guarde") && !on, "{text}");
+            assert_eq!(app.status.as_ref().unwrap().text, text, "the status bar says it too");
+        }
+        // No source, and no replay buffer to save; asked twice, said twice.
+        app.rec = RecState::Idle;
+        for action in [Action::ToggleRecording, Action::SaveReplay, Action::SaveReplay] {
+            assert!(app.handle_hotkey(&ctx, action).is_some());
+        }
+        // One with nothing to say leaves the message there was, even an error.
+        app.set_status("disk full", None, true);
+        assert!(app.handle_hotkey(&ctx, Action::ToggleMicMute).is_none());
+        assert_eq!(app.status.as_ref().unwrap().text, "disk full");
+    }
+
+    #[test]
+    fn a_file_saved_at_the_same_moment_does_not_hide_a_failed_save() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.spawn_job(&ctx, || failed("disk full".into()));
+        app.spawn_job(&ctx, || saved("replay saved".into(), PathBuf::from("replay.mp4")));
+        while !app.jobs.iter().all(JoinHandle::is_finished) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        app.poll(&ctx);
+        assert_eq!(app.status.as_ref().unwrap().text, "disk full");
     }
 
     #[test]
