@@ -23,6 +23,7 @@ cargo test --locked
 | `media::replay_shorter_than_its_length_keeps_everything` | A replay buffer that has run less than its length keeps every packet. |
 | `media::replay_starts_at_the_first_keyframe` | Packets before the first keyframe are not kept (they would not play). |
 | `media::replay_asks_for_a_keyframe_when_none_comes` | An encoder that makes no keyframe after the first: once the replay buffer holds twice its length it asks for one, once, and after it the buffer is back to its length. |
+| `media::a_replay_buffer_turned_on_during_a_recording_asks_for_a_keyframe` | The replay buffer turned on while a recording runs asks the encoder for a keyframe at once, so it fills even with an encoder that makes only the keyframes asked for; turned on before the encoder made anything, it asks for nothing (the first frame is a keyframe anyway). |
 | `media::a_recording_starts_at_the_next_keyframe_with_the_audio_since_then` | A recording started while encoding asks for a keyframe once, starts on it and keeps only the audio from then on. |
 | `media::the_file_size_counts_what_reaches_the_file` | The recording's size shown in the status bar counts only what reaches the file, from its first keyframe, and starts from nothing for the next recording. |
 | `linux::x11::the_pointer_is_drawn_over_the_picture_and_cut_at_its_edges` | On X11 the pointer is drawn onto the picture with its transparency, in BGRx and RGBx, and the part that falls outside the monitor is left out. |
@@ -95,6 +96,7 @@ cargo test --locked
 | `mf::software_encoder_encodes_the_canvas` | Without a hardware encoder, the canvas still goes through the GPU colour conversion and the Windows software H.264 encoder (one packet per frame, keyframe first). Skipped where there is no GPU video processor, such as CI. |
 | `audio::mixes_with_gain_and_pads_silence` | Inputs are mixed with their gain; a short input is padded with silence. |
 | `audio::inputs_adding_up_past_full_scale_are_limited_not_clipped` | Two inputs that add up to 1.4 are brought within full scale with one steady gain, so the wave keeps its shape (a 50 Hz tone: the gain must not wobble from cycle to cycle). |
+| `audio::a_track_recorded_apart_turned_up_past_full_scale_is_limited_not_clipped` | With *Audio Tracks* on, an input turned up past 100 % (peaks at 2.0 on its own track) is brought within full scale with one steady gain on its own track too, instead of being clipped flat. |
 | `audio::a_mix_within_full_scale_is_untouched` | The limiter leaves a mix that fits exactly as it is. |
 | `audio::drops_oldest_samples_beyond_latency_bound` | A backed-up input drops its oldest samples instead of drifting. |
 | `config::stretch_to_16_by_9_widens_only_narrower_sources` | Stretch to 16:9 widens any source narrower than 16:9 to the 16:9 frame at its height (including 4:3 and odd sizes), leaves a 16:9 or wider source alone (also a 5120x2880 one), and scales a portrait frame or one wider than 3840 but narrower than 16:9 (4096x2560) down to 3840x2160, the tallest 16:9 frame within the 36864 macroblocks H.264 level 5.1/5.2 allows; off, the frame is the source, never widened. |

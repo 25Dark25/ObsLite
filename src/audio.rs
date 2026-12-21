@@ -304,6 +304,9 @@ impl Mixer {
                     let mut sources = vec![Vec::new(); if separate { inputs.len() } else { 0 }];
                     let mut backlogs = vec![Backlog::default(); inputs.len()];
                     let mut limiter = Limiter::new();
+                    // Each track recorded apart is kept within full scale too: an input turned up
+                    // past 100 % would be clipped flat on its own track.
+                    let mut source_limiters: Vec<Limiter> = sources.iter().map(|_| Limiter::new()).collect();
                     while !stop.load(Ordering::Relaxed) {
                         thread::sleep(Duration::from_millis(10));
                         let due = (clock.elapsed().as_secs_f64() * SAMPLE_RATE as f64) as u64;
@@ -316,7 +319,8 @@ impl Mixer {
                         if limiter.process(&mut mix) {
                             *limited_at.lock().unwrap() = Some(Instant::now());
                         }
-                        for (track, source) in (0..).zip(&sources) {
+                        for ((track, source), limiter) in (0..).zip(&mut sources).zip(&mut source_limiters) {
+                            limiter.process(source);
                             sink(track, pcm(source));
                         }
                         sink(sources.len() as u8, pcm(&mix));
@@ -533,6 +537,23 @@ mod tests {
         mix_block(&[a, b], 4, &mut out, &mut sources, &mut [Backlog::default(), Backlog::default()]);
         assert_eq!(out, vec![0.6, 0.6, 0.1, 0.1]);
         assert_eq!(sources, [vec![0.5, 0.5, 0.0, 0.0], vec![0.1, 0.1, 0.1, 0.1]]);
+    }
+
+    #[test]
+    fn a_track_recorded_apart_turned_up_past_full_scale_is_limited_not_clipped() {
+        // Mic/Aux at +12 dB (a gain of 4) with peaks at 0.5: 2.0 on its own track.
+        let samples = sine(0.5, 0.5).len();
+        let inputs = [input_with(&sine(0.5, 0.5), 4.0), input_with(&sine(0.1, 0.5), 1.0)];
+        let (mut mix, mut sources) = (Vec::new(), vec![Vec::new(); 2]);
+        mix_block(&inputs, samples, &mut mix, &mut sources, &mut [Backlog::default(), Backlog::default()]);
+        let summed = sources[0].clone();
+        Limiter::new().process(&mut sources[0]);
+        assert!(sources[0].iter().all(|s| s.abs() <= 1.0));
+        // Past the first cycle the wave keeps its shape, where clipping would flatten its peaks.
+        let ratios: Vec<f32> =
+            summed.iter().zip(&sources[0]).skip(SAMPLE_RATE as usize * CHANNELS / 50).filter(|(s, _)| s.abs() > 0.1).map(|(s, o)| o / s).collect();
+        let (low, high) = ratios.iter().fold((f32::MAX, 0f32), |(l, h), r| (l.min(*r), h.max(*r)));
+        assert!(high - low < 0.01, "gain varied from {low} to {high}");
     }
 
     /// A 50 Hz tone: low sounds are where a limiter's gain would wobble from cycle to cycle.
