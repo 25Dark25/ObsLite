@@ -913,10 +913,21 @@ impl App {
                 self.restart_app_audio();
             }
         }
-        if input_failed(&self.system) {
+        // A chosen device may have been plugged in or out since the lists were made: one that is
+        // back is used again, and one that is gone gives way to the default device. Inputs on the
+        // default device follow it by themselves, so the lists are only made for a chosen one.
+        if self.config.system_device.is_some() || self.config.mic_device.is_some() {
+            self.refresh_devices();
+        }
+        let mic_device = connected(&self.config.mic_device, &self.mic_devices);
+        let (system_stale, mic_stale) = (
+            input_failed(&self.system) || on_other_device(&self.system, self.system_device()),
+            input_failed(&self.mic) || on_other_device(&self.mic, mic_device),
+        );
+        if system_stale {
             self.restart_input(InputKind::System);
         }
-        if input_failed(&self.mic) {
+        if mic_stale {
             self.restart_input(InputKind::Microphone);
         }
         // A camera that stopped (unplugged, say) may be back.
@@ -1492,9 +1503,9 @@ impl App {
         c.hotkeys.move_seconds_up();
         let c = &self.config;
         // Also when a chosen device was plugged in or out since its input started.
-        let on_other = |input: &Option<Input>, wanted: Option<&str>| input.as_ref().is_some_and(|i| i.device.as_deref() != wanted);
-        let system_changed = (old.system_audio, &old.system_device) != (c.system_audio, &c.system_device) || on_other(&self.system, self.system_device());
-        let mic_changed = (old.mic, &old.mic_device) != (c.mic, &c.mic_device) || on_other(&self.mic, connected(&c.mic_device, &self.mic_devices));
+        let system_changed =
+            (old.system_audio, &old.system_device) != (c.system_audio, &c.system_device) || on_other_device(&self.system, self.system_device());
+        let mic_changed = (old.mic, &old.mic_device) != (c.mic, &c.mic_device) || on_other_device(&self.mic, connected(&c.mic_device, &self.mic_devices));
         if old.language != c.language {
             if let Some(warning) = apply_language(&self.ctx, c.language, crate::platform::sys::ui_fonts(), crate::platform::sys::cjk_font) {
                 self.set_status(warning, None, true);
@@ -3806,6 +3817,11 @@ fn take_from_others(slots: &mut [&mut Option<String>], row: usize) {
 /// An audio input that stopped with an error (its device was unplugged, say).
 fn input_failed(input: &Option<Input>) -> bool {
     input.as_ref().is_some_and(|i| i.shared.error().is_some())
+}
+
+/// Whether an input runs on another device than `wanted` (`None`: the default one).
+fn on_other_device(input: &Option<Input>, wanted: Option<&str>) -> bool {
+    input.as_ref().is_some_and(|i| i.device.as_deref() != wanted)
 }
 
 /// Whether OK in Settings restarts an audio input: its device changed, or it failed (unplugged,
