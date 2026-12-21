@@ -272,6 +272,13 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-21, a chosen audio device plugged in or out between recordings (Windows, Linux, macOS):
+starting a recording or the replay buffer lists the devices again when a device is chosen in
+Settings, and restarts Desktop Audio or Mic/Aux when its input failed or runs on another device
+than the one to use now. Checked by the automated tests and clippy in CI only. Not verified by
+hand: unplugging a chosen USB microphone and starting a recording (this PC has no second audio
+device).
+
 2026-12-20, Windows 11, Integrated Camera and the laptop's microphone, debug build. Plain
 errors: with *Let desktop apps access your microphone* and *... your camera* turned off in
 Settings > Privacy & security, a test that opens the default microphone and the first camera got
