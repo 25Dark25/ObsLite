@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
+- On Linux, a replay buffer left on for more than about 107 hours in a row no longer loses all its
+  sound from then on.
 - Sound that starts after silence (desktop audio sends nothing while nothing plays), and every
   input at the start of a recording, no longer has short gaps of silence inside it for up to a
   quarter of a second, heard as crackling: each input now waits until it has a little sound in
