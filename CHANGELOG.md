@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Sound that starts after silence (desktop audio sends nothing while nothing plays), and every
+  input at the start of a recording, no longer has short gaps of silence inside it for up to a
+  quarter of a second, heard as crackling: each input now waits until it has a little sound in
+  hand (10 ms) before it is mixed.
 - On Windows, when the graphics driver cannot convert the video for the encoder (no proper
   driver, or a card too old to have one for Windows 10 or 11), the status bar now says "the
   graphics driver cannot convert the video" before the error code, instead of only "Unspecified

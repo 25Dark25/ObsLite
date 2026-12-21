@@ -302,7 +302,7 @@ impl Mixer {
                     let mut produced: u64 = 0;
                     let mut mix = Vec::new();
                     let mut sources = vec![Vec::new(); if separate { inputs.len() } else { 0 }];
-                    let mut backlogs = vec![Backlog::default(); inputs.len()];
+                    let mut backlogs = vec![Backlog::dry(); inputs.len()];
                     let mut limiter = Limiter::new();
                     while !stop.load(Ordering::Relaxed) {
                         thread::sleep(Duration::from_millis(10));
@@ -405,11 +405,26 @@ impl Limiter {
 struct Backlog {
     least: usize,
     mixed: usize,
+    /// Whether the input has sound waiting to go on with. One that ran dry (its first block, sound
+    /// after silence, a device opened again) waits for a block and a cushion before it is mixed
+    /// again: its sound comes in packets of 10 ms while the mixer takes blocks a little longer
+    /// (its 10 ms sleeps last 10.1 to 10.5), so mixed as it came, each block fell a little short
+    /// and the sound had a gap of silence in nearly every block until it was ahead by chance.
+    primed: bool,
+    /// What the input had left after the last block, to tell when nothing more came.
+    left: usize,
+}
+
+impl Backlog {
+    /// For an input whose buffer was just emptied, as when the mixer starts.
+    fn dry() -> Self {
+        Self { primed: false, ..Self::default() }
+    }
 }
 
 impl Default for Backlog {
     fn default() -> Self {
-        Self { least: usize::MAX, mixed: 0 }
+        Self { least: usize::MAX, mixed: 0, primed: true, left: 0 }
     }
 }
 
@@ -422,7 +437,13 @@ fn mix_block(inputs: &[Arc<InputShared>], samples: usize, out: &mut Vec<f32>, so
         // Bound latency at once if a device delivers far faster than the clock.
         let excess = buf.len().saturating_sub(samples + MAX_LATENCY);
         buf.drain(..excess);
-        let take = buf.len().min(samples);
+        // A short sound that never fills a block and a cushion is mixed once nothing more comes.
+        if !backlog.primed {
+            backlog.primed = buf.len() >= samples + CUSHION || (buf.len() > 0 && buf.len() == backlog.left);
+        }
+        let take = if backlog.primed { buf.len().min(samples) } else { 0 };
+        // Ran dry: it waits for a cushion again before going on.
+        backlog.primed &= take == samples;
         // Each input on its own too, when they are recorded apart; silence where it fell short.
         let mut source = sources.get_mut(i);
         if let Some(source) = &mut source {
@@ -441,8 +462,9 @@ fn mix_block(inputs: &[Arc<InputShared>], samples: usize, out: &mut Vec<f32>, so
         if backlog.mixed >= SAMPLE_RATE as usize * CHANNELS {
             let extra = backlog.least.saturating_sub(CUSHION);
             buf.drain(..extra - extra % CHANNELS);
-            *backlog = Backlog::default();
+            (backlog.least, backlog.mixed) = (usize::MAX, 0);
         }
+        backlog.left = buf.len();
     }
 }
 
@@ -618,6 +640,51 @@ mod tests {
         }
         let left = input.buffer.lock().unwrap().len();
         assert!(left <= CUSHION, "{left} samples still waiting: the delay stayed");
+    }
+
+    /// Blocks as the mixer takes them, from 10 ms sleeps that last `tick_us`, of an input that
+    /// gets a 10 ms packet of `level` every 10 ms while `sounding(packet)`, for `ms` milliseconds.
+    fn mixed_as_it_runs(tick_us: u64, ms: u64, sounding: impl Fn(u64) -> bool) -> Vec<f32> {
+        let input = input_with(&[], 1.0);
+        let mut backlog = [Backlog::dry()];
+        let (mut out, mut all, mut produced, mut packets) = (Vec::new(), Vec::new(), 0, 0);
+        let packet = SAMPLE_RATE as usize * CHANNELS / 100;
+        for tick in 1..=ms * 1000 / tick_us {
+            let now = tick * tick_us;
+            while (packets + 1) * 10_000 <= now {
+                if sounding(packets) {
+                    input.buffer.lock().unwrap().extend(vec![0.5f32; packet]);
+                }
+                packets += 1;
+            }
+            let due = now * SAMPLE_RATE as u64 / 1_000_000;
+            let frames = due - produced;
+            produced = due;
+            mix_block(std::slice::from_ref(&input), frames as usize * CHANNELS, &mut out, &mut [], &mut backlog);
+            all.extend_from_slice(&out);
+        }
+        all
+    }
+
+    #[test]
+    fn sound_starting_from_nothing_has_no_gaps_inside() {
+        // Recording start, and sound after silence (desktop audio sends nothing while nothing
+        // plays): sleeps of 10.1 to 10.5 ms, as measured on Windows.
+        for tick_us in [10_100, 10_300, 10_500] {
+            let mixed = mixed_as_it_runs(tick_us, 2000, |p| (20..150).contains(&p) || p >= 160);
+            // Each sound may start a little late, but once it started it goes on unbroken.
+            let sound: Vec<usize> = (0..mixed.len()).filter(|&i| mixed[i] != 0.0).collect();
+            let gaps = sound.windows(2).filter(|w| w[1] - w[0] > 1).count();
+            assert_eq!(gaps, 1, "{tick_us} µs ticks: {gaps} gaps (one is the silence between the two sounds)");
+        }
+    }
+
+    #[test]
+    fn a_sound_shorter_than_a_cushion_is_still_mixed() {
+        // One 10 ms packet after silence, then nothing more.
+        let mixed = mixed_as_it_runs(10_300, 200, |p| p == 5);
+        let sound = mixed.iter().filter(|s| **s != 0.0).count();
+        assert_eq!(sound, SAMPLE_RATE as usize * CHANNELS / 100, "all of it, once");
     }
 
     #[test]
