@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A recording whose conversion to a regular MP4 was cut by a power cut is repaired safely at the
+  next start. If the power went just after the new index was written but before it was on the
+  disk, the repair kept that index even with parts of it lost, and made the file unplayable; it
+  now makes the index again from the recording itself. The repair also works on network drives
+  that do not support file locks, where it failed before.
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
