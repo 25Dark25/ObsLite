@@ -23,6 +23,7 @@ cargo test --locked
 | `media::replay_shorter_than_its_length_keeps_everything` | A replay buffer that has run less than its length keeps every packet. |
 | `media::replay_starts_at_the_first_keyframe` | Packets before the first keyframe are not kept (they would not play). |
 | `media::replay_asks_for_a_keyframe_when_none_comes` | An encoder that makes no keyframe after the first: once the replay buffer holds twice its length it asks for one, once, and after it the buffer is back to its length. |
+| `media::a_replay_buffer_turned_on_during_a_recording_asks_for_a_keyframe` | The replay buffer turned on while a recording runs asks the encoder for a keyframe at once, so it fills even with an encoder that makes only the keyframes asked for; turned on before the encoder made anything, it asks for nothing (the first frame is a keyframe anyway). |
 | `media::a_recording_starts_at_the_next_keyframe_with_the_audio_since_then` | A recording started while encoding asks for a keyframe once, starts on it and keeps only the audio from then on. |
 | `media::the_file_size_counts_what_reaches_the_file` | The recording's size shown in the status bar counts only what reaches the file, from its first keyframe, and starts from nothing for the next recording. |
 | `linux::x11::the_pointer_is_drawn_over_the_picture_and_cut_at_its_edges` | On X11 the pointer is drawn onto the picture with its transparency, in BGRx and RGBx, and the part that falls outside the monitor is left out. |
