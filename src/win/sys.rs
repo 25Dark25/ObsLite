@@ -548,6 +548,8 @@ fn show_flash(text: Vec<u16>, on: bool, number: u64) -> windows::core::Result<()
     }
     let (width, height) = (px(16 + 10 + 10 + 18) + size.cx, px(20) + size.cy);
     let work = info.rcWork;
+    // An error can be longer than the screen is wide: it is cut with an ellipsis.
+    let width = width.min(work.right - work.left - px(48));
     let (x, y) = (work.left + (work.right - work.left - width) / 2, work.top + px(24));
 
     // Never activated, never in the way of the mouse, on top of everything but exclusive full screen.
@@ -628,7 +630,7 @@ fn round_dot(size: i32, background: [u8; 3], colour: [u8; 3]) -> Vec<u32> {
 unsafe extern "system" fn flash_procedure(window: HWND, message: u32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::{COLORREF, LRESULT, RECT};
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CreateSolidBrush, DIB_RGB_COLORS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, CreateSolidBrush, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
         EndPaint, FillRect, PAINTSTRUCT, SelectObject, SetBkMode, SetDIBitsToDevice, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, PostQuitMessage, WM_CLOSE, WM_DESTROY, WM_PAINT, WM_TIMER};
@@ -675,8 +677,8 @@ unsafe extern "system" fn flash_procedure(window: HWND, message: u32, wparam: wi
                     let old_font = SelectObject(dc, flash.font.into());
                     SetTextColor(dc, rgb(0xE8, 0xEA, 0xF0));
                     SetBkMode(dc, TRANSPARENT);
-                    let mut text_area = RECT { left: px(36), ..area };
-                    DrawTextW(dc, &mut flash.text, &mut text_area, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+                    let mut text_area = RECT { left: px(36), right: area.right - px(18), ..area };
+                    DrawTextW(dc, &mut flash.text, &mut text_area, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
                     SelectObject(dc, old_font);
                 }
             }

@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- *Start Recording* and *Start Replay Buffer* pressed (by hotkey or in the tray menu) while the
+  last recording was still being saved did nothing and said nothing. The status bar now says to
+  wait until it is saved, and the tray menu greys them out meanwhile.
+- With *Show notifications* on, a notification now also says when a recording, a replay or a
+  screenshot could not be saved, and when the replay buffer stopped by itself; before, only the
+  status bar did, out of sight during a game. On Windows, a hotkey that could not do what it was
+  pressed for (no source, an empty replay buffer) shows why in its small notice.
+- The error of a recording that could not be saved no longer disappears from the status bar when a
+  replay is saved at the same moment, or two seconds later when the recorded window was closed.
 - A recording whose conversion to a regular MP4 was cut by a power cut is repaired safely at the
   next start. If the power went just after the new index was written but before it was on the
   disk, the repair kept that index even with parts of it lost, and made the file unplayable; it

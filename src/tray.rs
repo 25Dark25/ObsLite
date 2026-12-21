@@ -35,6 +35,8 @@ pub struct TrayState {
     pub can_pause: bool,
     pub paused: bool,
     pub replay: bool,
+    /// A recording is being written out: nothing starts until it is.
+    pub saving: bool,
     pub language: crate::i18n::Language,
 }
 
@@ -108,6 +110,7 @@ impl Tray {
         let record = if state.recording { tr!("Detener Grabación", "Stop Recording") } else { tr!("Iniciar Grabación", "Start Recording") };
         let pause = if state.paused { tr!("Reanudar Grabación", "Resume Recording") } else { tr!("Pausar Grabación", "Pause Recording") };
         self.record.set_text(record);
+        self.record.set_enabled(!state.saving);
         self.pause.set_text(pause);
         self.pause.set_enabled(state.can_pause);
         let replay = if state.replay {
@@ -116,9 +119,11 @@ impl Tray {
             tr!("Iniciar búfer de repetición", "Start Replay Buffer")
         };
         self.replay.set_text(replay);
+        self.replay.set_enabled(!state.saving);
         self.save_replay.set_text(tr!("Guardar repetición", "Save Replay"));
         self.save_replay.set_enabled(state.replay);
         self.screenshot.set_text(tr!("Hacer captura de pantalla", "Take Screenshot"));
+        self.screenshot.set_enabled(!state.saving);
         self.show.set_text(tr!("Mostrar Obs Lite", "Show Obs Lite"));
         self.exit.set_text(tr!("Salir", "Exit"));
         let tooltip = match (state.recording, state.paused, state.replay) {

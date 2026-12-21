@@ -313,7 +313,7 @@ pub struct Config {
     pub hide_from_capture: bool,
     /// Minimizing hides the window; the tray icon brings it back.
     pub minimize_to_tray: bool,
-    /// A desktop notification when a recording, a replay or a screenshot has been saved.
+    /// A desktop notification when a recording, a replay or a screenshot has been saved, or failed.
     pub notifications: bool,
     /// Show the capture in the preview; off, no preview pictures are made, as when minimized.
     pub preview: bool,
