@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for good with an encoder that only makes the keyframes asked for.
 - On Linux, a replay buffer left on for more than about 107 hours in a row no longer loses all its
   sound from then on.
+- A recording that could not be made a regular MP4 when it stopped (another program holding the
+  file, a disk too full for its index) is no longer reported as saved: the status bar says what
+  happened and where the file is, and it is converted at the next start. It always played, but
+  some editors do not open a fragmented MP4.
+- When writing a recording or a replay fails partway (a full disk), what was written is made a
+  regular MP4 at once when it can be, and the error says where the file is. A recording that
+  could not be repaired at start-up because its disk was still full or its drive not plugged in
+  is tried again at the next start instead of being forgotten.
 - Sound that starts after silence (desktop audio sends nothing while nothing plays), and every
   input at the start of a recording, no longer has short gaps of silence inside it for up to a
   quarter of a second, heard as crackling: each input now waits until it has a little sound in
