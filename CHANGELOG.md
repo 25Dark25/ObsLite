@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The replay buffer started during a recording now starts filling at once. It waited for the
+  encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
+  for good with an encoder that only makes the keyframes asked for.
 - A microphone or output chosen in Settings and unplugged while Obs Lite runs no longer leaves
   the next recording without that sound: the default device is used until it is back. A chosen
   device plugged in while Obs Lite runs is used from the next recording, without opening
