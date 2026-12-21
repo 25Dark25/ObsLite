@@ -443,7 +443,7 @@ fn mix_block(inputs: &[Arc<InputShared>], samples: usize, out: &mut Vec<f32>, so
         buf.drain(..excess);
         // A short sound that never fills a block and a cushion is mixed once nothing more comes.
         if !backlog.primed {
-            backlog.primed = buf.len() >= samples + CUSHION || (buf.len() > 0 && buf.len() == backlog.left);
+            backlog.primed = buf.len() >= samples + CUSHION || (!buf.is_empty() && buf.len() == backlog.left);
         }
         let take = if backlog.primed { buf.len().min(samples) } else { 0 };
         // Ran dry: it waits for a cushion again before going on.
