@@ -698,10 +698,14 @@ fn convert(file: &mut impl Storage, cut_short: bool) -> io::Result<bool> {
             }
         }
     }
+    // The new index goes over the one a stopped conversion left, or where the fragment index
+    // (`mfra`) was, if it is the last box, or at the end. No sample's data goes past there: a cut
+    // fragment left out the first time would otherwise take the bytes of that index for its data.
+    let at = indexed.or(top.last().filter(|h| &h.kind == b"mfra")).map_or(end, |h| h.start);
     let moofs: Vec<&Header> = top.iter().filter(|h| &h.kind == b"moof").collect();
     for (n, header) in moofs.iter().enumerate() {
         let before: Vec<(usize, usize)> = tracks.iter().map(|t| (t.samples.len(), t.chunks.len())).collect();
-        let read = header.read_body(file).and_then(|moof| read_fragment(&moof, header.start, end, &mut tracks));
+        let read = header.read_body(file).and_then(|moof| read_fragment(&moof, header.start, at, &mut tracks));
         if let Err(e) = read {
             // Only the last fragment can have been cut short; one before it is damaged.
             if !cut_short || n + 1 < moofs.len() {
@@ -715,10 +719,7 @@ fn convert(file: &mut impl Storage, cut_short: bool) -> io::Result<bool> {
     }
     let index = full_index(init, &tracks)?;
 
-    // The new index goes over the one a stopped conversion left, or where the fragment index
-    // (`mfra`) was, if it is the last box, or at the end; the old indexes become padding last, so
-    // the file plays at every step.
-    let at = indexed.or(top.last().filter(|h| &h.kind == b"mfra")).map_or(end, |h| h.start);
+    // The old indexes become padding last, so the file plays at every step.
     file.seek(SeekFrom::Start(at))?;
     file.write_all(&index)?;
     let new_end = at + index.len() as u64;
@@ -1234,6 +1235,19 @@ pub(crate) mod tests {
         let repaired = converted(file, true).unwrap();
         assert_regular(&repaired, &video, &audio);
         assert_eq!(top_level(&repaired).iter().filter(|(_, k)| k == b"moov").count(), 1);
+    }
+
+    #[test]
+    fn a_repair_stopped_halfway_leaves_out_the_cut_fragment_again() {
+        // The recording was cut inside its last fragment's data and the repair wrote the index
+        // over what was left of it, but stopped before the initial index was padding.
+        let (mut original, _, _) = fragmented_with(init_moov(), &[]);
+        original.truncate(original.len() - 42);
+        let whole = converted(original.clone(), true).unwrap();
+        let mut file = Logged { file: Cursor::new(original), log: Vec::new(), writes_left: 1 };
+        assert!(convert(&mut file, true).is_err());
+        // The next one reads the same samples, not the index's own bytes as the cut ones.
+        assert!(converted(file.file.into_inner(), true).unwrap() == whole, "another index than the first time");
     }
 
     #[test]
