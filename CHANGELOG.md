@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The replay buffer started during a recording now starts filling at once. It waited for the
+  encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
+  for good with an encoder that only makes the keyframes asked for.
 - On Linux, a replay buffer left on for more than about 107 hours in a row no longer loses all its
   sound from then on.
 - On Windows, when the graphics driver cannot convert the video for the encoder (no proper
