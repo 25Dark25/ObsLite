@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   regular MP4 at once when it can be, and the error says where the file is. A recording that
   could not be repaired at start-up because its disk was still full or its drive not plugged in
   is tried again at the next start instead of being forgotten.
+- Sound that starts after silence (desktop audio sends nothing while nothing plays), and every
+  input at the start of a recording, no longer has short gaps of silence inside it for up to a
+  quarter of a second, heard as crackling: each input now waits until it has a little sound in
+  hand (10 ms) before it is mixed.
 - On Windows, when the graphics driver cannot convert the video for the encoder (no proper
   driver, or a card too old to have one for Windows 10 or 11), the status bar now says "the
   graphics driver cannot convert the video" before the error code, instead of only "Unspecified
