@@ -226,6 +226,10 @@ h3{font-size:18px;letter-spacing:-.01em;margin:0 0 8px;font-weight:620}
 .bar.them .bar-f{background:var(--surface-2);border:1px solid var(--line-2);color:var(--text-2)}
 .bar.us > span{color:var(--text);font-weight:600}
 .cmp-note{color:var(--text-3);font-size:13.5px;max-width:52em;margin:36px 0 0}
+.cmp-how{color:var(--text-3);font-size:13.5px;max-width:52em;margin:10px 0 0}
+.cmp-how summary{cursor:pointer;color:var(--text-2);font-weight:600;width:max-content}
+.cmp-how summary:hover{color:#fff}
+.cmp-how p{margin:8px 0 0}
 .table-wrap{overflow-x:auto;margin-top:72px;border:1px solid var(--line);border-radius:16px}
 table{border-collapse:collapse;width:100%;min-width:560px;font-size:15px}
 th,td{text-align:left;padding:14px 20px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -547,6 +551,7 @@ footer .langs a[aria-current]{color:var(--text-2)}
         <div class="bar them"><span>OBS Studio</span><div class="bar-t"><div class="bar-f" style="width:94.7%">18 %</div></div></div></dd></div>
     </dl>
     <p class="cmp-note">{{t:cmp_note}}</p>
+    <details class="cmp-how"><summary>{{t:cmp_how}}</summary><p>{{t:cmp_details}}</p></details>
 
     <div class="table-wrap">
       <table>
@@ -600,7 +605,7 @@ footer .langs a[aria-current]{color:var(--text-2)}
       <article class="feat"><span class="tag">Ctrl+Alt+R</span><h3>{{t:f9_t}}</h3><p>{{t:f9_p}}</p></article>
       <article class="feat"><span class="tag">{{t:f10_tag}}</span><h3>{{t:f10_t}}</h3><p>{{t:f10_p}}</p></article>
       <article class="feat"><span class="tag">Windows</span><h3>{{t:f11_t}}</h3><p>{{t:f11_p}}</p></article>
-      <article class="feat"><span class="tag">EN · ES · DE · FR · IT · PL · RU · JA · ZH</span><h3>{{t:f12_t}}</h3><p>{{t:f12_p}}</p></article>
+      <article class="feat"><span class="tag">EN·ES·DE·FR·IT·PL·PT·RU·JA·ZH</span><h3>{{t:f12_t}}</h3><p>{{t:f12_p}}</p></article>
     </div>
   </div>
 </section>
