@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
+- On Linux, a replay buffer left on for more than about 107 hours in a row no longer loses all its
+  sound from then on.
 - A recording that could not be made a regular MP4 when it stopped (another program holding the
   file, a disk too full for its index) is no longer reported as saved: the status bar says what
   happened and where the file is, and it is converted at the next start. It always played, but
