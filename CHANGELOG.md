@@ -44,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A microphone or output chosen in Settings and unplugged while Obs Lite runs no longer leaves
   the next recording without that sound: the default device is used until it is back. A chosen
   device plugged in while Obs Lite runs is used from the next recording, without opening
-  Settings first.
+  Settings first. On Windows, one audio device that cannot be read (unplugged at that moment, or
+  whose driver gives no name) no longer hides all the others from the list.
 - On Windows, when the graphics driver cannot convert the video for the encoder (no proper
   driver, or a card too old to have one for Windows 10 or 11), the status bar now says "the
   graphics driver cannot convert the video" before the error code, instead of only "Unspecified

@@ -20,17 +20,14 @@ fn direction(kind: InputKind) -> Direction {
     }
 }
 
-/// Active endpoints for an input kind.
+/// Active endpoints for an input kind. One that cannot be read (unplugged just now, or a driver
+/// that gives no name) is left out, without hiding the others.
 pub fn list_devices(kind: InputKind) -> Vec<Device> {
     let list = move || -> Result<Vec<Device>, Box<dyn Error>> {
         wasapi::initialize_mta().ok()?;
         let collection = DeviceEnumerator::new()?.get_device_collection(direction(kind))?;
-        let mut out = Vec::new();
-        for device in &collection {
-            let device = device?;
-            out.push(Device { id: device.get_id()?, name: device.get_friendlyname()? });
-        }
-        Ok(out)
+        let read = |device: wasapi::Device| Some(Device { id: device.get_id().ok()?, name: device.get_friendlyname().ok()? });
+        Ok(collection.into_iter().flatten().filter_map(read).collect())
     };
     // COM is initialized per thread; keep it off the UI thread.
     thread::spawn(move || list().map_err(|e| e.to_string())).join().ok().and_then(Result::ok).unwrap_or_default()

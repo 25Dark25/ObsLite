@@ -1091,7 +1091,6 @@ impl App {
         }
     }
 
-    /// Saves the newest frame of the current source as a PNG in the recordings folder.
     /// File › Export Settings: a copy of the settings in use wherever the user chooses.
     fn export_settings(&mut self, frame: &eframe::Frame) {
         let mut dialog = file_dialog(frame).set_file_name("settings.json").add_filter("JSON", &["json"]);
@@ -1108,6 +1107,7 @@ impl App {
         }
     }
 
+    /// Saves the newest frame of the current source as a PNG in the recordings folder.
     fn take_screenshot(&mut self, ctx: &egui::Context) {
         if matches!(self.rec, RecState::Saving(_)) {
             return self.set_status(tr!("Espera a que se guarde la grabación.", "Wait until the recording is saved."), None, true);
@@ -3816,7 +3816,6 @@ fn take_from_others(slots: &mut [&mut Option<String>], row: usize) {
     }
 }
 
-/// An audio input that stopped with an error (its device was unplugged, say).
 /// Whether a failed start-up repair is not tried again: the file is gone from a folder that is
 /// there, or it is no recording the repair can read.
 fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
@@ -3827,6 +3826,7 @@ fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
     }
 }
 
+/// An audio input that stopped with an error (its device was unplugged, say).
 fn input_failed(input: &Option<Input>) -> bool {
     input.as_ref().is_some_and(|i| i.shared.error().is_some())
 }
