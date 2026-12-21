@@ -231,6 +231,12 @@ impl<M: Muxer> Outputs<M> {
 
     /// Keeps the last `seconds` of encoded video and audio in memory, or stops doing so.
     pub fn set_replay(&mut self, seconds: Option<u32>) {
+        // Turned on while the encoder already runs (a recording is on): it starts at a keyframe,
+        // asked for now. Otherwise it waited for the next one the encoder made by itself, which
+        // may never come, and Save Replay found it empty.
+        if seconds.is_some() && self.replay.is_none() && self.video_format.is_some() {
+            self.keyframe_wanted = true;
+        }
         self.replay = seconds.map(|s| Ring::new(s as i64 * TICKS_PER_SECOND));
     }
 
@@ -649,6 +655,29 @@ mod tests {
         }
         let ring = outputs.replay.as_ref().unwrap();
         assert_eq!(ring.video[0].time, 60 * TICKS_PER_SECOND);
+        assert!(!outputs.take_keyframe_request());
+    }
+
+    #[test]
+    fn a_replay_buffer_turned_on_during_a_recording_asks_for_a_keyframe() {
+        // An encoder that makes only the keyframes asked for.
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let mut outputs = Outputs::<FakeMuxer>::default();
+        outputs.start_file(PathBuf::from("rec.mp4"));
+        assert!(outputs.take_keyframe_request());
+        let mut key = true;
+        for n in 0..100 * 30 {
+            if n == 10 * 30 {
+                outputs.set_replay(Some(20));
+            }
+            outputs.video(packet(n * TICKS_PER_SECOND / 30, std::mem::take(&mut key)), || Ok(written.clone()));
+            key = outputs.take_keyframe_request();
+        }
+        let replay = outputs.replay().expect("the replay buffer stayed empty");
+        assert!(replay.video[0].key && replay.video[0].time <= 80 * TICKS_PER_SECOND, "it keeps at least its length");
+        // Turned on before the encoder made anything: its first frame is a keyframe anyway.
+        let mut outputs = Outputs::<FakeMuxer>::default();
+        outputs.set_replay(Some(20));
         assert!(!outputs.take_keyframe_request());
     }
 

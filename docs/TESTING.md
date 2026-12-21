@@ -23,6 +23,7 @@ cargo test --locked
 | `media::replay_shorter_than_its_length_keeps_everything` | A replay buffer that has run less than its length keeps every packet. |
 | `media::replay_starts_at_the_first_keyframe` | Packets before the first keyframe are not kept (they would not play). |
 | `media::replay_asks_for_a_keyframe_when_none_comes` | An encoder that makes no keyframe after the first: once the replay buffer holds twice its length it asks for one, once, and after it the buffer is back to its length. |
+| `media::a_replay_buffer_turned_on_during_a_recording_asks_for_a_keyframe` | The replay buffer turned on while a recording runs asks the encoder for a keyframe at once, so it fills even with an encoder that makes only the keyframes asked for; turned on before the encoder made anything, it asks for nothing (the first frame is a keyframe anyway). |
 | `media::a_recording_starts_at_the_next_keyframe_with_the_audio_since_then` | A recording started while encoding asks for a keyframe once, starts on it and keeps only the audio from then on. |
 | `media::the_file_size_counts_what_reaches_the_file` | The recording's size shown in the status bar counts only what reaches the file, from its first keyframe, and starts from nothing for the next recording. |
 | `linux::x11::the_pointer_is_drawn_over_the_picture_and_cut_at_its_edges` | On X11 the pointer is drawn onto the picture with its transparency, in BGRx and RGBx, and the part that falls outside the monitor is left out. |
@@ -93,6 +94,7 @@ cargo test --locked
 | `mf::software_encoder_encodes_the_canvas` | Without a hardware encoder, the canvas still goes through the GPU colour conversion and the Windows software H.264 encoder (one packet per frame, keyframe first). Skipped where there is no GPU video processor, such as CI. |
 | `audio::mixes_with_gain_and_pads_silence` | Inputs are mixed with their gain; a short input is padded with silence. |
 | `audio::inputs_adding_up_past_full_scale_are_limited_not_clipped` | Two inputs that add up to 1.4 are brought within full scale with one steady gain, so the wave keeps its shape (a 50 Hz tone: the gain must not wobble from cycle to cycle). |
+| `audio::a_track_recorded_apart_turned_up_past_full_scale_is_limited_not_clipped` | With *Audio Tracks* on, an input turned up past 100 % (peaks at 2.0 on its own track) is brought within full scale with one steady gain on its own track too, instead of being clipped flat. |
 | `audio::sound_starting_from_nothing_has_no_gaps_inside` | An input that starts from nothing (recording start, desktop sound after silence) and sends 10 ms packets while the mixer takes blocks of 10.1 to 10.5 ms: each sound may start up to a block late but has no gap inside it. Without the cushion it had 24 to 118 gaps in 2 s. |
 | `audio::a_sound_shorter_than_a_cushion_is_still_mixed` | A single 10 ms packet after silence, with nothing after it, is still mixed, whole and once. |
 | `audio::a_mix_within_full_scale_is_untouched` | The limiter leaves a mix that fits exactly as it is. |
