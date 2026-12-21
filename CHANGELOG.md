@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Linux, a replay buffer left on for more than about 107 hours in a row no longer loses all its
+  sound from then on.
 - On Windows, when the graphics driver cannot convert the video for the encoder (no proper
   driver, or a card too old to have one for Windows 10 or 11), the status bar now says "the
   graphics driver cannot convert the video" before the error code, instead of only "Unspecified

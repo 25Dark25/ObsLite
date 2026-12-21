@@ -483,8 +483,8 @@ impl Encoder {
         let mut buffer = gst::Buffer::from_mut_slice(pcm);
         {
             let buffer = buffer.get_mut().expect("new buffer");
-            buffer.set_pts(gst::ClockTime::from_nseconds(*done * 1_000_000_000 / SAMPLE_RATE as u64));
-            buffer.set_duration(gst::ClockTime::from_nseconds(frames * 1_000_000_000 / SAMPLE_RATE as u64));
+            buffer.set_pts(gst::ClockTime::from_nseconds(audio_ns(*done)));
+            buffer.set_duration(gst::ClockTime::from_nseconds(audio_ns(frames)));
         }
         *done += frames;
         let _ = src.push_buffer(buffer);
@@ -1326,9 +1326,25 @@ fn start_writing(pipeline: &gst::Pipeline, path: &Path) -> Result<std::fs::File,
     Ok(lock)
 }
 
+/// `frames` of 48 kHz audio in nanoseconds. Counted in 128 bits: in 64, a replay buffer left on
+/// for 107 hours went past the largest number, and every later sound got a time near zero and
+/// was dropped.
+fn audio_ns(frames: u64) -> u64 {
+    u64::try_from(u128::from(frames) * 1_000_000_000 / u128::from(SAMPLE_RATE)).unwrap_or(u64::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_times_keep_counting_past_a_hundred_hours() {
+        assert_eq!(audio_ns(48_000), 1_000_000_000);
+        assert_eq!(audio_ns(1024), 21_333_333);
+        // 200 hours of audio: past where 64-bit nanoseconds times 48 000 overflowed (106.75 h).
+        let frames = 200 * 3600 * 48_000;
+        assert_eq!(audio_ns(frames), 200 * 3600 * 1_000_000_000);
+    }
 
     #[test]
     fn a_composed_picture_is_made_again_only_when_the_screen_or_the_webcam_changed() {
