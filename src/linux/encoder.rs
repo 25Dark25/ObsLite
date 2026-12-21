@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -1288,27 +1288,53 @@ impl Muxer for Mp4 {
     }
 
     fn finish(self) -> Result<(), String> {
-        if let Some(e) = self.failed.into_inner().unwrap() {
-            let _ = self.pipeline.set_state(gst::State::Null);
-            // Writing failed partway (a full disk): what was written whole is made a regular MP4
-            // now if it can be, as the start-up repair would. Unlocked first, as it locks the file.
-            drop(self._lock);
-            let _ = crate::mp4::repair(&self.path);
-            return Err(e);
-        }
-        let _ = self.video.end_of_stream();
-        for audio in &self.audio {
-            let _ = audio.end_of_stream();
-        }
-        let bus = self.pipeline.bus().ok_or("no bus")?;
-        let message = bus.timed_pop_filtered(gst::ClockTime::from_seconds(60), &[gst::MessageType::Eos, gst::MessageType::Error]);
+        let written = match self.failed.into_inner().unwrap() {
+            Some(e) => Err(e),
+            None => {
+                let _ = self.video.end_of_stream();
+                for audio in &self.audio {
+                    let _ = audio.end_of_stream();
+                }
+                let bus = self.pipeline.bus().ok_or("no bus")?;
+                match wait_while_writing(&bus, &self.path, Duration::from_secs(60)).as_ref().map(|m| m.view()) {
+                    Some(gst::MessageView::Eos(_)) => Ok(()),
+                    Some(gst::MessageView::Error(e)) => Err(e.error().to_string()),
+                    _ => Err(tr!("el archivo MP4 no terminó de escribirse", "the MP4 file did not finish writing").to_owned()),
+                }
+            }
+        };
         let _ = self.pipeline.set_state(gst::State::Null);
-        match message.as_ref().map(|m| m.view()) {
+        match written {
             // If this fails the file stays fragmented, which still plays, and the error keeps it
             // to be repaired at the next start.
-            Some(gst::MessageView::Eos(_)) => crate::mp4::defragment(&self.path).map_err(|e| e.to_string()),
-            Some(gst::MessageView::Error(e)) => Err(e.error().to_string()),
-            _ => Err(tr!("el archivo MP4 no terminó de escribirse", "the MP4 file did not finish writing").to_owned()),
+            Ok(()) => crate::mp4::defragment(&self.path).map_err(|e| e.to_string()),
+            // Writing failed partway (a full disk): what was written whole is made a regular MP4
+            // now if it can be, as the start-up repair would. Unlocked first, as it locks the file.
+            Err(e) => {
+                drop(self._lock);
+                let _ = crate::mp4::repair(&self.path);
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Waits for the end-of-stream (or the error) of the pipeline writing `path`, for as long as the
+/// file grows: a saved replay is handed over whole, and a slow drive can take minutes to write
+/// it. `None` after `idle` with nothing more written.
+fn wait_while_writing(bus: &gst::Bus, path: &Path, idle: Duration) -> Option<gst::Message> {
+    let size = || std::fs::metadata(path).map_or(0, |m| m.len());
+    let step = gst::ClockTime::from_mseconds(idle.as_millis() as u64 / 10);
+    let (mut written, mut grew) = (size(), Instant::now());
+    loop {
+        if let Some(message) = bus.timed_pop_filtered(step, &[gst::MessageType::Eos, gst::MessageType::Error]) {
+            return Some(message);
+        }
+        let now = size();
+        if now != written {
+            (written, grew) = (now, Instant::now());
+        } else if grew.elapsed() >= idle {
+            return None;
         }
     }
 }
@@ -1768,6 +1794,33 @@ mod tests {
         assert!(mp4.finish().is_err());
         assert!(finishing.elapsed() < Duration::from_secs(5), "a failed muxer does not wait for its end of stream");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_still_being_written_is_waited_for() {
+        gst::init().unwrap();
+        let path = std::env::temp_dir().join(format!("obs-lite-slow-write-{}", std::process::id()));
+        std::fs::write(&path, []).unwrap();
+        let (bus, idle) = (gst::Bus::new(), Duration::from_secs(1));
+        // A slow drive: it takes twice as long as is waited for with nothing written.
+        let writer = std::thread::spawn({
+            let (bus, path) = (bus.clone(), path.clone());
+            move || {
+                for n in 1..=20 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    std::fs::write(&path, vec![0; n]).unwrap();
+                }
+                bus.post(gst::message::Eos::new()).unwrap();
+            }
+        });
+        let ended = wait_while_writing(&bus, &path, idle);
+        writer.join().unwrap();
+        assert!(ended.is_some(), "given up while the file was growing");
+        // Nothing more written and no end: given up, not waited for for good.
+        let stuck = Instant::now();
+        assert!(wait_while_writing(&bus, &path, idle).is_none());
+        assert!(stuck.elapsed() >= idle);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
