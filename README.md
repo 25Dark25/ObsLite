@@ -37,22 +37,32 @@ follows OBS Studio, so OBS users find everything where they expect it.
 | Private memory | ~80 MB | ~200 MB |
 | CPU (16 threads) | ~0.3 % | ~1.5 % |
 
+<details>
+<summary>How it was measured</summary>
+
 Measured on Windows 11 on a laptop with an RTX 4060 GPU, encoding on its Intel integrated GPU
 (Quick Sync), without a webcam, idle on a still screen and recording with the window open; your
-numbers will vary. About 15 MB of the recording figure is the
-converted frames the encoder is reading; if it briefly falls behind, up to about 22 MB more is set
-aside so that it does not drop frames.
+numbers will vary. About 15 MB of the recording figure is the converted frames the encoder is
+reading; if it briefly falls behind, up to about 22 MB more is set aside so that it does not drop
+frames.
+
+</details>
 
 | Linux | Idle (preview + audio) | Recording 1080p60 + audio |
 |---|---|---|
 | Memory (PSS) | ~115 MB | ~225 MB |
 | CPU (16 threads) | ~0.2 % | ~0.7 % |
 
+<details>
+<summary>How it was measured</summary>
+
 Measured with the Flatpak on Pop!_OS 24.04 (COSMIC, Wayland) on the same laptop, recording the
 whole screen with VA-API on its Intel GPU, without a webcam; memory is the proportional set size of
 every process in the Flatpak's sandbox. With VA-API (Intel, AMD) each frame stays on the GPU, as on
 Windows. With NVENC or a software encoder it is still copied and converted on the CPU, which costs
 more.
+
+</details>
 
 ## Obs Lite vs OBS Studio
 
@@ -76,6 +86,14 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Formats | H.264 + AAC in MP4 | H.264, HEVC, AV1… in MP4, MKV, MOV… |
 | Interface languages | 11 | many |
 
+Obs Lite uses less than half the memory and much less CPU idle; recording, about the same CPU.
+These figures come from a separate test, with a window changing colour on the screen, and give the
+CPU as a share of one core (100 % is one core fully busy); the tables at the top give it as a share
+of all 16 threads. That is why the two sets of figures differ.
+
+<details>
+<summary>How it was measured</summary>
+
 Measured on 2026-12-14 on the Windows laptop above (Intel Core i7-13620H), Obs Lite 0.9.11 and
 OBS Studio 33.0.3, 3 runs each, alternating: the private memory and CPU time of all of each app's
 processes over 15 s, with the window open and a window changing colour on the screen, desktop
@@ -83,8 +101,9 @@ audio on, idle with the preview and then recording the whole 1920×1080 screen a
 a keyframe every 2 s and no B-frames. OBS Studio renders on the RTX 4060 and records with NVENC,
 its default on this laptop (its Quick Sync encoder does not start here: `MFX_ERR_NOT_FOUND`); Obs
 Lite records with Quick Sync on the Intel GPU that drives the screen. The sizes are the installers
-and the files each puts on disk (for OBS Studio, its portable zip unpacked). Obs Lite uses less
-than half the memory and much less CPU idle; recording, about the same CPU.
+and the files each puts on disk (for OBS Studio, its portable zip unpacked).
+
+</details>
 
 > **Status: early (0.9.13).** Obs Lite has been tested on Windows on a single machine
 > (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in virtual machines (Ubuntu
@@ -142,13 +161,16 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   Right-click the preview to take a screenshot, or untick *Enable Preview* to stop drawing it:
   with something moving on the screen, Obs Lite then uses about a third less CPU while the
   window is open.
-- **Sources › + Add Source** (also a button on the empty preview): *Display Capture*, *Window Capture*, *Application Audio Capture* (the sound of
-  one application, with its own mixer channel) or *Video Capture Device* (a webcam shown on the
-  recording; drag it on the preview to move it, or its corner to resize it, also while recording,
-  and it stays there).
-  **Click a source** (or right-click it) for its options: capture the cursor, *Stretch to 16:9* to fill the 16:9
-  frame with a narrower source, and *Select Region…* to record only part of a display or window
-  (with a region selected, Stretch does nothing); remove the application audio or the webcam.
+- **Sources**:
+  - *+ Add Source* (also a button on the empty preview): *Display Capture*, *Window Capture*,
+    *Application Audio Capture* (the sound of one application, with its own mixer channel) or
+    *Video Capture Device* (a webcam shown on the recording).
+  - Drag the webcam on the preview to move it, or its corner to resize it, also while recording;
+    it stays there.
+  - Click a source (or right-click it) for its options: capture the cursor, *Stretch to 16:9* to
+    fill the 16:9 frame with a narrower source, and *Select Region…* to record only part of a
+    display or window (with a region selected, Stretch does nothing); remove the application
+    audio or the webcam.
 - **Audio Mixer**: desktop audio and *Mic/Aux*, each with a stereo meter that holds its peaks, a
   volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; it
   moves only when dragged by its handle, and a double click goes back to 100 %), and a mute
@@ -157,10 +179,11 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   letting it distort, and the mixer says so.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*.
-- **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture), *Output*
-  (recording path and quality, separate audio tracks, maximum replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled
-  output resolution, FPS and preview FPS) and *Hotkeys* (click a field and press the combination). *OK* applies,
-  *Cancel* discards.
+- **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture,
+  update check at start-up), *Output* (recording path and quality, separate audio tracks, maximum
+  replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled output
+  resolution, FPS and preview FPS) and *Hotkeys* (click a field and press the combination). *OK*
+  applies, *Cancel* discards.
 - **Status bar**: messages (a saved file with a *Show in folder* link), CPU usage, dropped frames
   and the recording indicator with elapsed time, which the window title shows too while recording.
   Next to it, the recording's size and the free space on its disk, in yellow below 5 GB.
@@ -222,16 +245,17 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   system's font for those characters (on Linux, found with fontconfig); without one, Obs Lite shows
   in English and says why. On Windows the whole interface uses the system's font, Segoe UI.
 - **Update notice**: at start-up it asks GitHub for the latest release and, if there is a newer
-  one, says so in a dialog (and in the status bar) with a link to the
-  [website](https://25dark25.github.io/ObsLite/), which offers the same kind of file: the
-  installer if Obs Lite was installed with it, otherwise the portable zip.
-  *Help › Check for updates…* checks again on Windows, even with the start-up check off, and
-  reports a failed check or that the app is up to date. It also shows a release you skipped.
-  A copy installed with the installer also offers *Update now*: it downloads the new installer,
-  checks it against its SHA-256 published by GitHub, closes, installs it with only a progress bar
-  and opens again (not while recording or while the replay buffer runs), and *Web* next to it for the website. "Don't
-  remind me" stops the dialog until the next release; the status-bar link opens it again. Nothing is downloaded unless
-  asked; Settings › General turns the start-up check off.
+  one, says so in a dialog and in the status bar. Nothing is downloaded unless asked; Settings ›
+  General turns the start-up check off.
+  - The dialog links to the [website](https://25dark25.github.io/ObsLite/), which offers the same
+    kind of file: the installer if Obs Lite was installed with it, otherwise the portable zip.
+  - A copy installed with the installer also offers *Update now*, with *Web* next to it for the
+    website: it downloads the new installer, checks it against its SHA-256 published by GitHub,
+    closes, installs it with only a progress bar and opens again. Not while recording or while
+    the replay buffer runs.
+  - *Don't remind me* stops the dialog until the next release; the status-bar link opens it again.
+  - *Help › Check for updates…* (Windows) checks again, even with the start-up check off, and
+    reports a failed check or that the app is up to date. It also shows a release you skipped.
 - Sharp preview at 5 fps (up to 30 in Settings › Video, which uses more CPU; recordings are not
   affected): frames are scaled down to the size the preview is drawn at, averaging every pixel,
   so text stays legible. The webcam in the preview follows the same rate; it is recorded at its
@@ -241,11 +265,11 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 
 The same interface and recordings, with what Linux desktops allow:
 
-- **Screen or window**: *Sources › + › Screen or Window Capture…* asks the desktop, which shows
-  its sharing dialog. With *Remember this decision* ticked it asks only once; choosing the source
+- **Screen or window**: *Sources › + Add Source › Screen or Window Capture…* asks the desktop,
+  which shows its sharing dialog. With *Remember this decision* ticked it asks only once; choosing the source
   again asks again. Works on Wayland and X11 (through PipeWire).
-- **Display Capture on X11**: in an X11 session each monitor is listed in *Sources › + › Display
-  Capture* and read directly, without a dialog, also where the desktop has no screen-sharing
+- **Display Capture on X11**: in an X11 session each monitor is listed in *Sources › + Add Source ›
+  Display Capture* and read directly, without a dialog, also where the desktop has no screen-sharing
   portal (Cinnamon, MATE, Xfce). It is the first source on a new installation there. X11 does
   not say when the picture changes, so it is read at the recording's frame rate, and at the
   preview's while not recording.
@@ -309,7 +333,7 @@ Everything is set from the interface (*Settings* and the docks) and saved in
 `%APPDATA%\obs-lite\settings.json` (on Linux,
 `~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json` for the Flatpak, and
 `~/.config/obs-lite/settings.json` for a build installed some other way, such as the Arch
-package). Delete that file to go back to the defaults: main display,
+package; on macOS, `~/Library/Application Support/obs-lite/settings.json`). Delete that file to go back to the defaults: main display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
 notifications off, preview on, update check on, 20 s replay buffer.
@@ -333,50 +357,57 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
 
 ## Known limitations
 
+### General
+
 - The hardware encoder takes 0.2–1 s to start; that span is not recorded (the status bar shows
-  *Preparando…*).
+  *Starting…*).
 - Until Obs Lite starts again, a recording cut short by a crash or a power cut is a fragmented
   MP4: it plays, but some players show no duration and some editors may not open it. Only the
   last recording started is repaired; for any other, `ffmpeg -i in.mp4 -c copy out.mp4` turns it
   into a regular MP4.
-- While the Windows session is locked, Windows delivers no new frames.
+- One display or window source plus an optional webcam. No streaming, scenes, video filters or other
+  codecs: Obs Lite only records.
 - A window resized while recording keeps the recording's size: on Windows it is scaled down to
   fit (never up, so a smaller window stays sharp) and centred, with black around it; on Linux it
   is cropped or padded with black, except with *Stretch to 16:9* and a GPU, where it stays
   stretched to the frame.
 - On a laptop with two GPUs the image is captured, and so encoded, on the GPU driving the display
   (usually the integrated one).
-- Windows: a PC without a GPU driver (for example a virtual machine without graphics acceleration)
-  cannot record: colour conversion needs the GPU's video processor.
-- One display or window source plus an optional webcam. No streaming, scenes, video filters or other
-  codecs: Obs Lite only records.
-- Minimize to tray keeps the window minimized and removes its taskbar button (a hidden window would
-  stop handling hotkeys); it still appears in Alt+Tab.
+- A replay starts at a keyframe (one every 2 s), so it is up to 2 s longer than the maximum
+  replay time.
 - Noise suppression downmixes the microphone to mono.
-- With desktop audio set to a specific output device (not *Default*), desktop audio still includes
-  the application captured on its own, so that application is heard twice. The application is
-  chosen among applications with a window and found again by executable name; if it starts after
-  Obs Lite, its audio is picked up when the recording starts.
-- Hotkeys need Ctrl or Alt (F-keys excepted), and are off while Settings is open. On Windows,
-  push-to-talk can also be Ctrl, Alt, Shift or Caps Lock alone; while it is, Obs Lite is told of
+- Hotkeys need Ctrl or Alt (F-keys excepted), and are off while Settings is open.
+
+### Windows
+
+- While the Windows session is locked, Windows delivers no new frames.
+- A PC without a GPU driver (for example a virtual machine without graphics acceleration) cannot
+  record: colour conversion needs the GPU's video processor.
+- Push-to-talk can also be Ctrl, Alt, Shift or Caps Lock alone; while it is, Obs Lite is told of
   every key press (it looks only at that key), as Windows has no other way to watch a key alone.
   The key still does what it does in Windows: Caps Lock turns capitals on and off, Alt let go by
   itself selects the menu of the program in front, and Shift can bring up Sticky Keys or Filter
   Keys. On Left Ctrl, push-to-talk turns on about 40 ms late: Obs Lite waits to tell it from AltGr.
+- With desktop audio set to a specific output device (not *Default*), desktop audio still includes
+  the application captured on its own, so that application is heard twice. The application is
+  chosen among applications with a window and found again by executable name; if it starts after
+  Obs Lite, its audio is picked up when the recording starts.
+- Minimize to tray keeps the window minimized and removes its taskbar button (a hidden window would
+  stop handling hotkeys); it still appears in Alt+Tab.
 - Neither the executable nor the installer has an Authenticode signature (they are signed with
   OpenPGP instead), so Windows SmartScreen may warn before running them the first time and the
   installer shows an unknown publisher.
 - The installer is per user: each Windows account that wants Obs Lite installs it. Uninstalling
   keeps the settings in `%APPDATA%\obs-lite`.
-- A replay starts at a keyframe (one every 2 s), so it is up to 2 s longer than the maximum
-  replay time.
-- Linux: the Flatpak bundle is not updated by `flatpak update`, and with no network access there
-  is no update notice; new versions are on the Releases page.
-- Linux: a folder outside *Videos* can only be chosen with *Browse*, which grants access to it.
-- Linux: tested on GNOME in a virtual machine without a GPU, where the window is drawn in
-  software (about 6 % of a CPU core while idle and silent, more while the meters move), and on
-  COSMIC with Intel VA-API. KDE Plasma, GNOME on X11, AMD and recording with NVENC have not been
-  tested.
+
+### Linux
+
+- The Flatpak bundle is not updated by `flatpak update`, and with no network access there is no
+  update notice; new versions are on the Releases page.
+- A folder outside *Videos* can only be chosen with *Browse*, which grants access to it.
+- Tested on GNOME in a virtual machine without a GPU, where the window is drawn in software (about
+  6 % of a CPU core while idle and silent, more while the meters move), and on COSMIC with Intel
+  VA-API. KDE Plasma, GNOME on X11, AMD and recording with NVENC have not been tested.
 - Cinnamon, MATE and Xfce (Linux Mint and others) have no screen-sharing or global-shortcuts
   portal: the screen is captured with *Display Capture* (X11), but windows cannot be captured on
   their own and hotkeys do not work there; the status bar says so. Seen on Linux Mint 22.3
@@ -541,6 +572,9 @@ WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
   (`capture.rs`), GStreamer encoding and MP4 (`encoder.rs`), audio (`audio.rs`), webcam through
   the Camera portal (`camera.rs`), hotkeys through the GlobalShortcuts portal (`hotkeys.rs`), system
   calls (`sys.rs`).
+- `src/mac/`: the macOS side: ScreenCaptureKit (`sck.rs`) for screens and windows (`capture.rs`)
+  and desktop audio, microphones (`audio.rs`), VideoToolbox and AudioToolbox encoding
+  (`encoder.rs`), webcam (`camera.rs`), hotkeys (`hotkeys.rs`) and system calls (`sys.rs`).
 - `src/win/`: the Windows side: capture sessions (`capture.rs`), display duplication
   (`duplication.rs`), canvas, frame queue and encoder
   (`encoder.rs`), Media Foundation (`mf.rs`), WASAPI (`audio.rs`), webcam (`camera.rs`), hotkeys
