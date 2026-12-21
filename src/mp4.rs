@@ -28,7 +28,10 @@ pub fn repair(path: &Path) -> io::Result<bool> {
         // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
         if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) { io::ErrorKind::WouldBlock.into() } else { e }
     })?;
-    file.try_lock()?;
+    // A file system without locks gives another error: the writers go on without one too.
+    if let Err(std::fs::TryLockError::WouldBlock) = file.try_lock() {
+        return Err(io::ErrorKind::WouldBlock.into());
+    }
     convert(&mut file, true)
 }
 
