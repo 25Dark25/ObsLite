@@ -412,17 +412,24 @@ impl<M: Muxer> PendingFile<M> {
         let failed = self.error.is_some();
         let finished = self.file.map(|file| file.finish(failed));
         match (self.error, finished) {
-            (None, Some(result)) => result.map(|()| self.path),
+            (None, Some(Ok(()))) => Ok(self.path),
             (None, None) => Err(tr!("no se codificó ningún fotograma", "no frame was encoded").to_owned()),
-            (Some(e), Some(Ok(()))) => Err(tr!(
-                "{} (lo grabado hasta entonces está en '{}')",
-                "{} (what was recorded until then is in '{}')",
-                e,
-                crate::platform::sys::display_path(&self.path).display()
-            )),
-            (Some(e), _) => Err(e),
+            (Some(e), None) => Err(e),
+            // Also when finishing it failed (a muxer that failed to write fails to finish too):
+            // the file is there all the same.
+            (Some(e), Some(_)) | (None, Some(Err(e))) => Err(kept_in(e, &self.path)),
         }
     }
+}
+
+/// `error`, saying that what was written until then is in the file at `path`.
+fn kept_in(error: String, path: &Path) -> String {
+    tr!(
+        "{} (lo grabado hasta entonces está en '{}')",
+        "{} (what was recorded until then is in '{}')",
+        error,
+        crate::platform::sys::display_path(path).display()
+    )
 }
 
 /// The last seconds of encoded packets, starting at a video keyframe so they play on their own.
@@ -518,10 +525,10 @@ impl<M: Muxer> Replay<M> {
             if let Err(e) = file.write(is_video, packet.expect("peeked")) {
                 // Still finished, so the file is not left half written.
                 let _ = file.finish();
-                return Err(e);
+                return Err(kept_in(e, &path));
             }
         }
-        file.finish()?;
+        file.finish().map_err(|e| kept_in(e, &path))?;
         Ok(path)
     }
 }
@@ -724,6 +731,8 @@ mod tests {
         finished: bool,
         fail_create: bool,
         fail_write: bool,
+        /// Finishing fails, as it does for the real muxers after a failed write.
+        fail_finish: bool,
     }
 
     /// A muxer whose file cannot be created or written, as set in its `Calls`.
@@ -743,8 +752,9 @@ mod tests {
         }
 
         fn finish(self) -> Result<(), String> {
-            self.0.lock().unwrap().finished = true;
-            Ok(())
+            let mut c = self.0.lock().unwrap();
+            c.finished = true;
+            if c.fail_finish { Err("cannot finish".into()) } else { Ok(()) }
         }
     }
 
@@ -767,7 +777,7 @@ mod tests {
 
     #[test]
     fn a_recording_that_fails_is_still_finished() {
-        let calls = Arc::new(Mutex::new(Calls::default()));
+        let calls = Arc::new(Mutex::new(Calls { fail_finish: true, ..Calls::default() }));
         let mut outputs = Outputs::<Broken>::default();
         outputs.start_file(PathBuf::from("rec.mp4"));
         outputs.video(packet(0, true), || Ok(calls.clone()));
@@ -799,13 +809,27 @@ mod tests {
 
     #[test]
     fn a_replay_that_fails_to_write_is_still_finished() {
-        let calls = Arc::new(Mutex::new(Calls::default()));
+        let calls = Arc::new(Mutex::new(Calls { fail_finish: true, ..Calls::default() }));
         let mut outputs = Outputs::<Broken>::default();
         outputs.set_replay(Some(20));
         outputs.video(packet(0, true), || Ok(calls.clone()));
         calls.lock().unwrap().fail_write = true;
-        assert!(outputs.replay().unwrap().save(PathBuf::from("replay.mp4")).is_err());
+        let error = outputs.replay().unwrap().save(PathBuf::from("replay.mp4")).unwrap_err();
         assert!(calls.lock().unwrap().finished);
+        assert!(error.contains("disk full") && error.contains("replay.mp4"), "the error does not say where it is: {error}");
+    }
+
+    #[test]
+    fn a_recording_that_cannot_be_finished_says_where_it_is() {
+        // Written whole, but it could not be made a regular MP4: it is there all the same.
+        let calls = Arc::new(Mutex::new(Calls { fail_finish: true, ..Calls::default() }));
+        let mut outputs = Outputs::<Broken>::default();
+        outputs.start_file(PathBuf::from("rec.mp4"));
+        outputs.video(packet(0, true), || Ok(calls.clone()));
+        outputs.video(packet(10, false), || unreachable!());
+        assert!(!outputs.failed());
+        let error = outputs.take_file().unwrap().finish().unwrap_err();
+        assert!(error.contains("cannot finish") && error.contains("rec.mp4"), "{error}");
     }
 
     #[test]

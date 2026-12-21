@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for good with an encoder that only makes the keyframes asked for.
 - On Linux, a replay buffer left on for more than about 107 hours in a row no longer loses all its
   sound from then on.
+- A recording that could not be made a regular MP4 when it stopped (another program holding the
+  file, a disk too full for its index) is no longer reported as saved: the status bar says what
+  happened and where the file is, and it is converted at the next start. It always played, but
+  some editors do not open a fragmented MP4.
+- When writing a recording or a replay fails partway (a full disk), what was written is made a
+  regular MP4 at once when it can be, and the error says where the file is. A recording that
+  could not be repaired at start-up because its disk was still full or its drive not plugged in
+  is tried again at the next start instead of being forgotten.
 - A microphone or output chosen in Settings and unplugged while Obs Lite runs no longer leaves
   the next recording without that sound: the default device is used until it is back. A chosen
   device plugged in while Obs Lite runs is used from the next recording, without opening

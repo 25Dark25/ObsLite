@@ -224,15 +224,24 @@ impl Muxer for Mp4 {
     }
 
     fn finish(self) -> Result<(), String> {
-        if let Some(e) = self.failed.into_inner().unwrap() {
-            return Err(e);
-        }
-        let writer = self.writer.into_inner().unwrap().ok_or("finished")?;
+        let writer = self.writer.into_inner().unwrap();
         // Closed (and unlocked) before it is made a regular MP4.
-        drop(writer.finish().map_err(|e| e.to_string())?);
-        // If this fails the file stays fragmented, which still plays.
-        let _ = crate::mp4::defragment(&self.path);
-        Ok(())
+        let written = match (self.failed.into_inner().unwrap(), writer) {
+            (Some(e), _) => Err(e),
+            (None, Some(writer)) => writer.finish().map(drop).map_err(|e| e.to_string()),
+            (None, None) => return Err("finished".into()),
+        };
+        match written {
+            // If this fails the file stays fragmented, which still plays, and the error keeps it
+            // to be repaired at the next start.
+            Ok(()) => crate::mp4::defragment(&self.path).map_err(|e| e.to_string()),
+            // Writing failed partway (a full disk): what was written whole is made a regular MP4
+            // now if it can be, as the start-up repair would.
+            Err(e) => {
+                let _ = crate::mp4::repair(&self.path);
+                Err(e)
+            }
+        }
     }
 }
 
@@ -416,6 +425,33 @@ mod tests {
         let video = Format::Video { width: 640, height: 360, avcc: vec![1, 0x64, 0, 0x1F, 0xFF, 0xE0, 0] };
         let audio = Format::Audio { config: vec![0x11, 0x90], bitrate: 192_000 };
         (video, Audio { format: audio, tracks: 1 })
+    }
+
+    #[test]
+    fn a_recording_that_cannot_be_made_regular_says_so() {
+        // Finished whole, but it cannot be opened again to be converted (another program holds
+        // it, a disk full for the index): it stays fragmented, which still plays, and the error
+        // keeps it to be repaired at the next start instead of saying it was saved.
+        let (video, audio) = formats();
+        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-readonly-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("out.mp4");
+        let frame = TICKS_PER_SECOND / 60;
+        let mp4 = Mp4::create(&path, &video, Some(&audio), 0).unwrap();
+        for n in 0..90 {
+            mp4.write(true, &packet(n * frame, frame, n == 0, 1, 50)).unwrap();
+        }
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&path, permissions.clone()).unwrap();
+        let finished = mp4.finish();
+        let file = std::fs::read(&path).unwrap();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&path, permissions).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(finished.is_err(), "reported as saved");
+        assert!(file.windows(4).any(|w| w == b"moof"), "still fragmented");
     }
 
     #[test]
