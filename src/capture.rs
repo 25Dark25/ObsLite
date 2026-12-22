@@ -8,7 +8,7 @@ use crate::camera::{CameraShared, Place};
 use crate::config::{Quality, Region, Resolution};
 use crate::i18n::tr;
 
-pub use crate::platform::capture::{Session, list_audio_apps, list_sources};
+pub use crate::platform::capture::{Session, app_running, list_audio_apps, list_sources};
 #[cfg(any(windows, target_os = "macos"))]
 pub use crate::platform::capture::window_open;
 #[cfg(target_os = "linux")]

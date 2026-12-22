@@ -25,6 +25,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   screenshot could not be saved, and when the replay buffer stopped by itself; before, only the
   status bar did, out of sight during a game. On Windows, a hotkey that could not do what it was
   pressed for (no source, an empty replay buffer) shows why in its small notice.
+- When the microphone, desktop audio or the application's audio fails during a recording or the
+  replay buffer (the device chosen in Settings was unplugged, say), the status bar says so, and a
+  notification if they are on. The recording went on without that sound and was saved as if nothing
+  had happened. A recording started while the replay buffer runs says it again, as it has no sound
+  from it either; the same for the webcam.
+- A recording that ended because the capture failed (the screen was rotated, the graphics driver
+  restarted) says why together with where it was saved; the reason was gone as soon as it was saved.
+- With *Show notifications* on, something chosen in the tray menu that could not be done says why in
+  a notification, not only in the window, which may be out of sight.
+- A display chosen as the source stays chosen when its capture breaks off while nothing is being
+  recorded (the screen was rotated, the graphics driver restarted). The source was lost, and a
+  hotkey pressed later in a game recorded nothing.
+- A display chosen as the source is chosen again at the next start after its resolution or
+  rotation changed. The first display was taken instead, and the region was forgotten.
+- *Start Recording* pressed just after a game closed its window to change between full screen and
+  a window records the new one, or says that the source is gone, instead of saying it started and
+  recording nothing.
+- A region still being drawn when a recording or the replay buffer starts is called off. It was
+  shown on the preview as if it were recorded, but the file had the whole source.
 - The error of a recording that could not be saved no longer disappears from the status bar when a
   replay is saved at the same moment, or two seconds later when the recorded window was closed.
 - Pausing a recording while the encoder was behind (a game taking the whole graphics card) and
@@ -40,11 +59,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that some players refuse and that nothing repairs: the last step of making it a regular MP4 is
   now one small write, already on the disk when the status bar says so. It was one write for every
   half second recorded, left for the system to write down later.
+- On macOS, changing the language no longer makes the next start forget the chosen display and its
+  region.
+- On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
+  longer reported as failed and left fragmented: an ordinary sync is used there.
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
 - On Linux, a replay buffer left on for more than about 107 hours in a row no longer loses all its
   sound from then on.
+- On Linux, stopping the screen sharing from the desktop during a recording or the replay buffer no
+  longer makes Obs Lite ask for it again, or take it up again by itself, once that ended.
 - On Linux, saving a long replay to a slow drive no longer stops after a minute with the file cut
   short: it goes on for as long as the file is being written.
 - A recording that could not be made a regular MP4 when it stopped (another program holding the
@@ -54,11 +79,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When writing a recording or a replay fails partway (a full disk), what was written is made a
   regular MP4 at once when it can be, and the error says where the file is. A recording that
   could not be repaired at start-up because its disk was still full or its drive not plugged in
-  is tried again at the next start instead of being forgotten.
+  is tried again at the next start instead of being forgotten, also when Windows is shut down
+  with Obs Lite open.
 - Sound that starts after silence (desktop audio sends nothing while nothing plays), and every
   input at the start of a recording, no longer has short gaps of silence inside it for up to a
   quarter of a second, heard as crackling: each input now waits until it has a little sound in
-  hand (10 ms) before it is mixed.
+  hand (10 ms) before it is mixed. Nor does it lose a piece of up to 10 ms, heard as a click, one
+  or two seconds after it starts.
+- On Windows, when the default audio device is unplugged or changes format during a recording, the
+  new one is opened at once instead of after a second of silence.
+- An application whose audio is captured on its own keeps its channel in the recording when it was
+  closed to the notification area or is on another virtual desktop as the recording starts. It was
+  dropped, and its sound went into desktop audio, at that volume, or nowhere with desktop audio
+  off. Nor does a second copy of the same program take its place any more.
 - A microphone or output chosen in Settings and unplugged while Obs Lite runs no longer leaves
   the next recording without that sound: the default device is used until it is back. A chosen
   device plugged in while Obs Lite runs is used from the next recording, without opening

@@ -51,7 +51,19 @@ impl Storage for File {
     }
 
     fn sync(&mut self) -> io::Result<()> {
-        self.sync_data()
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.sync_data()
+        }
+        // On macOS `sync_data` asks the drive to write everything down (F_FULLFSYNC), which
+        // some network shares do not know: a plain fsync is then the most there is.
+        #[cfg(target_os = "macos")]
+        {
+            self.sync_data().or_else(|_| match unsafe { libc::fsync(std::os::fd::AsRawFd::as_raw_fd(self)) } {
+                0 => Ok(()),
+                _ => Err(io::Error::last_os_error()),
+            })
+        }
     }
 }
 
