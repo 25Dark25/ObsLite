@@ -228,7 +228,7 @@ struct KeptReplay {
 }
 
 /// A selected display that was disconnected.
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 struct DisplayGone {
     /// Its `display_id`.
     id: String,
@@ -322,10 +322,10 @@ pub struct App {
     /// The selected window was closed: a new one of the same name is looked for.
     window_gone: Option<WindowGone>,
     /// The selected display was disconnected: it is looked for until it is back.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     display_gone: Option<DisplayGone>,
     /// The selected display's `display_id`.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     display_id: Option<String>,
     /// What the status bar said of the last source that was lost, no longer so with another one.
     source_lost_said: Option<String>,
@@ -338,6 +338,9 @@ pub struct App {
     listing: u64,
     #[cfg(target_os = "macos")]
     pick_pending: bool,
+    /// A listing that failed is asked for again then, this many times more at most.
+    #[cfg(target_os = "macos")]
+    list_again: (Option<Instant>, u32),
     /// When a preview that broke off was last started again (see `retry_display`).
     display_retried: Option<Instant>,
     /// Choosing a region on the preview, and the drag in progress (start, end).
@@ -451,9 +454,9 @@ impl App {
             texture_seq: None,
             window_gone: None,
             source_lost_said: None,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             display_gone: None,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             display_id: None,
             #[cfg(not(target_os = "linux"))]
             window_owner: None,
@@ -461,6 +464,8 @@ impl App {
             listing: 0,
             #[cfg(target_os = "macos")]
             pick_pending: false,
+            #[cfg(target_os = "macos")]
+            list_again: (None, 3),
             display_retried: None,
             picking_region: false,
             preview_was_off: false,
@@ -652,13 +657,8 @@ impl App {
             }
             None => {
                 self.selected = self.sources.first().map(|s| s.id);
-                // A region belongs to the source it was drawn on, and is kept for it; but a listing that failed (no
-                // Screen Recording permission on macOS) says nothing of whether that one is gone.
-                #[cfg(target_os = "macos")]
-                let failed = capture::listing().1.is_some();
-                #[cfg(not(target_os = "macos"))]
-                let failed = false;
-                if !failed && let Some(region) = self.config.region.take() {
+                // A region belongs to the source it was drawn on, and is kept for it.
+                if let Some(region) = self.config.region.take() {
                     self.config.absent_region = Some(region);
                 }
             }
@@ -689,13 +689,13 @@ impl App {
 
     fn select_source(&mut self, ctx: &egui::Context, id: SourceId) {
         self.selected = Some(id);
-        #[cfg(windows)]
-        {
-            (self.display_gone, self.display_id) = (None, None);
-        }
         #[cfg(not(target_os = "linux"))]
         {
-            self.window_owner = None;
+            (self.display_gone, self.display_id, self.window_owner) = (None, None, None);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.pick_pending = false;
         }
         // A region belongs to the source it was drawn on.
         (self.config.region, self.config.absent_region) = (None, None);
@@ -869,7 +869,7 @@ impl App {
         if let SourceId::Window(w) = source {
             self.window_owner = capture::window_owner(w);
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         if let SourceId::Monitor(m) = source
             && let Some(id) = crate::platform::capture::display_id(m)
         {
@@ -936,7 +936,7 @@ impl App {
     /// The selected source cannot be captured (e.g. its window was closed): stop showing
     /// it as the source and drop its last frame from the preview.
     fn source_lost(&mut self, message: String) {
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         if matches!(self.selected, Some(SourceId::Monitor(m)) if !crate::platform::capture::display_connected(m)) {
             // One that stands in for the saved source stays that.
             let saved = self.on_saved_source();
@@ -953,7 +953,7 @@ impl App {
     /// Selects the display that was disconnected if it is back. A monitor on DisplayPort goes also
     /// when it is switched off or sleeps, and one on a dock or a KVM switch with it: a hotkey
     /// pressed later in a game recorded nothing.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     fn find_display(&mut self) -> bool {
         use crate::platform::capture::{display_id, list_displays};
         let Some(gone) = &self.display_gone else { return false };
@@ -966,7 +966,8 @@ impl App {
             self.config.region = self.config.region.or(self.config.absent_region.take());
         }
         let is_saved = gone.saved || saved.is_some();
-        let Some(Source { id, label }) = saved.or(back.into_iter().next()) else { return false };
+        let Some(back) = saved.or(back.into_iter().next()) else { return false };
+        let (id, label) = (back.id, back.label.clone());
         // Its number or its size may be others now.
         if is_saved && self.config.source_label.is_some() {
             self.config.source_label = Some(label);
@@ -974,12 +975,16 @@ impl App {
         self.status.take_if(|s| s.text == gone.said);
         self.display_gone = None;
         self.refresh_source_list();
+        // Not in the last listing, on macOS: the new one is still being made.
+        if !self.sources.iter().any(|s| s.id == id) {
+            self.sources.push(back);
+        }
         self.selected = Some(id);
         true
     }
 
     /// Looks for the display that was disconnected every few seconds, and shows it once it is back.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     fn follow_display(&mut self, ctx: &egui::Context) {
         const EVERY: Duration = Duration::from_secs(5);
         let now = Instant::now();
@@ -1044,11 +1049,11 @@ impl App {
         let before = (self.is_recording(), self.is_replaying());
         // Out of the way, so that an error found there after is this hotkey's.
         let shown = self.status.take();
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         let gone = self.display_gone.as_ref().map(|gone| gone.said.clone());
         self.handle(ctx, action);
         // The display it said was gone is back.
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         let shown = shown.filter(|s| self.display_gone.is_some() || Some(&s.text) != gone.as_ref());
         let after = (self.is_recording(), self.is_replaying());
         let error = self.status.as_ref().filter(|s| s.error).map(|s| (s.text.clone(), false));
@@ -1187,7 +1192,7 @@ impl App {
             RecState::Saving(_) => return false,
             RecState::Idle => {}
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         self.find_display();
         let Some(source) = self.selected else {
             self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
@@ -1521,19 +1526,32 @@ impl App {
 
     /// Takes a listing of sources and applications that finished since the last frame. The
     /// first one picks the saved source and starts what needed the lists; a failed one (the
-    /// Screen Recording permission) is said in the status bar.
+    /// Screen Recording permission) is said in the status bar, and asked for again a few times while
+    /// that source is still to be picked.
     #[cfg(target_os = "macos")]
     fn read_listing(&mut self, ctx: &egui::Context) {
         let (generation, error) = capture::listing();
         if generation == self.listing {
+            if self.list_again.0.take_if(|at| Instant::now() >= *at).is_some() {
+                capture::list_sources();
+            }
             return;
         }
         let first = self.listing == 0;
+        let again = self.pick_pending && !first;
         self.listing = generation;
         let saved = self.on_saved_source();
         self.sources = capture::listed_sources();
         self.audio_apps = capture::listed_audio_apps();
-        if std::mem::take(&mut self.pick_pending) {
+        if self.pick_pending && error.is_some() {
+            const AFTER: Duration = Duration::from_secs(5);
+            if self.list_again.1 > 0 {
+                self.list_again = (Some(Instant::now() + AFTER), self.list_again.1 - 1);
+                ctx.request_repaint_after(AFTER);
+            }
+        } else if std::mem::take(&mut self.pick_pending) {
+            let said = self.source_lost_said.take();
+            self.status.take_if(|s| Some(&s.text) == said.as_ref());
             self.pick_saved_source();
             self.restart_preview(ctx);
         } else if let Some(display) = self.selected_source().filter(|s| saved && matches!(s.id, SourceId::Monitor(_))) {
@@ -1546,8 +1564,9 @@ impl App {
             self.restart_app_audio();
         }
         if let Some(e) = error
-            && (first || self.status.as_ref().is_none_or(|s| s.text != e))
+            && (first || !again && self.status.as_ref().is_none_or(|s| s.text != e))
         {
+            self.source_lost_said = Some(e.clone());
             self.set_status(e, None, true);
         }
     }
@@ -1734,13 +1753,27 @@ impl App {
             return self.stop_session(ctx, StopReason::Ended);
         }
         if self.preview.as_ref().is_some_and(Session::is_finished) {
-            let (_, error) = self.preview.take().expect("checked").stop();
+            let preview = self.preview.take().expect("checked");
+            #[cfg(target_os = "macos")]
+            let by_user = preview.stopped_by_user();
+            #[cfg(not(target_os = "macos"))]
+            let by_user = false;
+            let started = preview.shared.frames.load(Ordering::Relaxed) > 0;
+            let (_, error) = preview.stop();
             match error {
-                Some(_) if retry_display(self.selected, self.display_retried) => {
+                Some(_) if !by_user && retry_display(self.selected, self.display_retried) => {
                     self.display_retried = Some(Instant::now());
                     self.restart_preview(ctx);
                 }
-                Some(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
+                Some(e) => {
+                    // On macOS a capture that cannot start says so a moment later: where the
+                    // recording just made went stays in sight.
+                    let shown = self.status.take_if(|s| !started && !s.error);
+                    self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e));
+                    if shown.is_some() {
+                        self.status = shown;
+                    }
+                }
                 #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(w)) if capture::window_open(w)) => self.source_lost(
                     if cfg!(target_os = "macos") {
@@ -1759,7 +1792,7 @@ impl App {
         if self.window_gone.as_ref().is_some_and(|w| Instant::now() >= w.next) && self.preview.is_none() {
             self.restart_preview(ctx);
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         self.follow_display(ctx);
         self.camera_ended();
         self.audio_ended();
@@ -4271,16 +4304,15 @@ fn source_gone() -> &'static str {
 
 /// Whether a preview that ended with an error is started again: a display, or a window still open,
 /// is there after the screen was rotated or the graphics driver restarted, which break off its
-/// capture. Only if that was not just tried: one that cannot be captured is told. Not on macOS,
-/// whose own menu can stop the capture: that must hold.
+/// capture. Only if that was not just tried: one that cannot be captured is told.
 fn retry_display(selected: Option<SourceId>, last: Option<Instant>) -> bool {
     let there = match selected {
         Some(SourceId::Monitor(_)) => true,
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         Some(SourceId::Window(w)) => capture::window_open(w),
         _ => false,
     };
-    !cfg!(target_os = "macos") && there && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+    there && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
 }
 
 /// An audio input that stopped with an error (its device was unplugged, say).
@@ -4403,9 +4435,9 @@ mod tests {
             texture_seq: None,
             window_gone: None,
             source_lost_said: None,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             display_gone: None,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             display_id: None,
             #[cfg(not(target_os = "linux"))]
             window_owner: None,
@@ -4413,6 +4445,8 @@ mod tests {
             listing: 0,
             #[cfg(target_os = "macos")]
             pick_pending: false,
+            #[cfg(target_os = "macos")]
+            list_again: (None, 3),
             display_retried: None,
             picking_region: false,
             preview_was_off: false,
@@ -5202,7 +5236,6 @@ mod tests {
     }
 
     #[cfg(not(target_os = "linux"))]
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_display_whose_capture_broke_off_is_tried_again_once() {
         let display = Some(SourceId::Monitor(1));
@@ -5217,7 +5250,7 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_display_back_with_another_handle_is_the_source_again() {
         use crate::platform::capture::{display_id, list_displays};

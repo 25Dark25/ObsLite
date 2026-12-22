@@ -4,7 +4,7 @@
 
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -54,8 +54,10 @@ fn error_text(error: &NSError) -> String {
 }
 
 /// What can be captured now: displays, windows (only those `on_screen`, or all) and their
-/// applications. The first time, macOS asks the user for the Screen Recording permission.
-pub fn content(on_screen: bool) -> Result<Shared<SCShareableContent>, String> {
+/// applications. The first time, macOS asks the user for the Screen Recording permission. The wait
+/// ends early once `stopped` says the answer is no longer wanted: the window waits for the threads
+/// it stops.
+pub fn content(on_screen: bool, stopped: impl Fn() -> bool) -> Result<Shared<SCShareableContent>, String> {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(Some(tx));
     let block = RcBlock::new(move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -69,7 +71,14 @@ pub fn content(on_screen: bool) -> Result<Shared<SCShareableContent>, String> {
         }
     });
     unsafe { SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(true, on_screen, &block) };
-    rx.recv_timeout(ANSWER_WAIT).unwrap_or_else(|_| Err(tr!("ScreenCaptureKit no respondió", "ScreenCaptureKit did not answer").to_owned()))
+    let asked = Instant::now();
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(answer) => return answer,
+            Err(mpsc::RecvTimeoutError::Timeout) if asked.elapsed() < ANSWER_WAIT && !stopped() => {}
+            Err(_) => return Err(tr!("ScreenCaptureKit no respondió", "ScreenCaptureKit did not answer").to_owned()),
+        }
+    }
 }
 
 /// Runs a ScreenCaptureKit call that answers with an optional error.
@@ -163,6 +172,11 @@ impl Stream {
         }
         call(|done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) })?;
         Ok(Self { stream: Shared(stream), _output: Shared(output), stopped })
+    }
+
+    /// Goes on capturing as `config` says.
+    pub fn update(&self, config: &SCStreamConfiguration) -> Result<(), String> {
+        call(|done| unsafe { self.stream.0.updateConfiguration_completionHandler(config, Some(done)) })
     }
 }
 

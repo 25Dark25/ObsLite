@@ -216,6 +216,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   players. The Flatpak brings a newer one and was not affected.
 - Choosing a hotkey with Ctrl+Q in *Settings* closed Obs Lite and lost the changes not yet saved,
   and with Ctrl+0, Ctrl+- or Ctrl+= the size of the window's contents changed.
+- macOS: a window on another Space, as any full-screen one is while Obs Lite is looked at, could
+  not be recorded and was dropped as the source.
+- macOS: closing the recorded window ends the recording. It could go on with the last picture, as
+  macOS does not always say that the window is gone.
+- macOS: a display that was disconnected or went to sleep is the source again once it is back, with
+  its region, as on Windows. Before, it had to be added again.
+- macOS: the display no longer goes to sleep, which ended the recording, while Obs Lite records or
+  the replay buffer is on.
+- macOS: after the window or the display of the preview changed its size, a region drawn on it
+  recorded another part, and screenshots came out at the old size.
+- macOS: the preview could stay on an old picture of a window that stopped changing while Obs Lite
+  was hidden.
+- macOS: the saved source is still selected when the first look at what can be captured fails, and
+  Obs Lite no longer stops answering for up to 10 seconds when macOS does not answer.
 
 ## [0.9.13] - 2026-12-19
 
