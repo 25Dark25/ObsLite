@@ -655,7 +655,10 @@ impl App {
 
     fn select_source(&mut self, ctx: &egui::Context, id: SourceId) {
         self.selected = Some(id);
-        self.window_owner = None;
+        #[cfg(not(target_os = "linux"))]
+        {
+            self.window_owner = None;
+        }
         // A region belongs to the source it was drawn on.
         (self.config.region, self.config.absent_region) = (None, None);
         self.config.source_label = self.selected_source().map(|s| s.label.clone());
