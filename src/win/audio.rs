@@ -41,12 +41,18 @@ pub fn capture(kind: InputKind, device_id: Option<&str>, shared: &InputShared) -
     let follows_default = device_id.is_none() && matches!(kind, InputKind::System | InputKind::Microphone);
     let mut opened = false;
     while !shared.stopped() {
+        let started = Instant::now();
         match stream(kind, device_id, shared, follows_default, &mut opened) {
             Ok(()) => {}
             Err(_) if follows_default && opened => {
+                shared.silent();
+                // The device went away, or its format changed, while it was in use: the default one
+                // may be ready already.
+                if started.elapsed() >= Duration::from_secs(1) {
+                    continue;
+                }
                 // No default device for now (the only one was unplugged): try again shortly, still
                 // stopping at once when asked.
-                shared.silent();
                 for _ in 0..20 {
                     if shared.stopped() {
                         break;

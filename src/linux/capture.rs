@@ -47,6 +47,10 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
     Vec::new()
 }
 
+pub fn app_running(_pid: u32, _exe: &str) -> bool {
+    false
+}
+
 /// Forgets the screen or window chosen in the portal, so the next session asks again.
 pub fn forget_choice() {
     portal::forget();
