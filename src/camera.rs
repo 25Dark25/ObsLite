@@ -105,6 +105,12 @@ fn margin(picture: (u32, u32)) -> u32 {
     (picture.0.min(picture.1) as f32 * 0.02) as u32
 }
 
+/// The widest an overlay of `aspect` (width / height) can be on `picture`.
+pub fn widest(picture: (u32, u32), aspect: f32) -> f32 {
+    let room = |side: u32| side.saturating_sub(2 * margin(picture)) as f32;
+    room(picture.0).min(room(picture.1) * aspect)
+}
+
 /// Overlay rectangle `(x, y, width, height)` for a `camera`-sized image at `place` on a `picture`.
 /// Keeps the camera's aspect ratio and even sides, inside the picture with a small margin.
 pub fn overlay_rect(picture: (u32, u32), camera: (u32, u32), place: Place) -> PixelRect {

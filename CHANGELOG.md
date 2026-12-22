@@ -194,6 +194,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   place (with WirePlumber 0.5, as on Fedora and Arch).
 - Linux, on Wayland: *Show Obs Lite* in the tray menu has the desktop point out the minimized
   window, which only the desktop can bring back. It did nothing.
+- The window, the hotkeys and *Stop Recording* no longer hang while recording to a network drive
+  that stops answering: the free space was asked for every 5 seconds, and waited for.
+- A region drawn on the preview starts where the mouse was pressed. It started some pixels further
+  in, more the faster the drag.
+- *Show Recordings* opens the recordings' folder also before anything has been saved in it, and
+  says so if it cannot be used (a drive that is not connected). Windows opened *Documents* instead,
+  and also for a path typed with "/", as *Show in folder* did.
+- A recording path typed with a space at its end can be recorded to on Windows.
+- Enlarging the webcam past the height of the picture no longer makes it slide aside.
+- The message that a source is no longer available goes once another one is chosen.
+- *Export Settings* is off during a recording or the replay buffer: while its dialog was open no
+  hotkey worked, not even *Stop Recording*.
+- *Minimize to the system tray* is no longer offered on Linux and macOS, where it did nothing.
 
 ## [0.9.13] - 2026-12-19
 
