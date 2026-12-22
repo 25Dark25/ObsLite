@@ -207,6 +207,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *Export Settings* is off during a recording or the replay buffer: while its dialog was open no
   hotkey worked, not even *Stop Recording*.
 - *Minimize to the system tray* is no longer offered on Linux and macOS, where it did nothing.
+- Linux: in Japanese or Chinese, Obs Lite closed at every start where the system's font for them is
+  a variable one, as on Fedora.
+- Linux: the webcam is asked for its best mode up to 1280 pixels wide at 25 fps or more, also as
+  JPEG, as on Windows. It took the first one the camera offered, often a small or slow one, and a
+  webcam that sends only JPEG did not work.
+- Linux: recordings made with NVENC and a GStreamer older than 1.26 showed wrong colours in some
+  players. The Flatpak brings a newer one and was not affected.
 
 ## [0.9.13] - 2026-12-19
 
