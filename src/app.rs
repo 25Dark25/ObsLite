@@ -4,7 +4,7 @@
 //! docks below; status bar; Settings dialog) and uses its Yami palette and Spanish
 //! wording, so OBS users find everything where they expect it.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver};
@@ -354,6 +354,10 @@ pub struct App {
     /// The dialog telling of `update` is open.
     update_dialog: bool,
     updating: Updating,
+    /// Recordings to repair since the last start (see `repair_recordings`), and the one being
+    /// repaired now.
+    to_repair: VecDeque<PathBuf>,
+    repairing: Option<JoinHandle<(PathBuf, std::io::Result<bool>)>>,
     /// Files being written in the background (a stopped recording, a replay).
     jobs: Vec<JoinHandle<Status>>,
     /// Output files named this run, which may not exist yet.
@@ -450,6 +454,8 @@ impl App {
             update_check: None,
             update_dialog: false,
             updating: Updating::No,
+            to_repair: VecDeque::new(),
+            repairing: None,
             jobs: Vec::new(),
             named: HashSet::new(),
         };
@@ -501,40 +507,55 @@ impl App {
         }
         // Another Obs Lite may still be writing that recording.
         if crate::config::first_instance() {
-            app.recover_last_recording();
+            app.to_repair = app.config.unfinished.iter().map(|u| u.path.clone()).collect();
+            app.repair_recordings();
         }
         app
     }
 
-    /// A recording Obs Lite was writing when it stopped (a crash, a power cut) is still a
-    /// fragmented MP4: make it a regular one. A finished recording is left as it is.
-    fn recover_last_recording(&mut self) {
-        let Some(path) = self.config.last_recording.take() else { return };
-        // Saved before the repair: a file that crashed it would otherwise crash every start.
-        let _ = self.config.save();
-        match crate::mp4::repair(&path) {
-            Ok(true) => {
-                let shown = crate::platform::sys::display_path(&path);
-                self.set_status(tr!("Se recuperó la grabación interrumpida '{}'", "Recovered the interrupted recording '{}'", shown.display()), Some(path), false);
-            }
-            // Kept to be tried again at the next start, unless the file is gone or is no recording
-            // it can repair. Another Obs Lite may still be writing it (WouldBlock), the disk may still
-            // be full, the drive it is on may not be plugged in. Saved now too: Windows shutting
-            // down ends Obs Lite without its exit, and what was saved above would forget it.
-            Err(e) if !repair_given_up(&e, &path) => {
-                self.config.last_recording = Some(path);
-                let _ = self.config.save();
-            }
-            _ => {}
+    /// Recordings Obs Lite was writing when it stopped (a crash, a power cut) are still fragmented
+    /// MP4s: makes them regular ones, one after another, on a thread of its own, as a slow drive or
+    /// one on the network can take its time. A finished recording is left as it is.
+    fn repair_recordings(&mut self) {
+        if self.repairing.as_ref().is_some_and(|repair| !repair.is_finished()) {
+            return;
         }
+        if let Some(Ok((path, result))) = self.repairing.take().map(JoinHandle::join) {
+            self.recording_repaired(path, result);
+        }
+        let Some(path) = self.to_repair.pop_front() else { return };
+        // Saved before the repair: a file that crashes it must not crash every start. A repair that
+        // did not end is tried once more, as Obs Lite may only have been killed meanwhile.
+        match self.config.unfinished.iter_mut().find(|u| u.path == path) {
+            Some(unfinished) if !unfinished.tried => unfinished.tried = true,
+            _ => self.config.recording_finished(&path),
+        }
+        let _ = self.config.save();
+        let ctx = self.ctx.clone();
+        self.repairing = Some(thread::spawn(move || {
+            let result = crate::mp4::repair(&path);
+            ctx.request_repaint();
+            (path, result)
+        }));
     }
 
-    /// `path` was finished whole: there is nothing to repair at the next start. Saved with the
-    /// settings on exit; if Obs Lite stops before that, the repair finds a regular file.
-    fn recording_finished(&mut self, path: &Path) {
-        if self.config.last_recording.as_deref() == Some(path) {
-            self.config.last_recording = None;
+    fn recording_repaired(&mut self, path: PathBuf, result: std::io::Result<bool>) {
+        match result {
+            // Kept to be tried again at the next start, unless the file is gone or is no recording
+            // it can repair. Another Obs Lite may still be writing it (WouldBlock), the disk may still
+            // be full, the drive it is on may not be plugged in.
+            Err(e) if !repair_given_up(&e, &path) => self.config.recording_started(path),
+            result => {
+                self.config.recording_finished(&path);
+                // An error shown meanwhile stays.
+                if matches!(result, Ok(true)) && self.status.as_ref().is_none_or(|s| !s.error) {
+                    let shown = crate::platform::sys::display_path(&path);
+                    self.set_status(tr!("Se recuperó la grabación interrumpida '{}'", "Recovered the interrupted recording '{}'", shown.display()), Some(path), false);
+                }
+            }
         }
+        // Saved now too: Windows shutting down ends Obs Lite without its exit.
+        let _ = self.config.save();
     }
 
     fn is_recording(&self) -> bool {
@@ -957,7 +978,7 @@ impl App {
         *recording = Some(Recording);
         self.status = None;
         // Saved now, so the next start can repair the file if Obs Lite stops while writing it.
-        self.config.last_recording = Some(path);
+        self.config.recording_started(path);
         let _ = self.config.save();
     }
 
@@ -1519,7 +1540,7 @@ impl App {
             let stopped = self.capture_error.take();
             match result {
                 Ok(path) => {
-                    self.recording_finished(&path);
+                    self.config.recording_finished(&path);
                     let shown = crate::platform::sys::display_path(&path);
                     let msg = match stopped {
                         Some(e) => tr!("La captura se detuvo: {}. Grabación guardada en '{}'", "Capture stopped: {}. Recording saved to '{}'", e, shown.display()),
@@ -1534,6 +1555,7 @@ impl App {
             }
         }
 
+        self.repair_recordings();
         let (done, running) = std::mem::take(&mut self.jobs).into_iter().partition(JoinHandle::is_finished);
         self.jobs = running;
         // A recording saved while the replay buffer goes on, a replay or a screenshot. Errors
@@ -1542,7 +1564,7 @@ impl App {
         statuses.sort_by_key(|s| s.error);
         for status in statuses {
             if let Some(path) = &status.file {
-                self.recording_finished(path);
+                self.config.recording_finished(path);
                 self.kept_replay.take_if(|kept| kept.path.as_ref() == Some(path));
             }
             self.announce(status);
@@ -3002,11 +3024,15 @@ impl eframe::App for App {
         // Saved first, in case finishing the recording hangs.
         let _ = self.config.save();
         if let Some(path) = finish_on_exit(std::mem::replace(&mut self.rec, RecState::Idle)) {
-            self.recording_finished(&path);
+            self.config.recording_finished(&path);
             let _ = self.config.save();
         }
         for job in self.jobs.drain(..) {
             let _ = job.join();
+        }
+        // The rest is repaired at the next start.
+        if let Some(Ok((path, result))) = self.repairing.take().map(JoinHandle::join) {
+            self.recording_repaired(path, result);
         }
     }
 }
@@ -4017,11 +4043,15 @@ fn take_from_others(slots: &mut [&mut Option<String>], row: usize) {
 }
 
 /// Whether a failed start-up repair is not tried again: the file is gone from a folder that is
-/// there, or it is no recording the repair can read.
+/// there, it is no recording the repair can read, or its index does not fit in it: it reached the
+/// 4 GB a file can have on a FAT32 drive, which Windows calls a full disk.
 fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
-    use std::io::ErrorKind::{InvalidData, NotFound, UnexpectedEof};
+    use std::io::ErrorKind::{FileTooLarge, InvalidData, NotFound, StorageFull, UnexpectedEof};
     match e.kind() {
         NotFound => path.parent().is_some_and(Path::is_dir),
+        FileTooLarge => true,
+        // More than an index takes.
+        StorageFull => path.parent().and_then(crate::platform::sys::free_space).is_some_and(|free| free > 256 << 20),
         kind => matches!(kind, InvalidData | UnexpectedEof),
     }
 }
@@ -4127,6 +4157,7 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     use super::*;
+    use crate::config::Unfinished;
 
     /// The interface language is global; tests that depend on it take this lock.
     use crate::i18n::TEST_LOCK as LANGUAGE;
@@ -4199,6 +4230,8 @@ mod tests {
             update_check: None,
             update_dialog: false,
             updating: Updating::No,
+            to_repair: VecDeque::new(),
+            repairing: None,
             jobs: Vec::new(),
             named: HashSet::new(),
         }
@@ -4784,12 +4817,12 @@ mod tests {
         let ctx = egui::Context::default();
         for (result, kept) in [(Ok(PathBuf::from("rec.mp4")), false), (Err("disk full".to_owned()), true)] {
             let mut app = test_app();
-            app.config.last_recording = Some(PathBuf::from("rec.mp4"));
+            app.config.recording_started(PathBuf::from("rec.mp4"));
             let (tx, rx) = mpsc::channel();
             tx.send(result).unwrap();
             app.rec = RecState::Saving(rx);
             app.poll(&ctx);
-            assert_eq!(app.config.last_recording.is_some(), kept);
+            assert_eq!(!app.config.unfinished.is_empty(), kept);
         }
     }
 
@@ -5478,37 +5511,53 @@ mod tests {
         file.truncate(file.len() - 42);
         std::fs::write(&path, file).unwrap();
 
-        let mut app = test_app();
-        app.config.last_recording = Some(path.clone());
-        app.config.save().unwrap();
-        app.recover_last_recording();
-        // Cleared on disk at once, not at exit: a file that crashed the repair would crash every start.
-        let on_disk = Config::load().last_recording;
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
-        assert!(on_disk.is_none(), "still on disk: {on_disk:?}");
+        // Repairs it, as the first passes after a start.
+        let start = |unfinished: &[PathBuf], tried: bool| {
+            let mut app = test_app();
+            app.config.unfinished = unfinished.iter().map(|path| Unfinished { path: path.clone(), tried }).collect();
+            app.config.save().unwrap();
+            app.to_repair = unfinished.iter().cloned().collect();
+            app.repair_recordings();
+            let on_disk = Config::load().unfinished;
+            while app.repairing.is_some() {
+                app.repair_recordings();
+                thread::sleep(Duration::from_millis(1));
+            }
+            (app, on_disk)
+        };
+        let gone = dir.join("gone.mp4");
+        let elsewhere = dir.join("unplugged").join("cut.mp4");
+        let (app, on_disk) = start(&[path.clone(), gone.clone(), elsewhere.clone()], false);
+        // Marked on disk before the repair: a file that crashed it would crash every start.
+        assert_eq!(on_disk.iter().map(|u| u.tried).collect::<Vec<_>>(), [true, false, false]);
         let status = app.status.as_ref().expect("a status");
         assert!(status.text.starts_with("Se recuperó la grabación interrumpida"), "status: {}", status.text);
         assert_eq!(status.file.as_deref(), Some(path.as_path()));
-        assert!(app.config.last_recording.is_none(), "repaired once");
         assert!(!crate::mp4::repair(&path).unwrap(), "now a regular MP4");
+        // The one on a drive that is not plugged in now is tried again at the next start.
+        assert_eq!(app.config.unfinished, [Unfinished { path: elsewhere.clone(), tried: false }]);
+        assert_eq!(Config::load().unfinished, app.config.unfinished, "forgotten if Windows shuts down before the exit");
 
+        // The repair did not end last time: once more, and no more if it does not end now either.
+        let (app, on_disk) = start(std::slice::from_ref(&elsewhere), true);
+        assert_eq!((on_disk, app.config.unfinished.len()), (Vec::new(), 1));
         // A recording that finished (so is regular), or that is gone: nothing to say.
-        for last in [path.clone(), dir.join("gone.mp4")] {
-            let mut app = test_app();
-            app.config.last_recording = Some(last);
-            app.recover_last_recording();
-            assert!(app.status.is_none());
-            assert!(app.config.last_recording.is_none());
-        }
-        // On a drive that is not plugged in now: tried again at the next start.
-        let elsewhere = dir.join("unplugged").join("cut.mp4");
-        let mut app = test_app();
-        app.config.last_recording = Some(elsewhere.clone());
-        app.recover_last_recording();
-        assert_eq!(app.config.last_recording, Some(elsewhere.clone()), "forgotten while its drive was out");
-        assert_eq!(Config::load().last_recording, Some(elsewhere), "forgotten if Windows shuts down before the exit");
+        let (app, _) = start(&[path.clone(), gone], false);
+        assert!(app.status.is_none() && app.config.unfinished.iter().all(|u| u.path == elsewhere));
         std::fs::remove_dir_all(&dir).unwrap();
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
+    }
+
+    #[test]
+    fn a_repair_with_no_room_for_the_index_is_not_tried_again() {
+        use std::io::{Error, ErrorKind};
+        let path = std::env::temp_dir().join("rec.mp4");
+        assert!(repair_given_up(&ErrorKind::FileTooLarge.into(), &path));
+        // Windows says so of a file at FAT32's limit, with the drive far from full.
+        if crate::platform::sys::free_space(&std::env::temp_dir()).is_some_and(|free| free > 1 << 30) {
+            assert!(repair_given_up(&Error::from(ErrorKind::StorageFull), &path));
+        }
+        assert!(!repair_given_up(&Error::from(ErrorKind::StorageFull), Path::new("/no such drive/rec.mp4")));
     }
 
     /// One pass of the settings dialog with `events` as input.
