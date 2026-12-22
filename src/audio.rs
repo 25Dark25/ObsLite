@@ -221,6 +221,12 @@ impl Input {
             Ok(())
         })
     }
+
+    /// An input whose capture fails at once.
+    pub(crate) fn broken(kind: InputKind, error: &str) -> Self {
+        let error = error.to_owned();
+        Self::start_with(kind, None, 1.0, None, |_| Err(error))
+    }
 }
 
 impl Drop for Input {

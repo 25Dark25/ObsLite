@@ -275,6 +275,10 @@ pub struct App {
     settings_error: Option<String>,
     /// The camera stopping by itself has been dealt with (see `camera_ended`).
     camera_ended_shown: bool,
+    /// The same for the audio inputs, in the mixer's order (see `audio_ended`).
+    audio_ended_shown: [bool; 3],
+    /// Why the capture ended by itself, for when the recording it cut short is saved.
+    capture_error: Option<String>,
     meters: [f32; 3],
     meter_db: [[f32; 2]; 3],
     meter_peak_db: [[f32; 2]; 3],
@@ -378,6 +382,8 @@ impl App {
             settings_checked: Instant::now(),
             settings_error: None,
             camera_ended_shown: false,
+            audio_ended_shown: [false; 3],
+            capture_error: None,
             config,
             sources: Vec::new(),
             selected: None,
@@ -695,6 +701,29 @@ impl App {
         self.set_status(tr!("La cámara se detuvo: {}", "The camera stopped: {}", error), None, true);
     }
 
+    /// An audio input that failed while its sound was wanted, in a recording or the replay buffer:
+    /// they go on without it, and the user is told once.
+    fn audio_ended(&mut self) {
+        if !self.is_session_active() {
+            return;
+        }
+        let names = [tr!("Audio del escritorio", "Desktop Audio"), "Mic/Aux", self.config.app_audio.as_deref().unwrap_or_default()];
+        let mut told = Vec::new();
+        for (i, input) in [&self.system, &self.mic, &self.app_audio].into_iter().enumerate() {
+            // Desktop audio is on by default: a computer with no output has none to miss.
+            let missed = i != 0 || !self.system_devices.is_empty();
+            if let Some(e) = input.as_ref().and_then(|input| input.shared.error())
+                && missed
+                && !std::mem::replace(&mut self.audio_ended_shown[i], true)
+            {
+                told.push(tr!("Sin sonido de {}: {}", "No sound from {}: {}", names[i], e));
+            }
+        }
+        for text in told {
+            self.announce(failed(text));
+        }
+    }
+
     fn restart_preview(&mut self, ctx: &egui::Context) {
         self.preview = None;
         self.texture_seq = None;
@@ -828,6 +857,15 @@ impl App {
         hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error)
     }
 
+    /// Does what the tray menu asks for. The window may be out of sight: why it could not be done
+    /// is also a notification, if they are on.
+    fn handle_tray(&mut self, ctx: &egui::Context, action: Action) {
+        let Some((text, _)) = self.handle_hotkey(ctx, action) else { return };
+        if let Some(status) = self.status.take_if(|s| s.error && s.text == text) {
+            self.announce(status);
+        }
+    }
+
     fn wait_until_saved(&mut self) {
         self.set_status(tr!("Espera a que se guarde la grabación.", "Wait until the recording is saved."), None, true);
     }
@@ -920,6 +958,9 @@ impl App {
     /// Starts capturing and encoding for a recording or the replay buffer, unless already
     /// doing so. Returns whether the session is running.
     fn start_session(&mut self, ctx: &egui::Context) -> bool {
+        // What is not working is told again: a session already running goes on without it, and so
+        // does a recording started in it.
+        (self.camera_ended_shown, self.audio_ended_shown) = (false, [false; 3]);
         match self.rec {
             RecState::Active { .. } => return true,
             RecState::Saving(_) => return false,
@@ -1059,6 +1100,7 @@ impl App {
         }
         let (encoder, stop_error) = session.stop();
         let reason = stop_message(&why, stop_error.as_deref(), recording.is_some());
+        self.capture_error = stop_error.clone().filter(|_| matches!(why, StopReason::Ended));
         if recording.is_none() {
             // Only the replay buffer: nothing to write; let the encoder wind down elsewhere.
             if let Some(encoder) = encoder {
@@ -1333,13 +1375,13 @@ impl App {
                 // Settings applies a copy of the config taken when it opened, which a session started
                 // now would not be in; stopping is fine.
                 TrayCommand::ToggleRecording | TrayCommand::ToggleReplay if self.settings.is_some() && !self.is_session_active() => {
-                    self.set_status(tr!("Cierra los ajustes para empezar.", "Close Settings to start."), None, true);
+                    self.announce(failed(tr!("Cierra los ajustes para empezar.", "Close Settings to start.").into()));
                 }
-                TrayCommand::ToggleRecording => self.handle(ctx, Action::ToggleRecording),
-                TrayCommand::TogglePause => self.handle(ctx, Action::TogglePause),
-                TrayCommand::ToggleReplay => self.handle(ctx, Action::ToggleReplay),
-                TrayCommand::SaveReplay => self.handle(ctx, Action::SaveReplay),
-                TrayCommand::Screenshot => self.handle(ctx, Action::Screenshot),
+                TrayCommand::ToggleRecording => self.handle_tray(ctx, Action::ToggleRecording),
+                TrayCommand::TogglePause => self.handle_tray(ctx, Action::TogglePause),
+                TrayCommand::ToggleReplay => self.handle_tray(ctx, Action::ToggleReplay),
+                TrayCommand::SaveReplay => self.handle_tray(ctx, Action::SaveReplay),
+                TrayCommand::Screenshot => self.handle_tray(ctx, Action::Screenshot),
                 TrayCommand::Show => self.show_window(ctx),
                 TrayCommand::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
@@ -1376,13 +1418,22 @@ impl App {
             self.rec = RecState::Idle;
             // Before the status: if the source is gone, its error must not hide where the file went.
             self.restart_preview(ctx);
+            // Said again: why the recording is shorter than expected must not go with "saving…".
+            let stopped = self.capture_error.take();
             match result {
                 Ok(path) => {
                     self.recording_finished(&path);
-                    let msg = tr!("Grabación guardada en '{}'", "Recording saved to '{}'", crate::platform::sys::display_path(&path).display());
+                    let shown = crate::platform::sys::display_path(&path);
+                    let msg = match stopped {
+                        Some(e) => tr!("La captura se detuvo: {}. Grabación guardada en '{}'", "Capture stopped: {}. Recording saved to '{}'", e, shown.display()),
+                        None => tr!("Grabación guardada en '{}'", "Recording saved to '{}'", shown.display()),
+                    };
                     self.announce(saved(msg, path));
                 }
-                Err(e) => self.announce(failed(tr!("Error al guardar la grabación: {}", "Error saving the recording: {}", e))),
+                Err(e) => {
+                    let e = stopped.filter(|stopped| *stopped != e).map(|stopped| format!("{stopped}; {e}")).unwrap_or(e);
+                    self.announce(failed(tr!("Error al guardar la grabación: {}", "Error saving the recording: {}", e)));
+                }
             }
         }
 
@@ -1441,6 +1492,7 @@ impl App {
             self.restart_preview(ctx);
         }
         self.camera_ended();
+        self.audio_ended();
         self.cpu.update();
         let recording = matches!(self.rec, RecState::Active { recording: Some(_), .. });
         self.disk.update(recording.then_some(self.config.output_dir.as_path()));
@@ -3957,6 +4009,8 @@ mod tests {
             settings_checked: Instant::now(),
             settings_error: None,
             camera_ended_shown: false,
+            audio_ended_shown: [false; 3],
+            capture_error: None,
             meters: [0.0; 3],
             meter_db: [[-60.0; 2]; 3],
             meter_peak_db: [[-60.0; 2]; 3],
@@ -4398,6 +4452,49 @@ mod tests {
         assert_eq!(next_camera_due(t + ms(3), t, ms(200)), t + ms(203));
         // After a long while without pictures, from now, without catching up.
         assert_eq!(next_camera_due(t, t + ms(900), ms(200)), t + ms(1100));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_audio_input_that_fails_during_a_session_is_told() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.system = Some(Input::broken(InputKind::System, "no output"));
+        app.mic = Some(Input::broken(InputKind::Microphone, "unplugged"));
+        let start = Instant::now();
+        while !(input_failed(&app.system) && input_failed(&app.mic)) && start.elapsed() < Duration::from_secs(1) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        app.audio_ended();
+        assert!(app.status.is_none(), "nothing is recorded");
+        // No such window: a session with nothing to capture.
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        app.rec = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: None, replay: true };
+        let told = |app: &mut App| {
+            app.audio_ended();
+            app.status.take().map(|s| s.text)
+        };
+        // There is no output on this computer to miss (`system_devices` is empty).
+        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Mic/Aux: unplugged"));
+        assert_eq!(told(&mut app), None, "once");
+        // A recording started while the replay buffer runs has no microphone either.
+        assert!(app.start_session(&ctx));
+        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Mic/Aux: unplugged"));
+    }
+
+    #[test]
+    fn a_recording_the_capture_cut_short_says_why_once_saved() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        for (error, expected) in [(Some("the screen was rotated"), "La captura se detuvo: the screen was rotated. Grabación guardada en"), (None, "Grabación guardada en")] {
+            let (tx, rx) = mpsc::channel();
+            tx.send(Ok(PathBuf::from("rec.mp4"))).unwrap();
+            (app.rec, app.capture_error) = (RecState::Saving(rx), error.map(str::to_owned));
+            app.poll(&egui::Context::default());
+            let status = app.status.take().expect("a status");
+            assert!(status.text.starts_with(expected) && status.file.is_some(), "{}", status.text);
+        }
     }
 
     #[test]
