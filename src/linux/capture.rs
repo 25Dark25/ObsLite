@@ -28,6 +28,9 @@ type Size = (u32, u32);
 /// How long a capture taking frames on the GPU waits for the first before taking them in memory.
 const NO_GPU_FRAMES: Duration = Duration::from_secs(3);
 
+/// How long an X11 monitor may be missing: while its resolution changes it is for a moment.
+const MONITOR_GONE: Duration = Duration::from_secs(5);
+
 /// On X11 each monitor, read directly; then the portal's source, whose dialog lets the user
 /// choose a screen or window.
 pub fn list_sources() -> Vec<Source> {
@@ -35,7 +38,7 @@ pub fn list_sources() -> Vec<Source> {
         .into_iter()
         .enumerate()
         .map(|(i, m)| Source {
-            id: SourceId::Monitor(i as isize),
+            id: SourceId::Monitor(m.id as isize),
             label: tr!("Pantalla {} ({}×{}) {}", "Display {} ({}×{}) {}", i + 1, m.width, m.height, m.name).trim_end().to_owned(),
         })
         .collect();
@@ -330,7 +333,7 @@ impl Session {
         // The portal's source, or a monitor of this X11 desktop (a window is a Windows source).
         let monitor = match opts.source {
             SourceId::Portal => None,
-            SourceId::Monitor(i) if (i as usize) < x11::monitors().len() => Some(i as usize),
+            SourceId::Monitor(id) if x11::monitors().iter().any(|m| m.id as isize == id) => Some(id as u32),
             SourceId::Monitor(_) | SourceId::Window(_) => return Err(unavailable()),
         };
         gst::init().map_err(|e| e.to_string())?;
@@ -459,18 +462,27 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool, asking: &A
     }
 }
 
-/// Reads the X11 screen's monitor `index` (in `x11::monitors`) until asked to stop, at the
+/// Reads the X11 screen's monitor `id` (see `x11::Monitor`) until asked to stop, at the
 /// session's frame rate: unlike PipeWire, X11 does not say when the picture changes. Without the
-/// preview, a session not recording still reads one picture a second, for screenshots.
-fn screen(index: usize, opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<(), String> {
+/// preview, a session not recording still reads one picture a second, for screenshots. A monitor
+/// that changes its resolution or its place is followed; one that is gone ends the capture after
+/// a few seconds, as it may be only changing.
+fn screen(id: u32, opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<(), String> {
     let mut handler = Handler::new(shared.clone(), opts.record, opts.fps, opts.preview_fps);
-    let mut grabber = x11::Grabber::new(index, opts.cursor)?;
-    let (width, height) = grabber.size();
-    let caps = gst::Caps::builder("video/x-raw")
-        .field("format", if grabber.red_first() { "RGBx" } else { "BGRx" })
-        .field("width", width as i32)
-        .field("height", height as i32)
-        .build();
+    let mut grabber = x11::Grabber::new(id, opts.cursor)?;
+    let caps = |grabber: &x11::Grabber| {
+        let (width, height) = grabber.size();
+        gst::Caps::builder("video/x-raw")
+            .field("format", if grabber.red_first() { "RGBx" } else { "BGRx" })
+            .field("width", width as i32)
+            .field("height", height as i32)
+            .build()
+    };
+    let mut size = grabber.size();
+    let mut frame_caps = caps(&grabber);
+    // When where the monitor is was last looked at, and since when it cannot be read.
+    let mut looked = Instant::now();
+    let mut lost: Option<Instant> = None;
     let interval = Duration::from_secs_f64(1.0 / opts.fps.max(1) as f64);
     let mut next = Instant::now();
     while !stop.load(Ordering::Acquire) {
@@ -479,8 +491,27 @@ fn screen(index: usize, opts: SessionOptions, shared: &Arc<Shared>, stop: &Atomi
             thread::sleep(wait.min(Duration::from_millis(100)));
             continue;
         }
-        let buffer = gst::Buffer::from_mut_slice(grabber.grab()?);
-        handler.on_frame(&gst::Sample::builder().buffer(&buffer).caps(&caps).build())?;
+        // Cheap: two short questions to the X server.
+        let there = if lost.is_some() || looked.elapsed() >= Duration::from_secs(1) {
+            looked = Instant::now();
+            grabber.follow()
+        } else {
+            Ok(())
+        };
+        let pixels = match there.and_then(|()| grabber.grab()) {
+            Ok(pixels) => pixels,
+            Err(e) if lost.get_or_insert_with(Instant::now).elapsed() > MONITOR_GONE => return Err(e),
+            Err(_) => {
+                next = Instant::now() + Duration::from_millis(100);
+                continue;
+            }
+        };
+        lost = None;
+        if size != grabber.size() {
+            (size, frame_caps) = (grabber.size(), caps(&grabber));
+        }
+        let buffer = gst::Buffer::from_mut_slice(pixels);
+        handler.on_frame(&gst::Sample::builder().buffer(&buffer).caps(&frame_caps).build())?;
         // When behind, pictures are skipped, not made up for.
         next = (next + interval).max(Instant::now());
     }
