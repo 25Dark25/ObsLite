@@ -106,8 +106,10 @@ for my $l (@langs) {
         $auto = <<"JS";
 <script>
 // Opens the page in the language the visitor chose before, or else in the first of the
-// browser's languages the site has; English, this page, stays.
+// browser's languages the site has; English, this page, stays. A visitor who comes from another
+// language's page chose English there (also in a new tab, or with storage blocked).
 (function () {
+  if (document.referrer.indexOf(location.origin + "/ObsLite/") === 0) return;
   var pages = $pages, chosen = null;
   try { chosen = localStorage.getItem("obslite-lang"); } catch (e) {}
   var langs = chosen ? [chosen] : (navigator.languages || [navigator.language || ""]);
