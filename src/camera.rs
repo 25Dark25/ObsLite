@@ -381,7 +381,7 @@ impl Drop for Camera {
 /// Which camera mode to use, of `modes` as (width, height, frames per second): one at least 25
 /// fps if there is one (many webcams offer 720p uncompressed at only 10 fps, and compressed at
 /// 30), then the largest up to 1280 wide, which is plenty for an overlay, then the fastest.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub(crate) fn best_mode(modes: impl IntoIterator<Item = (u32, u32, f64)>) -> Option<usize> {
     let rank = |(w, h, fps): (u32, u32, f64)| (fps >= 25.0, u64::from(w) * u64::from(h), (fps * 1000.0) as u64);
     let mut best: Option<(usize, (bool, u64, u64))> = None;

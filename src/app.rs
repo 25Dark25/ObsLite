@@ -3930,7 +3930,14 @@ fn apply_language(
     let font = if language.needs_cjk_font() { cjk_font(language) } else { None };
     let found = font.is_some() || !language.needs_cjk_font();
     if let Some((bytes, index)) = font {
-        fonts.font_data.insert("cjk".into(), Arc::new(egui::FontData::from_blob(bytes, index)));
+        // fontconfig numbers the styles of a variable font in the upper half (Fedora's Noto is
+        // one): taken as the face in the file, there was none, and Obs Lite closed at every start.
+        let mut data = egui::FontData::from_blob(bytes, index & 0xFFFF);
+        if index >> 16 != 0 {
+            // Such a font starts at its thinnest.
+            data.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", 400.0)]);
+        }
+        fonts.font_data.insert("cjk".into(), Arc::new(data));
         for family in fonts.families.values_mut() {
             family.push("cjk".into());
         }
@@ -5809,14 +5816,17 @@ mod tests {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         for language in [Language::Japanese, Language::ChineseSimplified, Language::ChineseTraditional] {
             // Not every machine has one; then the test above covers what happens.
-            let Some(font) = crate::platform::sys::cjk_font(language) else { continue };
-            let ctx = egui::Context::default();
-            assert_eq!(apply_language(&ctx, Some(language), None, |_| Some(font)), None);
-            // Fonts change at the next pass.
-            ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
-            let font_id = FontId::proportional(14.0);
-            assert!(ctx.fonts_mut(|f| f.has_glyphs(&font_id, language.name())), "{language:?}");
-            assert!(ctx.fonts_mut(|f| f.has_glyphs(&font_id, tr!("Ajustes", "Settings"))), "{language:?}");
+            let Some((font, face)) = crate::platform::sys::cjk_font(language) else { continue };
+            // Also with the number of a style, as fontconfig gives with a variable font.
+            for index in [face, face | 4 << 16] {
+                let ctx = egui::Context::default();
+                assert_eq!(apply_language(&ctx, Some(language), None, |_| Some((font.clone(), index))), None);
+                // Fonts change at the next pass.
+                ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+                let font_id = FontId::proportional(14.0);
+                assert!(ctx.fonts_mut(|f| f.has_glyphs(&font_id, language.name())), "{language:?}");
+                assert!(ctx.fonts_mut(|f| f.has_glyphs(&font_id, tr!("Ajustes", "Settings"))), "{language:?}");
+            }
         }
         i18n::set(Language::Spanish);
     }

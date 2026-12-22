@@ -169,7 +169,7 @@ cargo test --locked
 | `app::titles_have_a_font_with_or_without_the_systems` | On Windows the system's Segoe UI is found and drawn first, with Segoe UI Semibold for titles; elsewhere, or without it, titles use the bundled font. Either way the title font exists and draws the language's letters. |
 | `app::sizes_read_as_the_file_manager_shows_them` | Sizes in the status bar are 1024-based as in the file manager: MB below 1 GB, then GB, then TB from 1024 GB, with one decimal below 10 of each, so a recording of a still screen does not read 0 MB. |
 | `app::clickable_texts_show_the_pointing_hand` | The status bar's new-version link, a saved file's text and its *Show in folder* link, and *Report a bug* in Settings show the pointing hand under the pointer; a plain text such as the CPU keeps the text cursor. |
-| `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn (skipped for a language whose font is missing). On Windows the font is the system file mapped into memory, not read into it. |
+| `app::the_system_font_draws_chinese_and_japanese` | Where the system has the font, the language names and texts can be drawn, also when the font comes with the number of a style of a variable one (skipped for a language whose font is missing). On Windows the font is the system file mapped into memory, not read into it. |
 | `linux::encoder::a_file_still_being_written_is_waited_for` | Linux: finishing a file waits for as long as it grows, even past the time it waits with nothing written, and gives up after that time when nothing more is written. |
 | `linux::encoder::audio_times_keep_counting_past_a_hundred_hours` | Linux only: audio times are right past 106.75 hours, where nanoseconds counted in 64 bits overflowed and every later sound was dropped. |
 | `linux::encoder::stretch_fills_the_frame_as_the_resize_does` | Linux only: a frame stretched into the wider canvas matches the bilinear resize of the same picture, and a region stretches from where it starts. |
@@ -1868,6 +1868,8 @@ not recording: tested by CI only, no Linux PC at hand.
 | Check | Result |
 |---|---|
 | Unit test `the_gate_lets_through_pictures_at_least_its_gap_apart` | A camera at 30 fps: all 30 a second with no gap, 10 with a 100 ms gap (preview at 5 fps), all 30 again once recording |
+| Unit test `the_best_mode_of_a_camera_is_asked_for` | Of a webcam's modes, the largest up to 1280 wide at 25 fps or more, as JPEG only if it can be decoded and is better; modes on the GPU or of no stated size are left out |
+| Unit test `nvenc_takes_rgb_only_where_the_colours_come_out_right` | NVENC gets NV12 before GStreamer 1.26, which marked a video made from RGB as RGB |
 | Unit test `without_a_recording_camera_pictures_are_needed_twice_per_preview_picture` | Half the preview's interval apart, none apart while recording or before the window says |
 | Windows tests and clippy | 204 passed (five ignored); clippy clean. Windows does not use the gap |
 | CI on Ubuntu (Rust 1.95 and stable) | Tests and clippy pass |

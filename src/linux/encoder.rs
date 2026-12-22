@@ -926,14 +926,19 @@ fn to_packet(sample: &gst::Sample) -> Option<Packet> {
 /// H.264 encoders, hardware first: the factory, the raw format it is given (VA-API only takes
 /// NV12, OpenH264 only I420) and a launch fragment named `enc`.
 fn h264_candidates(bitrate: u32, fps: u32) -> [(&'static str, &'static str, String); 5] {
+    h264_candidates_with(gst::version(), bitrate, fps)
+}
+
+fn h264_candidates_with(gstreamer: (u32, u32, u32, u32), bitrate: u32, fps: u32) -> [(&'static str, &'static str, String); 5] {
     let kbps = (bitrate / 1000).max(1);
     // A keyframe every 2 s: where a replay or a new recording can start.
     let gop = fps * 2;
     [
         ("vah264enc", "NV12", format!("vah264enc name=enc bitrate={kbps} key-int-max={gop} b-frames=0")),
         ("vah264lpenc", "NV12", format!("vah264lpenc name=enc bitrate={kbps} key-int-max={gop} b-frames=0")),
-        // NVENC converts RGB itself, on the GPU: no conversion on the CPU at all.
-        ("nvh264enc", "BGRA", format!("nvh264enc name=enc bitrate={kbps} gop-size={gop} bframes=0")),
+        // NVENC converts RGB itself, on the GPU: no conversion on the CPU at all. Before 1.26,
+        // GStreamer marked such a video as RGB, and players showed its colours wrong.
+        ("nvh264enc", if gstreamer < (1, 26, 0, 0) { "NV12" } else { "BGRA" }, format!("nvh264enc name=enc bitrate={kbps} gop-size={gop} bframes=0")),
         ("x264enc", "I420", format!("x264enc name=enc bitrate={kbps} key-int-max={gop} tune=zerolatency speed-preset=veryfast")),
         ("openh264enc", "I420", format!("openh264enc name=enc bitrate={bitrate} gop-size={gop} complexity=low")),
     ]
@@ -1584,6 +1589,12 @@ mod tests {
             let caps = gst::Caps::builder("video/x-raw").field("format", format).build();
             assert!(found.can_sink_any_caps(&caps), "{factory} does not take {format}");
         }
+    }
+
+    #[test]
+    fn nvenc_takes_rgb_only_where_the_colours_come_out_right() {
+        let format = |gstreamer| h264_candidates_with(gstreamer, 2_000_000, 30).into_iter().find(|(name, ..)| *name == "nvh264enc").unwrap().1;
+        assert_eq!((format((1, 24, 13, 0)), format((1, 26, 0, 0)), format((1, 28, 1, 0))), ("NV12", "BGRA", "BGRA"));
     }
 
     #[test]
