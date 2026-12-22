@@ -140,6 +140,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a row) no longer gives both the same hardware encoder on Windows. The one turned off could end
   the new recording after its first moments. The same after an encoder that hung: the next recording
   got it again.
+- Windows: while a game keeps the graphics card so busy that a picture takes more than about
+  50 ms to be converted, the recording shows the last picture for longer. It could show an older
+  or a half-drawn one for a moment.
 
 ## [0.9.13] - 2026-12-19
 
