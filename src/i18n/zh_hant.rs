@@ -18,6 +18,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Recovered the interrupted recording '{}'", "已復原中斷的錄影「{}」"),
     ("The camera stopped: {}", "攝影機已停止：{}"),
     ("No sound from {}: {}", "{} 沒有聲音：{}"),
+    ("Sound from {} is back.", "{} 的聲音已恢復。"),
+    ("The camera works again.", "攝影機已恢復運作。"),
     ("Capture stopped: {}. Recording saved to '{}'", "擷取已停止：{}。錄影已儲存至「{}」"),
     ("Could not capture the source: {}", "無法擷取來源：{}"),
     ("Cannot use the recording path: {}", "無法使用錄影路徑：{}"),

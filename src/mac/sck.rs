@@ -86,8 +86,11 @@ fn call(start: impl FnOnce(&block2::DynBlock<dyn Fn(*mut NSError)>)) -> Result<(
     rx.recv_timeout(ANSWER_WAIT).unwrap_or_else(|_| Err(tr!("ScreenCaptureKit no respondió", "ScreenCaptureKit did not answer").to_owned()))
 }
 
+/// `SCStreamErrorUserStopped`: *Stop Sharing* in macOS' own menu.
+const USER_STOPPED: isize = -3817;
+
 type OnSample = Box<dyn Fn(&CMSampleBuffer, SCStreamOutputType) + Send + Sync>;
-type OnStop = Box<dyn Fn(String) + Send + Sync>;
+type OnStop = Box<dyn Fn(String, bool) + Send + Sync>;
 
 pub struct Handlers {
     on_sample: OnSample,
@@ -113,7 +116,7 @@ define_class!(
     unsafe impl SCStreamDelegate for Output {
         #[unsafe(method(stream:didStopWithError:))]
         fn did_stop(&self, _stream: &SCStream, error: &NSError) {
-            (self.ivars().on_stop)(error_text(error));
+            (self.ivars().on_stop)(error_text(error), error.code() == USER_STOPPED);
         }
     }
 );
@@ -135,20 +138,20 @@ pub struct Stream {
 impl Stream {
     /// Starts capturing what `filter` shows, as `config` says, with samples of the `kinds` going
     /// to `on_sample` (on a queue of ScreenCaptureKit's) and why it stopped by itself (a window
-    /// closed, the permission taken back) to `on_stop`.
+    /// closed, the permission taken back) to `on_stop`, with whether the user stopped it.
     pub fn start(
         filter: &SCContentFilter,
         config: &SCStreamConfiguration,
         kinds: &[SCStreamOutputType],
         on_sample: impl Fn(&CMSampleBuffer, SCStreamOutputType) + Send + Sync + 'static,
-        on_stop: impl Fn(String) + Send + Sync + 'static,
+        on_stop: impl Fn(String, bool) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let on_stop = {
             let stopped = stopped.clone();
-            move |why: String| {
+            move |why: String, by_user: bool| {
                 stopped.store(true, std::sync::atomic::Ordering::Release);
-                on_stop(why);
+                on_stop(why, by_user);
             }
         };
         let output = Output::new(Handlers { on_sample: Box::new(on_sample), on_stop: Box::new(on_stop) });

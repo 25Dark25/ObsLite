@@ -709,26 +709,31 @@ impl App {
         self.camera.as_ref().filter(|c| !c.shared.ended()).and(self.config.camera.as_ref()).map(|c| c.place)
     }
 
-    /// A camera that stopped by itself (unplugged, say): its picture leaves a recording going on,
-    /// and the user is told once.
+    /// A camera that stopped by itself (unplugged, say): its picture leaves a recording going on
+    /// until it sends one again, and the user is told of both.
     fn camera_ended(&mut self) {
         let Some(camera) = &self.camera else { return };
-        if !camera.shared.ended() || self.camera_ended_shown {
-            return;
-        }
-        self.camera_ended_shown = true;
-        *camera.shared.sink.lock().unwrap() = None;
-        let error = camera.shared.error.lock().unwrap().clone().unwrap_or_default();
-        if let Some(session) = self.active_session()
+        let ended = camera.shared.ended();
+        // On every pass: a camera can be back and gone again between two, leaving a picture.
+        if ended
+            && let Some(session) = self.active_session()
             && let Some(encoder) = session.shared.encoder.lock().unwrap().as_ref()
         {
             encoder.clear_overlay();
         }
+        if ended == self.camera_ended_shown {
+            return;
+        }
+        self.camera_ended_shown = ended;
+        if !ended {
+            return self.set_status(tr!("La cámara vuelve a funcionar.", "The camera works again."), None, false);
+        }
+        let error = camera.shared.error.lock().unwrap().clone().unwrap_or_default();
         self.set_status(tr!("La cámara se detuvo: {}", "The camera stopped: {}", error), None, true);
     }
 
     /// An audio input that failed while its sound was wanted, in a recording or the replay buffer:
-    /// they go on without it, and the user is told once.
+    /// they go on without it until it works again, and the user is told of both.
     fn audio_ended(&mut self) {
         if !self.is_session_active() {
             return;
@@ -736,17 +741,19 @@ impl App {
         let names = [tr!("Audio del escritorio", "Desktop Audio"), "Mic/Aux", self.config.app_audio.as_deref().unwrap_or_default()];
         let mut told = Vec::new();
         for (i, input) in [&self.system, &self.mic, &self.app_audio].into_iter().enumerate() {
-            // Desktop audio is on by default: a computer with no output has none to miss.
-            let missed = i != 0 || !self.system_devices.is_empty();
-            if let Some(e) = input.as_ref().and_then(|input| input.shared.error())
-                && missed
-                && !std::mem::replace(&mut self.audio_ended_shown[i], true)
-            {
-                told.push(tr!("Sin sonido de {}: {}", "No sound from {}: {}", names[i], e));
+            // Desktop audio is on by default: a computer with no output has none to miss (macOS has
+            // no list of them). One told as failed is not back because its device is gone.
+            let missed = i != 0 || cfg!(target_os = "macos") || !self.system_devices.is_empty() || self.audio_ended_shown[i];
+            let error = input.as_ref().and_then(|input| input.shared.error()).filter(|_| missed);
+            let shown = std::mem::replace(&mut self.audio_ended_shown[i], error.is_some());
+            match error {
+                Some(e) if !shown => told.push(failed(tr!("Sin sonido de {}: {}", "No sound from {}: {}", names[i], e))),
+                None if shown => told.push(Status { text: tr!("Vuelve el sonido de {}.", "Sound from {} is back.", names[i]), file: None, error: false }),
+                _ => {}
             }
         }
-        for text in told {
-            self.announce(failed(text));
+        for status in told {
+            self.announce(status);
         }
     }
 
@@ -4558,6 +4565,15 @@ mod tests {
         // A recording started while the replay buffer runs has no microphone either.
         assert!(app.start_session(&ctx));
         assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Mic/Aux: unplugged"));
+        // Plugged in again.
+        app.mic = Some(Input::idle(InputKind::Microphone));
+        assert_eq!(told(&mut app).as_deref(), Some("Vuelve el sonido de Mic/Aux."));
+        assert_eq!(told(&mut app), None, "once");
+        // The only output is unplugged, and then Settings is opened, which lists the devices again.
+        app.system_devices = vec![audio::Device { id: "usb".into(), name: "USB".into() }];
+        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Audio del escritorio: no output"));
+        app.system_devices.clear();
+        assert_eq!(told(&mut app), None, "it is not back");
     }
 
     #[test]
@@ -4615,6 +4631,12 @@ mod tests {
         assert!(app.overlay().is_none(), "screenshots and new recordings would still get the camera");
         let status = app.status.as_ref().expect("a status");
         assert!(status.text.contains("unplugged"), "status: {}", status.text);
+        // Plugged in again: it sends pictures.
+        app.camera.as_ref().unwrap().shared.deliver(CameraFrame { width: 2, height: 2, bgra: vec![0; 16] }, None);
+        app.poll(&ctx);
+        assert!(app.overlay().is_some());
+        let status = app.status.as_ref().expect("a status");
+        assert!(!status.error && status.text == "La cámara vuelve a funcionar.", "status: {}", status.text);
     }
 
     #[test]

@@ -215,6 +215,7 @@ fn run_queue(queue: AudioQueueRef, uid: &str, channels: u32, mic: &Mic) -> Resul
     if status != 0 {
         return Err(format!("{} ({status})", tr!("no se pudo abrir el micrófono", "could not open the microphone")).into());
     }
+    mic.shared.opened();
     while !mic.shared.stopped() {
         std::thread::sleep(Duration::from_millis(50));
         if quiet_for(mic.start, &mic.last) > SILENT_AFTER {
@@ -304,7 +305,7 @@ fn desktop(kind: InputKind, shared: &InputShared) -> Result<(), Box<dyn Error>> 
     }
     let start = Instant::now();
     let last = Arc::new(AtomicU64::new(0));
-    let failed: Arc<Mutex<Option<String>>> = Arc::default();
+    let stopped: Arc<Mutex<Option<(String, bool)>>> = Arc::default();
     // The samples go to the input from ScreenCaptureKit's queue, while this thread waits.
     let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(64);
     let on_sample = {
@@ -320,14 +321,16 @@ fn desktop(kind: InputKind, shared: &InputShared) -> Result<(), Box<dyn Error>> 
         }
     };
     let on_stop = {
-        let failed = failed.clone();
-        move |why: String| *failed.lock().unwrap() = Some(why)
+        let stopped = stopped.clone();
+        move |why: String, by_user: bool| *stopped.lock().unwrap() = Some((why, by_user))
     };
     // The picture is asked for too: a stream with no output for it complains at every frame.
     let stream = sck::Stream::start(&filter, &config, &[SCStreamOutputType::Screen, SCStreamOutputType::Audio], on_sample, on_stop)?;
+    shared.opened();
     while !shared.stopped() {
-        if let Some(why) = failed.lock().unwrap().take() {
-            return Err(why.into());
+        if let Some((why, by_user)) = stopped.lock().unwrap().take() {
+            // Not an error when the user stopped it: it must not be started again.
+            return if by_user { Ok(()) } else { Err(why.into()) };
         }
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(samples) => shared.deliver(samples),

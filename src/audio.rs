@@ -36,6 +36,10 @@ const CUSHION: usize = SAMPLE_RATE as usize * CHANNELS / 100; // 10 ms
 const HOLD: f32 = 0.05;
 /// How long the limiter then takes to give back most of the volume it took (time constant).
 const RELEASE: f32 = 0.2;
+/// How long an input that failed while recorded waits before it is opened again, and how long it
+/// must then have worked to count as back.
+const RETRY: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 5000 });
+const WORKING: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1000 });
 /// How long the mixer reports limiting after it last happened, so the UI can show it.
 const LIMITING_HOLD: Duration = Duration::from_millis(1500);
 
@@ -66,12 +70,22 @@ pub struct InputShared {
     /// Whether the meters are on screen: when not, sound starting does not wake the window.
     shown: AtomicBool,
     stop: AtomicBool,
+    /// A mixer reads it: opened again if it fails (see `Input::start_with`).
+    recorded: AtomicBool,
     buffer: Mutex<VecDeque<f32>>,
-    error: Mutex<Option<String>>,
+    failure: Mutex<Failure>,
     /// Only used by the capture thread; kept while noise suppression is on.
     denoiser: Mutex<Option<Denoiser>>,
     /// Woken when the input starts to make sound, so a silent, idle UI can repaint rarely.
     repaint: Option<eframe::egui::Context>,
+}
+
+/// Why an input failed, until it works again.
+#[derive(Default)]
+struct Failure {
+    why: Option<String>,
+    /// When its stream was last opened, unless it failed since.
+    opened: Option<Instant>,
 }
 
 impl InputShared {
@@ -84,8 +98,9 @@ impl InputShared {
             denoise: AtomicBool::new(false),
             shown: AtomicBool::new(true),
             stop: AtomicBool::new(false),
+            recorded: AtomicBool::new(false),
             buffer: Mutex::new(VecDeque::with_capacity(MAX_BUFFERED)),
-            error: Mutex::new(None),
+            failure: Mutex::default(),
             denoiser: Mutex::new(None),
             repaint,
         }
@@ -112,8 +127,19 @@ impl InputShared {
         (f32::from_bits(self.peak_l.load(Ordering::Relaxed)), f32::from_bits(self.peak_r.load(Ordering::Relaxed)))
     }
 
+    /// Why it does not work now. One opened again must have worked for a moment: a device that
+    /// opens and fails at once would otherwise be told as back, and as failed, over and over.
     pub fn error(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        let mut failure = self.failure.lock().unwrap();
+        if failure.opened.is_some_and(|at| at.elapsed() >= WORKING) {
+            failure.why = None;
+        }
+        failure.why.clone()
+    }
+
+    /// The capture's stream runs.
+    pub(crate) fn opened(&self) {
+        self.failure.lock().unwrap().opened = Some(Instant::now());
     }
 
     /// Whether the capture thread should stop.
@@ -180,13 +206,16 @@ impl Input {
         })
     }
 
-    /// Runs the capture on its own thread; tests supply an input without opening a device.
+    /// Runs the capture on its own thread; tests supply an input without opening a device. One that
+    /// fails while it is recorded is started again every `RETRY`: a microphone plugged back in is
+    /// heard again in the same recording. Otherwise the next recording starts it again. One that
+    /// ends without an error is not: the user stopped it.
     fn start_with(
         kind: InputKind,
         device_id: Option<String>,
         gain: f32,
         repaint: Option<eframe::egui::Context>,
-        capture: impl FnOnce(&InputShared) -> Result<(), String> + Send + 'static,
+        capture: impl Fn(&InputShared) -> Result<(), String> + Send + 'static,
     ) -> Self {
         let shared = Arc::new(InputShared::new(gain, repaint));
         let thread = thread::Builder::new()
@@ -194,14 +223,26 @@ impl Input {
             .spawn({
                 let shared = shared.clone();
                 move || {
-                    let result = capture(&shared);
-                    if !shared.stopped() {
+                    loop {
+                        let result = capture(&shared);
+                        shared.silent();
+                        if shared.stopped() {
+                            break;
+                        }
+                        let ended = result.is_ok();
                         let why = result.err().unwrap_or_else(|| {
                             tr!("la entrada de audio dejó de enviar sonido", "the audio input stopped sending sound").to_owned()
                         });
-                        *shared.error.lock().unwrap() = Some(why);
+                        *shared.failure.lock().unwrap() = Failure { why: Some(why), opened: None };
+                        // Dropping the input wakes it.
+                        let failed = Instant::now();
+                        while !shared.stopped() && (ended || failed.elapsed() < RETRY || !shared.recorded.load(Ordering::Relaxed)) {
+                            thread::park_timeout(RETRY);
+                        }
+                        if shared.stopped() {
+                            break;
+                        }
                     }
-                    shared.silent();
                 }
             })
             .expect("spawn audio thread");
@@ -226,7 +267,7 @@ impl Input {
     #[cfg(windows)]
     pub(crate) fn broken(kind: InputKind, error: &str) -> Self {
         let error = error.to_owned();
-        Self::start_with(kind, None, 1.0, None, |_| Err(error))
+        Self::start_with(kind, None, 1.0, None, move |_| Err(error.clone()))
     }
 }
 
@@ -234,6 +275,7 @@ impl Drop for Input {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
+            t.thread().unpark();
             let _ = t.join();
         }
     }
@@ -275,6 +317,7 @@ impl Denoiser {
 /// Mixes the given inputs into 16-bit PCM following the recording clock.
 pub struct Mixer {
     stop: Arc<AtomicBool>,
+    inputs: Vec<Arc<InputShared>>,
     /// When the inputs last added up to more than full scale.
     limited_at: Arc<Mutex<Option<Instant>>>,
     thread: Option<JoinHandle<()>>,
@@ -291,6 +334,8 @@ impl Mixer {
         clock: Arc<Clock>,
         mut sink: impl FnMut(u8, Vec<u8>) + Send + 'static,
     ) -> Self {
+        let recorded: Vec<_> = inputs.clone();
+        recorded.iter().for_each(|i| i.recorded.store(true, Ordering::Relaxed));
         let stop = Arc::new(AtomicBool::new(false));
         let limited_at: Arc<Mutex<Option<Instant>>> = Arc::default();
         let thread = thread::Builder::new()
@@ -335,7 +380,7 @@ impl Mixer {
                 }
             })
             .expect("spawn mixer thread");
-        Self { stop, limited_at, thread: Some(thread) }
+        Self { stop, inputs: recorded, limited_at, thread: Some(thread) }
     }
 
     /// Whether the inputs went over full scale in the last moments, so the limiter is lowering
@@ -347,6 +392,7 @@ impl Mixer {
 
 impl Drop for Mixer {
     fn drop(&mut self) {
+        self.inputs.iter().for_each(|i| i.recorded.store(false, Ordering::Relaxed));
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -498,15 +544,23 @@ mod tests {
         Arc::new(input)
     }
 
+    /// Waits up to a second for `done`.
+    fn wait_for(done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() && start.elapsed() < Duration::from_secs(1) {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn an_ended_input_leaves_both_meters_silent() {
         for fails in [false, true] {
-            let mut input = Input::start_with(InputKind::Microphone, None, 1.0, None, move |shared| {
+            let input = Input::start_with(InputKind::Microphone, None, 1.0, None, move |shared| {
                 shared.deliver(vec![0.5, -0.75]);
                 assert_eq!(shared.stereo_peaks(), (0.5, 0.75));
                 if fails { Err("device disconnected".into()) } else { Ok(()) }
             });
-            input.thread.take().unwrap().join().unwrap();
+            wait_for(|| input.shared.error().is_some());
             assert_eq!(input.shared.stereo_peaks(), (0.0, 0.0), "frozen meters after capture ended (error: {fails})");
             if fails {
                 assert_eq!(input.shared.error().as_deref(), Some("device disconnected"));
@@ -517,10 +571,56 @@ mod tests {
     }
 
     #[test]
+    fn an_input_that_fails_comes_back_while_it_is_recorded() {
+        // Unplugged at first; from the third time on it works.
+        let times = Arc::new(AtomicU32::new(0));
+        let input = Input::start_with(InputKind::Microphone, None, 1.0, None, {
+            let times = times.clone();
+            move |shared| {
+                if times.fetch_add(1, Ordering::Relaxed) < 2 {
+                    return Err("unplugged".into());
+                }
+                shared.opened();
+                while !shared.stopped() {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Ok(())
+            }
+        });
+        thread::sleep(RETRY * 3);
+        assert_eq!(times.load(Ordering::Relaxed), 1, "opened again with nothing recording it");
+        let (ready, clock) = (Arc::new(AtomicBool::new(false)), Arc::new(Clock::new()));
+        let mixer = Mixer::start(vec![input.shared.clone()], false, ready, clock, |_, _| {});
+        assert_eq!(input.shared.error().as_deref(), Some("unplugged"));
+        wait_for(|| input.shared.error().is_none());
+        assert_eq!((input.shared.error(), times.load(Ordering::Relaxed)), (None, 3));
+        drop(mixer);
+        // Removing it, working or waiting to try again, takes no time.
+        for input in [input, Input::start_with(InputKind::Microphone, None, 1.0, None, |_| Err("gone".into()))] {
+            let removed = Instant::now();
+            drop(input);
+            assert!(removed.elapsed() < Duration::from_millis(40));
+        }
+    }
+
+    #[test]
+    fn an_input_that_opens_and_fails_at_once_is_not_told_as_back() {
+        let input = Input::start_with(InputKind::Microphone, None, 1.0, None, |shared| {
+            shared.opened();
+            Err("busy".into())
+        });
+        let _mixer = Mixer::start(vec![input.shared.clone()], false, Arc::default(), Arc::new(Clock::new()), |_, _| {});
+        wait_for(|| input.shared.error().is_some());
+        for _ in 0..60 {
+            assert!(input.shared.error().is_some());
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
     fn an_unexpected_clean_audio_exit_is_reported_for_retry() {
-        // A Linux appsink reaching EOS returns Ok, but this is a dead input, not silence.
-        let mut input = Input::start_with(InputKind::Microphone, None, 1.0, None, |_| Ok(()));
-        input.thread.take().unwrap().join().unwrap();
+        let input = Input::start_with(InputKind::Microphone, None, 1.0, None, |_| Ok(()));
+        wait_for(|| input.shared.error().is_some());
         assert!(input.shared.error().is_some(), "Settings and the next recording would never retry this input");
     }
 

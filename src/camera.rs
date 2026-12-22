@@ -216,6 +216,9 @@ pub struct Camera {
     ended: Receiver<()>,
 }
 
+/// How long a camera that stopped while recorded waits before it is opened again.
+const RETRY: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 5000 });
+
 /// How long removing a camera waits for it to close. It closes within a picture or two, but a
 /// driver that stops sending pictures without an error leaves it waiting for the next one.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -226,9 +229,11 @@ impl Camera {
         Self::start_with(move |shared, repaint| crate::platform::camera::capture(&device, shared, repaint), opened, repaint)
     }
 
-    /// Runs `capture` on a thread of its own: it delivers pictures until it is stopped.
+    /// Runs `capture` on a thread of its own: it delivers pictures until it is stopped. If it ends
+    /// by itself while it is recorded, it is started again every `RETRY`, so a camera plugged back
+    /// in is seen again in the same recording; otherwise the next recording starts it again.
     pub(crate) fn start_with(
-        capture: impl FnOnce(&CameraShared, Option<&eframe::egui::Context>) -> Result<(), String> + Send + 'static,
+        capture: impl Fn(&CameraShared, Option<&eframe::egui::Context>) -> Result<(), String> + Send + 'static,
         opened: bool,
         repaint: Option<eframe::egui::Context>,
     ) -> Self {
@@ -251,11 +256,24 @@ impl Camera {
                 let shared = shared.clone();
                 move || {
                     let _still_running = still_running;
-                    let result = capture(&shared, repaint.as_ref());
-                    if !shared.stopped() {
+                    loop {
+                        let result = capture(&shared, repaint.as_ref());
+                        if shared.stopped() {
+                            break;
+                        }
                         // Unplugged, access taken away, or the stream ended: no picture to keep.
                         let why = result.err().unwrap_or_else(|| tr!("la cámara dejó de enviar imágenes", "the camera stopped sending pictures").to_owned());
                         shared.end(why, repaint.as_ref());
+                        // Not one the user did not allow (`opened`): it would be asked for again.
+                        let ended = Instant::now();
+                        let again = || shared.opened.load(Ordering::Relaxed) && shared.sink.lock().unwrap().is_some();
+                        // Dropping the camera wakes it.
+                        while !shared.stopped() && (ended.elapsed() < RETRY || !again()) {
+                            thread::park_timeout(RETRY);
+                        }
+                        if shared.stopped() {
+                            break;
+                        }
                     }
                 }
             })
@@ -297,7 +315,7 @@ impl CameraShared {
         Duration::from_nanos(self.picture_gap.load(Ordering::Relaxed))
     }
 
-    /// The camera stopped by itself; `error` says why.
+    /// The camera stopped by itself; `error` says why, until it sends a picture again.
     pub fn ended(&self) -> bool {
         self.error.lock().unwrap().is_some()
     }
@@ -315,6 +333,8 @@ impl CameraShared {
     /// of the picture it replaces when nothing else holds them any more, for the next picture to
     /// be copied into: a new buffer of a picture's size for each one cost as much as the copy.
     pub(crate) fn deliver(&self, frame: CameraFrame, repaint: Option<&eframe::egui::Context>) -> Option<Vec<u8>> {
+        // Before the picture is drawn: one that is back is not taken off the recording.
+        self.error.lock().unwrap().take();
         if let Some(sink) = self.sink.lock().unwrap().as_ref() {
             sink(&frame);
         }
@@ -337,6 +357,9 @@ impl Drop for Camera {
         self.shared.stop.store(true, Ordering::Relaxed);
         // Nothing more from it goes into a recording, even if its thread lingers.
         *self.shared.sink.lock().unwrap() = None;
+        if let Some(t) = &self.thread {
+            t.thread().unpark();
+        }
         // Waited for, so that it can be opened again at once; but not for long. A camera still
         // waiting for the user's answer, or stuck in its driver, is left to end by itself: waiting
         // for it froze the window, until the user answered or for good.
@@ -398,6 +421,40 @@ mod tests {
         assert_eq!(shared.picture_gap(), Duration::ZERO, "while recording, all of them");
         *shared.sink.lock().unwrap() = None;
         assert_eq!(shared.picture_gap(), Duration::from_millis(100));
+    }
+
+    #[test]
+    fn a_camera_that_stopped_comes_back_while_it_is_recorded() {
+        for allowed in [true, false] {
+            let times = Arc::new(AtomicU64::new(0));
+            let camera = Camera::start_with(
+                {
+                    let times = times.clone();
+                    move |shared, _| {
+                        if times.fetch_add(1, Ordering::Relaxed) == 0 {
+                            return Err("unplugged".into());
+                        }
+                        while !shared.stopped() {
+                            shared.deliver(CameraFrame { width: 2, height: 2, bgra: vec![0; 16] }, None);
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Ok(())
+                    }
+                },
+                allowed,
+                None,
+            );
+            thread::sleep(RETRY * 3);
+            assert!(camera.shared.ended() && times.load(Ordering::Relaxed) == 1, "opened again with nothing recording it");
+            let drawn = Arc::new(AtomicU64::new(0));
+            *camera.shared.sink.lock().unwrap() = Some(Box::new({
+                let drawn = drawn.clone();
+                move |_| _ = drawn.fetch_add(1, Ordering::Relaxed)
+            }));
+            wait_for(|| drawn.load(Ordering::Relaxed) > 0 || !allowed && times.load(Ordering::Relaxed) > 1);
+            // One the user did not allow is not asked for again.
+            assert_eq!((camera.shared.ended(), drawn.load(Ordering::Relaxed) > 0), (!allowed, allowed));
+        }
     }
 
     #[test]
@@ -533,7 +590,7 @@ mod tests {
             let camera = Camera::start_with(
                 move |shared, repaint| {
                     shared.deliver(picture(), repaint);
-                    result
+                    result.clone()
                 },
                 true,
                 None,

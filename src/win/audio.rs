@@ -129,6 +129,7 @@ fn stream(kind: InputKind, device_id: Option<&str>, shared: &InputShared, follow
     let capture = client.get_audiocaptureclient()?;
     client.start_stream()?;
     *opened = true;
+    shared.opened();
 
     let mut raw: VecDeque<u8> = VecDeque::new();
     let mut checked = Instant::now();
