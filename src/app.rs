@@ -624,13 +624,32 @@ impl App {
         }
     }
 
+    /// The process whose audio is captured now as the configured application's.
+    fn captured_app(&self) -> Option<u32> {
+        self.app_audio.as_ref().and_then(|a| match a.kind {
+            InputKind::Application(pid) => Some(pid),
+            _ => None,
+        })
+    }
+
+    /// The process of the configured application, if it is running. The one captured, while it
+    /// runs: closed to the notification area or on another desktop it has no window to list but
+    /// plays on, and without its channel its sound would go into desktop audio; and a second copy
+    /// of the program is not taken for it.
+    fn running_app(&self) -> Option<u32> {
+        let exe = self.config.app_audio.as_deref()?;
+        self.captured_app()
+            .filter(|&pid| capture::app_running(pid, exe))
+            .or_else(|| capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)).map(|a| a.pid))
+    }
+
     /// Captures the configured application's audio, if that application is running now.
     fn start_app_audio(&mut self) {
-        self.app_audio = None;
-        let Some(exe) = &self.config.app_audio else { return };
-        let Some(app) = capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)) else { return };
-        let (_, _, gain) = self.channel(InputKind::Application(app.pid));
-        self.app_audio = Some(Input::start(InputKind::Application(app.pid), None, gain, Some(self.ctx.clone())));
+        let running = self.running_app();
+        self.app_audio = None; // release the capture before starting it again
+        let Some(kind) = running.map(InputKind::Application) else { return };
+        let (_, _, gain) = self.channel(kind);
+        self.app_audio = Some(Input::start(kind, None, gain, Some(self.ctx.clone())));
     }
 
     /// Restarts the application's capture and, when that changes what desktop audio has to
@@ -938,20 +957,8 @@ impl App {
 
         // The application may have started, restarted or exited since, and a device that failed
         // (unplugged) may be back.
-        if let Some(exe) = &self.config.app_audio {
-            let captured = self.app_audio.as_ref().and_then(|a| match a.kind {
-                InputKind::Application(pid) => Some(pid),
-                _ => None,
-            });
-            // The one captured, while it runs: closed to the notification area or on another
-            // desktop it has no window to list but plays on, and without its channel its sound
-            // would go into desktop audio; and a second copy of the program is not taken for it.
-            let running = captured
-                .filter(|&pid| capture::app_running(pid, exe))
-                .or_else(|| capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)).map(|a| a.pid));
-            if app_audio_stale(captured, running, input_failed(&self.app_audio)) {
-                self.restart_app_audio();
-            }
+        if self.config.app_audio.is_some() && app_audio_stale(self.captured_app(), self.running_app(), input_failed(&self.app_audio)) {
+            self.restart_app_audio();
         }
         // A chosen device may have been plugged in or out since the lists were made: one that is
         // back is used again, and one that is gone gives way to the default device. Inputs on the
@@ -4421,6 +4428,9 @@ mod tests {
         app.selected = Some(SourceId::Window(0));
         app.start_session(&ctx);
         assert_eq!(app.app_audio.as_ref().map(|a| a.kind), Some(InputKind::Application(pid)), "its channel was dropped");
+        // Nor when its capture is started again, as after an error.
+        app.restart_app_audio();
+        assert_eq!(app.captured_app(), Some(pid), "dropped when started again");
         // Another program in that process id now: the application did exit.
         app.config.app_audio = Some("exited.exe".into());
         (app.rec, app.selected) = (RecState::Idle, Some(SourceId::Window(0)));
