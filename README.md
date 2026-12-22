@@ -28,9 +28,9 @@ follows OBS Studio, so OBS users find everything where they expect it.
 [Security](#security) ·
 [License](#license)
 
-![Obs Lite recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer](docs/images/main-window.png)
+<img src="docs/images/main-window.png" alt="Obs Lite recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer" width="838">
 
-![Start Recording, a few seconds of recording, Stop Recording and the saved file](docs/images/record.gif)
+<img src="docs/images/record.webp" alt="Start Recording, a few seconds of recording, Stop Recording and the saved file" width="838">
 
 | Windows | Idle (preview + audio) | Recording 1080p60 + audio |
 |---|---|---|
