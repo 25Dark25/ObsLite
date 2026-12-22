@@ -275,6 +275,10 @@ pub struct App {
     settings_error: Option<String>,
     /// The camera stopping by itself has been dealt with (see `camera_ended`).
     camera_ended_shown: bool,
+    /// The same for the audio inputs, in the mixer's order (see `audio_ended`).
+    audio_ended_shown: [bool; 3],
+    /// Why the capture ended by itself, for when the recording it cut short is saved.
+    capture_error: Option<String>,
     meters: [f32; 3],
     meter_db: [[f32; 2]; 3],
     meter_peak_db: [[f32; 2]; 3],
@@ -296,6 +300,8 @@ pub struct App {
     listing: u64,
     #[cfg(target_os = "macos")]
     pick_pending: bool,
+    /// When the preview of a display that broke off was last started again (see `retry_display`).
+    display_retried: Option<Instant>,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
     /// Whether the last pass made no preview pictures (window hidden or preview disabled).
@@ -378,6 +384,8 @@ impl App {
             settings_checked: Instant::now(),
             settings_error: None,
             camera_ended_shown: false,
+            audio_ended_shown: [false; 3],
+            capture_error: None,
             config,
             sources: Vec::new(),
             selected: None,
@@ -400,6 +408,7 @@ impl App {
             listing: 0,
             #[cfg(target_os = "macos")]
             pick_pending: false,
+            display_retried: None,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -494,8 +503,12 @@ impl App {
             }
             // Kept to be tried again at the next start, unless the file is gone or is no recording
             // it can repair. Another Obs Lite may still be writing it (WouldBlock), the disk may still
-            // be full, the drive it is on may not be plugged in.
-            Err(e) if !repair_given_up(&e, &path) => self.config.last_recording = Some(path),
+            // be full, the drive it is on may not be plugged in. Saved now too: Windows shutting
+            // down ends Obs Lite without its exit, and what was saved above would forget it.
+            Err(e) if !repair_given_up(&e, &path) => {
+                self.config.last_recording = Some(path);
+                let _ = self.config.save();
+            }
             _ => {}
         }
     }
@@ -624,13 +637,32 @@ impl App {
         }
     }
 
+    /// The process whose audio is captured now as the configured application's.
+    fn captured_app(&self) -> Option<u32> {
+        self.app_audio.as_ref().and_then(|a| match a.kind {
+            InputKind::Application(pid) => Some(pid),
+            _ => None,
+        })
+    }
+
+    /// The process of the configured application, if it is running. The one captured, while it
+    /// runs: closed to the notification area or on another desktop it has no window to list but
+    /// plays on, and without its channel its sound would go into desktop audio; and a second copy
+    /// of the program is not taken for it.
+    fn running_app(&self) -> Option<u32> {
+        let exe = self.config.app_audio.as_deref()?;
+        self.captured_app()
+            .filter(|&pid| capture::app_running(pid, exe))
+            .or_else(|| capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)).map(|a| a.pid))
+    }
+
     /// Captures the configured application's audio, if that application is running now.
     fn start_app_audio(&mut self) {
-        self.app_audio = None;
-        let Some(exe) = &self.config.app_audio else { return };
-        let Some(app) = capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)) else { return };
-        let (_, _, gain) = self.channel(InputKind::Application(app.pid));
-        self.app_audio = Some(Input::start(InputKind::Application(app.pid), None, gain, Some(self.ctx.clone())));
+        let running = self.running_app();
+        self.app_audio = None; // release the capture before starting it again
+        let Some(kind) = running.map(InputKind::Application) else { return };
+        let (_, _, gain) = self.channel(kind);
+        self.app_audio = Some(Input::start(kind, None, gain, Some(self.ctx.clone())));
     }
 
     /// Restarts the application's capture and, when that changes what desktop audio has to
@@ -695,6 +727,29 @@ impl App {
         self.set_status(tr!("La cámara se detuvo: {}", "The camera stopped: {}", error), None, true);
     }
 
+    /// An audio input that failed while its sound was wanted, in a recording or the replay buffer:
+    /// they go on without it, and the user is told once.
+    fn audio_ended(&mut self) {
+        if !self.is_session_active() {
+            return;
+        }
+        let names = [tr!("Audio del escritorio", "Desktop Audio"), "Mic/Aux", self.config.app_audio.as_deref().unwrap_or_default()];
+        let mut told = Vec::new();
+        for (i, input) in [&self.system, &self.mic, &self.app_audio].into_iter().enumerate() {
+            // Desktop audio is on by default: a computer with no output has none to miss.
+            let missed = i != 0 || !self.system_devices.is_empty();
+            if let Some(e) = input.as_ref().and_then(|input| input.shared.error())
+                && missed
+                && !std::mem::replace(&mut self.audio_ended_shown[i], true)
+            {
+                told.push(tr!("Sin sonido de {}: {}", "No sound from {}: {}", names[i], e));
+            }
+        }
+        for text in told {
+            self.announce(failed(text));
+        }
+    }
+
     fn restart_preview(&mut self, ctx: &egui::Context) {
         self.preview = None;
         self.texture_seq = None;
@@ -745,6 +800,8 @@ impl App {
         let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && !known.contains(&s.id) && Some(s.label.as_str()) == label);
         if let Some(new) = new {
             self.selected = Some(new.id);
+            // Said to a hotkey pressed between the two windows; no longer so.
+            self.status = self.status.take().filter(|s| s.text != source_gone());
             return true;
         }
         let gone = self.window_gone.as_mut().expect("set above");
@@ -758,7 +815,7 @@ impl App {
             // could not be saved, stays; an error from before does not.
             let shown = self.status.take().filter(|s| !s.error || Some(&s.text) != error.as_ref());
             self.source_lost(
-                tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
+                source_gone().into(),
             );
             if shown.is_some() {
                 self.status = shown;
@@ -826,6 +883,15 @@ impl App {
             self.status = shown;
         }
         hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error)
+    }
+
+    /// Does what the tray menu asks for. The window may be out of sight: why it could not be done
+    /// is also a notification, if they are on.
+    fn handle_tray(&mut self, ctx: &egui::Context, action: Action) {
+        let Some((text, _)) = self.handle_hotkey(ctx, action) else { return };
+        if let Some(status) = self.status.take_if(|s| s.error && s.text == text) {
+            self.announce(status);
+        }
     }
 
     fn wait_until_saved(&mut self) {
@@ -921,7 +987,12 @@ impl App {
     /// doing so. Returns whether the session is running.
     fn start_session(&mut self, ctx: &egui::Context) -> bool {
         match self.rec {
-            RecState::Active { .. } => return true,
+            RecState::Active { .. } => {
+                // What is not working is told again: the session goes on without it, and so does
+                // a recording started in it.
+                (self.camera_ended_shown, self.audio_ended_shown) = (false, [false; 3]);
+                return true;
+            }
             RecState::Saving(_) => return false,
             RecState::Idle => {}
         }
@@ -929,24 +1000,21 @@ impl App {
             self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
             return false;
         };
+        self.audio_ended_shown = [false; 3];
         // One capture session at a time: the recording session also feeds the preview. Its
         // pictures are counted from 0 again, so the one on screen is not taken for its first.
         self.preview = None;
         self.texture_seq = None;
         // A menu left open (the session started from a hotkey) would still change the sources.
         egui::Popup::close_all(ctx);
+        // So would a region still being drawn, which would show on the preview but not be in the
+        // file: the session takes the one set now.
+        (self.picking_region, self.region_drag) = (false, None);
 
         // The application may have started, restarted or exited since, and a device that failed
         // (unplugged) may be back.
-        if let Some(exe) = &self.config.app_audio {
-            let running = capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)).map(|a| a.pid);
-            let captured = self.app_audio.as_ref().and_then(|a| match a.kind {
-                InputKind::Application(pid) => Some(pid),
-                _ => None,
-            });
-            if app_audio_stale(captured, running, input_failed(&self.app_audio)) {
-                self.restart_app_audio();
-            }
+        if self.config.app_audio.is_some() && app_audio_stale(self.captured_app(), self.running_app(), input_failed(&self.app_audio)) {
+            self.restart_app_audio();
         }
         // A chosen device may have been plugged in or out since the lists were made: one that is
         // back is used again, and one that is gone gives way to the default device. Inputs on the
@@ -969,6 +1037,22 @@ impl App {
         if self.camera.as_ref().is_some_and(|c| c.shared.ended()) {
             self.restart_camera(ctx);
         }
+        // A game that just changed between full screen and a window closed the one selected: the new
+        // one is recorded.
+        #[cfg(not(target_os = "linux"))]
+        let source = match source {
+            SourceId::Window(w) if !capture::window_open(w) => match self.follow_window(ctx).then_some(self.selected).flatten() {
+                Some(new) => {
+                    self.window_gone = None;
+                    new
+                }
+                None => {
+                    self.set_status(source_gone(), None, true);
+                    return false;
+                }
+            },
+            source => source,
+        };
         let inputs: Vec<_> =
             [&self.system, &self.mic, &self.app_audio].into_iter().flatten().map(|i| i.shared.clone()).collect();
         let opts = SessionOptions {
@@ -1065,6 +1149,7 @@ impl App {
         if matches!(why, StopReason::Ended) && stop_error.is_none() && self.selected == Some(SourceId::Portal) {
             (self.selected, self.texture) = (None, None);
         }
+        self.capture_error = stop_error.clone().filter(|_| matches!(why, StopReason::Ended));
         if recording.is_none() {
             // Only the replay buffer: nothing to write; let the encoder wind down elsewhere.
             if let Some(encoder) = encoder {
@@ -1339,13 +1424,13 @@ impl App {
                 // Settings applies a copy of the config taken when it opened, which a session started
                 // now would not be in; stopping is fine.
                 TrayCommand::ToggleRecording | TrayCommand::ToggleReplay if self.settings.is_some() && !self.is_session_active() => {
-                    self.set_status(tr!("Cierra los ajustes para empezar.", "Close Settings to start."), None, true);
+                    self.announce(failed(tr!("Cierra los ajustes para empezar.", "Close Settings to start.").into()));
                 }
-                TrayCommand::ToggleRecording => self.handle(ctx, Action::ToggleRecording),
-                TrayCommand::TogglePause => self.handle(ctx, Action::TogglePause),
-                TrayCommand::ToggleReplay => self.handle(ctx, Action::ToggleReplay),
-                TrayCommand::SaveReplay => self.handle(ctx, Action::SaveReplay),
-                TrayCommand::Screenshot => self.handle(ctx, Action::Screenshot),
+                TrayCommand::ToggleRecording => self.handle_tray(ctx, Action::ToggleRecording),
+                TrayCommand::TogglePause => self.handle_tray(ctx, Action::TogglePause),
+                TrayCommand::ToggleReplay => self.handle_tray(ctx, Action::ToggleReplay),
+                TrayCommand::SaveReplay => self.handle_tray(ctx, Action::SaveReplay),
+                TrayCommand::Screenshot => self.handle_tray(ctx, Action::Screenshot),
                 TrayCommand::Show => self.show_window(ctx),
                 TrayCommand::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
@@ -1382,13 +1467,22 @@ impl App {
             self.rec = RecState::Idle;
             // Before the status: if the source is gone, its error must not hide where the file went.
             self.restart_preview(ctx);
+            // Said again: why the recording is shorter than expected must not go with "saving…".
+            let stopped = self.capture_error.take();
             match result {
                 Ok(path) => {
                     self.recording_finished(&path);
-                    let msg = tr!("Grabación guardada en '{}'", "Recording saved to '{}'", crate::platform::sys::display_path(&path).display());
+                    let shown = crate::platform::sys::display_path(&path);
+                    let msg = match stopped {
+                        Some(e) => tr!("La captura se detuvo: {}. Grabación guardada en '{}'", "Capture stopped: {}. Recording saved to '{}'", e, shown.display()),
+                        None => tr!("Grabación guardada en '{}'", "Recording saved to '{}'", shown.display()),
+                    };
                     self.announce(saved(msg, path));
                 }
-                Err(e) => self.announce(failed(tr!("Error al guardar la grabación: {}", "Error saving the recording: {}", e))),
+                Err(e) => {
+                    let e = stopped.filter(|stopped| *stopped != e).map(|stopped| format!("{stopped}; {e}")).unwrap_or(e);
+                    self.announce(failed(tr!("Error al guardar la grabación: {}", "Error saving the recording: {}", e)));
+                }
             }
         }
 
@@ -1425,6 +1519,10 @@ impl App {
         if self.preview.as_ref().is_some_and(Session::is_finished) {
             let (_, error) = self.preview.take().expect("checked").stop();
             match error {
+                Some(_) if retry_display(self.selected, self.display_retried) => {
+                    self.display_retried = Some(Instant::now());
+                    self.restart_preview(ctx);
+                }
                 Some(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
                 #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(w)) if capture::window_open(w)) => self.source_lost(
@@ -1438,15 +1536,14 @@ impl App {
                 // Its window was closed: a new one of the same name is looked for.
                 #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(_))) => self.restart_preview(ctx),
-                None => self.source_lost(
-                    tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
-                ),
+                None => self.source_lost(source_gone().into()),
             }
         }
         if self.window_gone.as_ref().is_some_and(|w| Instant::now() >= w.next) && self.preview.is_none() {
             self.restart_preview(ctx);
         }
         self.camera_ended();
+        self.audio_ended();
         self.cpu.update();
         let recording = matches!(self.rec, RecState::Active { recording: Some(_), .. });
         self.disk.update(recording.then_some(self.config.output_dir.as_path()));
@@ -3095,7 +3192,8 @@ fn channel_gain(volume: f32, muted: bool) -> f32 {
 /// one was meant is not known. Store apps (ApplicationFrameHost.exe) and folders (explorer.exe)
 /// share their executable with unrelated windows, so they need the same name.
 fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
-    sources.iter().find(|s| s.label == label).or_else(|| {
+    let display = |s: &&Source| matches!(s.id, SourceId::Monitor(_)) && display_name(&s.label) == display_name(label);
+    sources.iter().find(|s| s.label == label).or_else(|| sources.iter().find(display)).or_else(|| {
         let app = window_app(label).filter(|app| !["ApplicationFrameHost.exe", "explorer.exe"].iter().any(|h| app.eq_ignore_ascii_case(h)))?;
         let mut same = sources
             .iter()
@@ -3103,6 +3201,13 @@ fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
         let only = same.next()?;
         same.next().is_none().then_some(only)
     })
+}
+
+/// A display's name ("Display 1 (1920×1080) DELL") without its size, which another resolution or a
+/// rotation changes.
+fn display_name(label: &str) -> Option<(&str, &str)> {
+    let (number, rest) = label.split_once(" (")?;
+    Some((number, rest.split_once(')')?.1))
 }
 
 /// The executable at the end of a window's name ("title — app.exe"); the title may contain " — ".
@@ -3859,6 +3964,18 @@ fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
     }
 }
 
+fn source_gone() -> &'static str {
+    tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.")
+}
+
+/// Whether a preview that ended with an error is started again: a display is still there after
+/// the screen was rotated or the graphics driver restarted, which break off its capture. Only
+/// if that was not just tried: a display that cannot be captured is told. Not on macOS, whose own
+/// menu can stop the capture: that must hold.
+fn retry_display(selected: Option<SourceId>, last: Option<Instant>) -> bool {
+    !cfg!(target_os = "macos") && matches!(selected, Some(SourceId::Monitor(_))) && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+}
+
 /// An audio input that stopped with an error (its device was unplugged, say).
 fn input_failed(input: &Option<Input>) -> bool {
     input.as_ref().is_some_and(|i| i.shared.error().is_some())
@@ -3963,6 +4080,8 @@ mod tests {
             settings_checked: Instant::now(),
             settings_error: None,
             camera_ended_shown: false,
+            audio_ended_shown: [false; 3],
+            capture_error: None,
             meters: [0.0; 3],
             meter_db: [[-60.0; 2]; 3],
             meter_peak_db: [[-60.0; 2]; 3],
@@ -3978,6 +4097,7 @@ mod tests {
             listing: 0,
             #[cfg(target_os = "macos")]
             pick_pending: false,
+            display_retried: None,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -4406,6 +4526,75 @@ mod tests {
         assert_eq!(next_camera_due(t, t + ms(900), ms(200)), t + ms(1100));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn an_audio_input_that_fails_during_a_session_is_told() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.system = Some(Input::broken(InputKind::System, "no output"));
+        app.mic = Some(Input::broken(InputKind::Microphone, "unplugged"));
+        let start = Instant::now();
+        while !(input_failed(&app.system) && input_failed(&app.mic)) && start.elapsed() < Duration::from_secs(1) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        app.audio_ended();
+        assert!(app.status.is_none(), "nothing is recorded");
+        // No such window: a session with nothing to capture.
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        app.rec = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: None, replay: true };
+        let told = |app: &mut App| {
+            app.audio_ended();
+            app.status.take().map(|s| s.text)
+        };
+        // There is no output on this computer to miss (`system_devices` is empty).
+        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Mic/Aux: unplugged"));
+        assert_eq!(told(&mut app), None, "once");
+        // A recording started while the replay buffer runs has no microphone either.
+        assert!(app.start_session(&ctx));
+        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Mic/Aux: unplugged"));
+    }
+
+    #[test]
+    fn a_recording_the_capture_cut_short_says_why_once_saved() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        for (error, expected) in [(Some("the screen was rotated"), "La captura se detuvo: the screen was rotated. Grabación guardada en"), (None, "Grabación guardada en")] {
+            let (tx, rx) = mpsc::channel();
+            tx.send(Ok(PathBuf::from("rec.mp4"))).unwrap();
+            (app.rec, app.capture_error) = (RecState::Saving(rx), error.map(str::to_owned));
+            app.poll(&egui::Context::default());
+            let status = app.status.take().expect("a status");
+            assert!(status.text.starts_with(expected) && status.file.is_some(), "{}", status.text);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_application_without_a_window_keeps_its_audio() {
+        // This process has no window to list, as an application closed to the notification area.
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        let exe = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        assert!(!capture::list_audio_apps().iter().any(|a| a.exe == exe));
+        app.config.app_audio = Some(exe);
+        app.config.system_audio = false;
+        let pid = std::process::id();
+        app.app_audio = Some(Input::idle(InputKind::Application(pid)));
+        // No such window: the session ends at once, but the inputs are looked at before.
+        app.selected = Some(SourceId::Window(0));
+        app.start_session(&ctx);
+        assert_eq!(app.app_audio.as_ref().map(|a| a.kind), Some(InputKind::Application(pid)), "its channel was dropped");
+        // Nor when its capture is started again, as after an error.
+        app.restart_app_audio();
+        assert_eq!(app.captured_app(), Some(pid), "dropped when started again");
+        // Another program in that process id now: the application did exit.
+        app.config.app_audio = Some("exited.exe".into());
+        (app.rec, app.selected) = (RecState::Idle, Some(SourceId::Window(0)));
+        app.start_session(&ctx);
+        assert!(app.app_audio.is_none());
+    }
+
     #[test]
     fn a_camera_that_stopped_is_left_out_and_the_user_told() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
@@ -4500,6 +4689,9 @@ mod tests {
         // The same name first, also with other windows of the application.
         assert_eq!(found("Mail — Mozilla Firefox — firefox.exe"), Some(SourceId::Window(4)));
         assert_eq!(found("Display 1 (1920×1080)"), Some(SourceId::Monitor(1)));
+        // The same display, rotated since.
+        assert_eq!(found("Display 1 (1080×1920)"), Some(SourceId::Monitor(1)));
+        assert_eq!(found("Display 1 (1920×1080) DELL"), None);
         // Its title changed: the only window of the application.
         assert_eq!(found("#old | Server - Discord — discord.exe"), Some(SourceId::Window(2)));
         // Not which of several, nor a Store app or a folder (other applications): none.
@@ -4538,6 +4730,34 @@ mod tests {
         assert!(app.selected.is_none(), "the closed window is still shown as the source");
         let status = app.status.as_ref().expect("status");
         assert!(status.text.starts_with("Grabación guardada"), "status: {}", status.text);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_display_whose_capture_broke_off_is_tried_again_once() {
+        let display = Some(SourceId::Monitor(1));
+        assert!(retry_display(display, None));
+        assert!(!retry_display(display, Some(Instant::now())), "over and over");
+        assert!(retry_display(display, Instant::now().checked_sub(Duration::from_secs(6))), "the screen turned back later");
+        assert!(!retry_display(Some(SourceId::Window(1)), None) && !retry_display(None, None));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_recording_does_not_start_on_a_window_that_is_gone() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.system_audio = false;
+        app.selected = Some(SourceId::Window(0));
+        app.picking_region = true;
+        // The recording was said to start, with nothing in it.
+        let (text, on) = app.handle_hotkey(&ctx, Action::ToggleRecording).expect("nothing said");
+        assert!(!on && text.starts_with("La fuente ya no"), "{text}");
+        assert!(matches!(app.rec, RecState::Idle));
+        assert!(app.window_gone.is_some(), "its new window is still looked for");
+        assert!(!app.picking_region, "a region drawn from now on would not be recorded");
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -5112,7 +5332,8 @@ mod tests {
         let mut app = test_app();
         app.config.last_recording = Some(elsewhere.clone());
         app.recover_last_recording();
-        assert_eq!(app.config.last_recording, Some(elsewhere), "forgotten while its drive was out");
+        assert_eq!(app.config.last_recording, Some(elsewhere.clone()), "forgotten while its drive was out");
+        assert_eq!(Config::load().last_recording, Some(elsewhere), "forgotten if Windows shuts down before the exit");
         std::fs::remove_dir_all(&dir).unwrap();
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
     }

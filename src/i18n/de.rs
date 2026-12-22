@@ -17,6 +17,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Global hotkeys unavailable: {}", "Globale Tastenkürzel nicht verfügbar: {}"),
     ("Recovered the interrupted recording '{}'", "Die unterbrochene Aufnahme „{}“ wurde wiederhergestellt"),
     ("The camera stopped: {}", "Die Kamera wurde angehalten: {}"),
+    ("No sound from {}: {}", "Kein Ton von {}: {}"),
+    ("Capture stopped: {}. Recording saved to '{}'", "Aufnahme der Quelle angehalten: {}. Aufnahme gespeichert unter „{}“"),
     ("Could not capture the source: {}", "Die Quelle konnte nicht aufgenommen werden: {}"),
     ("Cannot use the recording path: {}", "Der Aufnahmepfad kann nicht verwendet werden: {}"),
     (
