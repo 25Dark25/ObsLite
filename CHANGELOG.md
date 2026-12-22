@@ -133,6 +133,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   audio device another app is using, or that was unplugged; and a screen that too many apps are
   capturing at once. Before, only Windows' own text was shown, such as "Access is denied.
   (0x80070005)".
+- Window Capture on Windows 11 24H2 and later gets as many pictures a second as are recorded on
+  screens whose refresh rate is not a multiple of it. At 60 fps on a 144 Hz screen it got 48, and
+  the recording repeated the rest, so motion was not smooth (37 on a 75 Hz screen, 55 on 165 Hz).
 
 ## [0.9.13] - 2026-12-19
 

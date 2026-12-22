@@ -42,6 +42,7 @@ cargo test --locked
 | `win::duplication::a_display_is_duplicated_with_the_pointer` | Windows only, skipped where the screen cannot be duplicated (CI, remote sessions): the main display is duplicated with the pointer drawn on it, the first picture comes at once even on a still screen, and stopping ends the thread without an error. |
 | `win::capture::a_window_fills_its_screen_only_alone_on_it` | Windows only, skipped where no window can show on top: a window is taken as filling its screen (so the screen is duplicated instead of it) only when its rectangle is exactly the screen's and no other window shows over it there; its own dialog and a click-through overlay over it do not count. Not when another window shows over it, even small and in a corner, nor when it reaches past the screen (into another one, or as a maximized window does), nor minimized, hidden or closed. A full-screen window flashes for a moment. |
 | `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
+| `win::capture::a_window_gives_at_least_the_frames_asked_for` | Windows: on screens of 59.94 to 360 Hz, the time asked for between two frames of a window lets through at least 5, 30, 60 or 120 of them a second (or all the screen shows), and less than twice as many; also at least that many where Windows does not know the rate. |
 | `win::capture::a_closed_window_ends_its_capture` | Windows only, skipped where windows cannot be captured: Window Capture runs while its window is open and ends without an error once it is closed, so the window can look for a new one of the same name. |
 | `win::capture::a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive` | Windows only, skipped without a D3D11 device: a blue preview is hidden, the capture gets a single green frame, and the shown preview turns green even though no more frames arrive. |
 | `win::capture::a_lasting_picture_is_kept_without_a_copy_and_never_copied_into` | Windows only, skipped without a D3D11 device: a duplication's picture is kept for screenshots as it is, without a copy; a Windows Graphics Capture frame after it (a window that stopped filling its screen) gets a copy of its own, and the duplication's picture is left unchanged. |
@@ -2174,3 +2175,17 @@ Not verified for this release: Windows 10, a 60 Hz screen and other graphics car
 screen or other display scales, Linux outside CI and the Mint virtual machine (X11 capture was
 tested there with the Flatpak of its pull request), macOS outside CI, a hand test of this build by
 the owner, and *Update now* from 0.9.12 to 0.9.13 (only possible once 0.9.13 is published).
+
+2026-12-22, Window Capture's pictures a second, Windows 11 (build 26300), the same laptop (screen
+1920×1080 at 144 Hz on the Intel UHD Graphics), release builds, 4 s self-tests with `window=` of a
+1280×720 window that draws a new picture at every refresh (144.4 a second), `main` and the change in
+turn:
+
+| Recorded at | `main`: captured / encoded, a second | With the change |
+|---|---|---|
+| 60 fps | 110 / 136 frames: 48.5 different ones a second | 244 / 202: 72 a second, one for every frame recorded |
+| 120 fps | 245 / 405: 72 a second | 477 / 396: 144 a second |
+| 30 fps | 99 / 102: 29 a second | 123 / 101: 36 a second |
+| CPU time of the whole self-test, at 60 / 120 / 30 fps | 0.45 / 0.75 / 0.45 s | 0.69 / 0.78 / 0.67 s |
+
+Not verified: other refresh rates on a real screen (75, 165, 240 Hz; computed only).
