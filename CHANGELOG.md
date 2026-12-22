@@ -155,6 +155,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: while recording, the preview shows the last picture of a change that ended (a menu
   closed, a slide after its transition). When it came less than a fifth of a second after the one
   before, it stayed out until the window changed again. The recording was right.
+- Windows: the preview of a window, or of a rotated screen, goes on after the graphics driver
+  restarts, as that of other screens does. It stayed on its last picture.
+- Windows: *Display Capture* started just as a game goes full screen, or while Windows asks for
+  permission, tries the screen again for a moment instead of going at once to the capture that
+  shows a game in exclusive full screen as one frozen picture, for the whole recording.
 
 ## [0.9.13] - 2026-12-19
 

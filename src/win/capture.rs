@@ -435,15 +435,22 @@ fn capture_window(window: HWND, options: &WindowOptions, sink: Sink, stop: &Atom
         if let Some(s) = started.take() {
             let _ = s.send(thread_id);
         }
-        let fills = pump(|| {
+        // The graphics driver restarted: Windows sends no more frames, and says nothing.
+        let lost = || unsafe { device.GetDeviceRemovedReason() }.err();
+        let again = || {
             fills_screen(window).is_some_and(|m| may_duplicate(no_duplication, m))
                 // Moved to a screen with another refresh rate: started again with its interval.
                 || (monitor_of(window) != monitor && update_interval(options.fps, monitor_of(window)) != interval)
-        });
+        };
+        let fills = pump(again, || lost().is_some());
         // Set when Windows stopped the capture (the window closed) or a picture could not be used.
         let ended = capture.halt_handle().load(Ordering::Relaxed);
         capture.stop_capture();
         if let Some(e) = failed.lock().take() {
+            break Err(e.to_string());
+        }
+        if let Some(e) = lost() {
+            handler.lock().0.ended();
             break Err(e.to_string());
         }
         // Stopped by Windows while the window is still open and fills its screen: duplicated.
@@ -507,15 +514,19 @@ fn capture_with_border(
 }
 
 /// Handles the thread's messages until it is told to quit (false: the window closed, a picture
-/// could not be used, or the capture is stopped) or, looking on the timer, `fills` says yes twice
-/// in a row (true): not while a window grows from the taskbar to full screen, or is being moved.
-fn pump(fills: impl Fn() -> bool) -> bool {
+/// could not be used, or the capture is stopped) or, looking on the timer, `lost` says yes (false)
+/// or `fills` does twice in a row (true): not while a window grows from the taskbar to full screen,
+/// or is being moved.
+fn pump(fills: impl Fn() -> bool, lost: impl Fn() -> bool) -> bool {
     let mut message = MSG::default();
     let mut looks = 0;
     loop {
         match unsafe { GetMessageW(&mut message, None, 0, 0) }.0 {
             -1 | 0 => return false,
             _ if message.message == WM_TIMER && message.hwnd.is_invalid() => {
+                if lost() {
+                    return false;
+                }
                 looks = if fills() { looks + 1 } else { 0 };
                 if looks == 2 {
                     return true;
@@ -937,9 +948,17 @@ impl Session {
         Ok(Self { control: Some(Control::Wgc(control)), shared })
     }
 
-    /// The capture thread exited (source closed or handler error).
+    /// The capture thread exited (source closed or handler error), or no more pictures can come.
     pub fn is_finished(&self) -> bool {
-        self.control.as_ref().is_none_or(Control::is_finished)
+        self.control.as_ref().is_none_or(Control::is_finished) || self.lost().is_some()
+    }
+
+    /// Why Windows Graphics Capture of a screen sends no more pictures: the graphics driver
+    /// restarted, of which it says nothing. The other captures end by themselves.
+    fn lost(&self) -> Option<String> {
+        let Some(Control::Wgc(_)) = &self.control else { return None };
+        let last = self.shared.last_frame.lock().unwrap();
+        unsafe { last.as_ref()?.0.device.GetDeviceRemovedReason() }.err().map(|e| e.to_string())
     }
 
     /// Size of the source, once a frame has arrived.
@@ -996,7 +1015,7 @@ impl Session {
     /// Stops capturing and hands back the encoder (if recording) so it can be finalized.
     /// The error is whatever made the capture thread exit, if anything.
     pub fn stop(mut self) -> (Option<Encoder>, Option<String>) {
-        let mut error = None;
+        let mut error = self.lost();
         if let Some(control) = self.control.take()
             && let Err(e) = control.stop()
         {
@@ -1458,6 +1477,24 @@ mod tests {
             assert_eq!(hidden, None);
             assert_eq!(closed, None);
         }
+    }
+
+    #[test]
+    fn a_lost_graphics_device_ends_the_wait_for_messages() {
+        thread::spawn(|| {
+            let timer = unsafe { SetTimer(None, 0, 10, None) };
+            let looks = std::cell::Cell::new(0);
+            let lost = || {
+                looks.set(looks.get() + 1);
+                looks.get() == 3
+            };
+            assert!(!pump(|| false, lost), "taken for a window that fills its screen");
+            assert_eq!(looks.get(), 3);
+            assert!(pump(|| true, || false));
+            let _ = unsafe { KillTimer(None, timer) };
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]

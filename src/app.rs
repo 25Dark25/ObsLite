@@ -332,7 +332,7 @@ pub struct App {
     listing: u64,
     #[cfg(target_os = "macos")]
     pick_pending: bool,
-    /// When the preview of a display that broke off was last started again (see `retry_display`).
+    /// When a preview that broke off was last started again (see `retry_display`).
     display_retried: Option<Instant>,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
@@ -4177,12 +4177,18 @@ fn source_gone() -> &'static str {
     tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.")
 }
 
-/// Whether a preview that ended with an error is started again: a display is still there after
-/// the screen was rotated or the graphics driver restarted, which break off its capture. Only
-/// if that was not just tried: a display that cannot be captured is told. Not on macOS, whose own
-/// menu can stop the capture: that must hold.
+/// Whether a preview that ended with an error is started again: a display, or a window still open,
+/// is there after the screen was rotated or the graphics driver restarted, which break off its
+/// capture. Only if that was not just tried: one that cannot be captured is told. Not on macOS,
+/// whose own menu can stop the capture: that must hold.
 fn retry_display(selected: Option<SourceId>, last: Option<Instant>) -> bool {
-    !cfg!(target_os = "macos") && matches!(selected, Some(SourceId::Monitor(_))) && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+    let there = match selected {
+        Some(SourceId::Monitor(_)) => true,
+        #[cfg(windows)]
+        Some(SourceId::Window(w)) => capture::window_open(w),
+        _ => false,
+    };
+    !cfg!(target_os = "macos") && there && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
 }
 
 /// An audio input that stopped with an error (its device was unplugged, say).
@@ -5063,7 +5069,12 @@ mod tests {
         assert!(retry_display(display, None));
         assert!(!retry_display(display, Some(Instant::now())), "over and over");
         assert!(retry_display(display, Instant::now().checked_sub(Duration::from_secs(6))), "the screen turned back later");
-        assert!(!retry_display(Some(SourceId::Window(1)), None) && !retry_display(None, None));
+        assert!(!retry_display(Some(SourceId::Window(1)), None) && !retry_display(None, None), "a closed window");
+        #[cfg(windows)]
+        {
+            let open = unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() };
+            assert!(retry_display(Some(SourceId::Window(open.0 as isize)), None), "the driver restarted");
+        }
     }
 
     #[cfg(windows)]
