@@ -2228,3 +2228,24 @@ and AMD encoders.
 (Intel UHD Graphics) refuses 16×16, 300×16 and 16×300, and takes 300×30, 32×32 and larger. The
 widest Quick Sync takes is 4096 pixels: a 5120×1440 or 5120×2880 recording is encoded by the
 software encoder, at 64 and 35 fps at most on this i7-13620H (debug build).
+
+2026-12-23, release 1.0.0, Windows 11 (the release build of that branch), same PC as release 0.9.13,
+encoding on its Intel GPU (Quick Sync), portable copies of 1.0.0 and of the published 0.9.13,
+alternating:
+
+| Step | Result |
+|---|---|
+| Self-test 8 s 1080p60, 3 runs each alternating with 0.9.13 | Quick Sync, 0 lagged in every run; 0.9.13 374, 441 and 441 frames encoded, 1.0.0 440, 442 and 442 (the first run of a series gives fewer frames, as before) |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 331 frames, 0 lagged; replay saved; 10 preview pictures of a still screen, the last 640×360; a 1920×1080 screenshot |
+| Still screen, preview on (5 fps), desktop audio and microphone off, 12 s each, 3 runs each; CPU cycles of the process, millions a second | 0.9.13 28.8 / 30.3 / 30.9, 1.0.0 29.1 / 34.4 / 29.5, the same; 76–77 MB private for both |
+| The same with desktop audio on | 0.9.13 41.7 / 45.3 / 43.2, 1.0.0 44.0 / 43.9 / 44.3, the same; 78 MB private for both (README ~80 MB) |
+| Recording 1080p60 above a window changing colour every 15 ms, 3 runs each | 0.9.13 543.7 / 517.1 / 506.5, 1.0.0 530.1 / 498.2 / 491.2, the same; private memory about 3 s after the recording stopped: 132–136 MB for 0.9.13, 134–137 MB for 1.0.0. Each run left an MP4 of 3.1 to 3.3 MB, 15.8 to 15.9 s |
+| The same with desktop audio on | 0.9.13 516.4 / 522.3 / 525.1, 1.0.0 551.8 / 531.3 / 520.8, 2.6 % more on average, less than runs of one version differ; by process time 1.0 to 1.1 % of 16 threads for 0.9.13 and 0.9 to 1.7 % for 1.0.0 (README ~1.5 %); 132–134 MB private for 0.9.13, 131–139 MB for 1.0.0. Each run left an MP4 of 3.6 to 3.7 MB with 190 kb/s stereo audio |
+| Executable | 8,604,160 bytes (0.9.13 as published: 8,480,256) |
+| Automated tests and clippy | 296 passed (six ignored) on Windows; clippy clean |
+
+Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, a second
+screen or other display scales, Linux outside CI and the Mint virtual machine (X11 capture was
+tested there with the Flatpak of a pull request shortly before), macOS outside CI, a hand test of
+this build by the owner, and *Update now* from 0.9.13 to 1.0.0 (only possible once 1.0.0 is
+published).

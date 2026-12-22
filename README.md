@@ -105,7 +105,7 @@ and the files each puts on disk (for OBS Studio, its portable zip unpacked).
 
 </details>
 
-> **Status: early (0.9.13).** Obs Lite has been tested on Windows on a single machine
+> **Status: stable (1.0.0).** Obs Lite has been tested on Windows on a single machine
 > (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in virtual machines (Ubuntu
 > 26.04, GNOME; Linux Mint 22.3, Cinnamon) and on a laptop (Pop!_OS 24.04, COSMIC, Intel and
 > NVIDIA GPUs); see [docs/TESTING.md](docs/TESTING.md) for what was and was not verified. It
@@ -379,7 +379,8 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
 - A replay starts at a keyframe (one every 2 s), so it is up to 2 s longer than the maximum
   replay time.
 - Noise suppression downmixes the microphone to mono.
-- Hotkeys need Ctrl or Alt (F-keys excepted), and are off while Settings is open.
+- Hotkeys need Ctrl or Alt (F-keys excepted), and are off while Settings is open, except during a
+  recording or while the replay buffer runs.
 
 ### Windows
 
@@ -440,14 +441,14 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify obs-lite-0.9.13-portable-windows-x64.zip.asc obs-lite-0.9.13-portable-windows-x64.zip
+   gpg --verify obs-lite-1.0.0-portable-windows-x64.zip.asc obs-lite-1.0.0-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum obs-lite-0.9.13-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash obs-lite-0.9.13-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum obs-lite-1.0.0-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash obs-lite-1.0.0-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With
