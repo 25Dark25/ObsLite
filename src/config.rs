@@ -631,7 +631,7 @@ fn write_replacing(path: &Path, data: &[u8]) -> std::io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let new = new_file(path);
-    let written = File::create(&new).and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()));
+    let written = File::create(&new).and_then(|mut f| f.write_all(data).and_then(|()| crate::mp4::Storage::sync(&mut f)));
     match written.and_then(|()| fs::rename(&new, path)) {
         Ok(()) => Ok(()),
         Err(e) => {

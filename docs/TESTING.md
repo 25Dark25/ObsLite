@@ -73,6 +73,7 @@ cargo test --locked
 | `mac::encoder::finishing_the_aac_encoder_keeps_the_last_samples` | macOS: at the end the AAC encoder is given the rest of the samples and hands over what it still holds, so the packets cover every sample. |
 | `mac::encoder::aac_packets_come_timed_from_the_first_sample` | macOS: AudioToolbox encodes PCM given in uneven blocks into AAC packets 1024 samples apart, the encoder's lead placed before time 0. |
 | `mac::encoder::a_frame_is_encoded_as_h264` | macOS: VideoToolbox makes the encoder, which repeats a still picture in GPU memory at the frame rate and hands its H.264 packets to the replay buffer (waited for, not timed, so a slow machine only takes longer). |
+| `mac::encoder::a_frame_too_large_for_the_hardware_is_encoded_too` | macOS: the same with a picture of 5120×2880, for which macOS uses its encoder in software: it holds more frames than it is given before the first one comes out, unless told to finish them. |
 | `mac::camera::wide_cameras_are_scaled_to_1280_keeping_their_shape` | macOS: a camera wider than 1280 is scaled to 1280 wide with its shape kept (1920×1080 to 1280×720), and only when that comes out in whole, even pixels, so that the shape stays the same; smaller cameras are left as they are. |
 | `mac::camera::larger_pictures_than_expected_are_scaled_once` | macOS: when the pictures arrive larger than the active format said (1920×1080 with the 1280×720 format), AVFoundation is asked to scale them to 1280 wide; only for the format's shape, which AVFoundation's header asks for, and each size once at most, so a camera that ignores the request and keeps changing size is not reconfigured over and over. |
 | `mac::camera::larger_pictures_are_left_out_only_while_scaling` | macOS: pictures wider than the size asked for are left out for up to 750 ms after asking, as ones from before the camera was scaled down; not ones at that size, not when nothing was asked for, not after that time (a camera that ignores the request), and never while recording. |
@@ -87,6 +88,7 @@ cargo test --locked
 | `mac::audio::microphones_have_names_and_ids` | macOS: input devices are listed with their name and id; desktop audio has no devices. |
 | `mac::audio::a_block_newer_than_now_counts_as_no_quiet` | macOS: a block of sound stored between reading the clock and reading when the last one came does not underflow the silence check. |
 | `mac::hotkeys::stored_combinations_become_hotkeys` | macOS: combinations as Settings stores them, Command included, become system hot keys; unknown modifiers and keys alone do not. |
+| `mac::hotkeys::a_letter_is_the_key_that_types_it_on_the_users_keyboard` | macOS: with some keys of a French and a German keyboard, a combination with Ctrl or Command is set on the key that types its letter or sign, with Shift or without; one that no key types, or with Alt alone, by its place on a US keyboard. |
 | `mac::sys::the_first_language_obs_lite_has_is_used` | macOS: the first of the user's preferred languages that Obs Lite has is used (Chinese by script), English if none. |
 | `mac::sys::notification_text_cannot_end_the_script_string` | macOS: quotes and backslashes in a notification's text stay inside its AppleScript string. |
 | `mac::sys::the_local_time_is_a_date` | macOS: the local time is a plausible date and time. |
@@ -403,7 +405,7 @@ with *Queda poco espacio en el disco: la grabación se detendrá si se llena.* C
 alternated in both orders: 2.42-3.69 s of CPU (9 runs, mean 3.03 s) against 2.05-3.80 s (10
 runs, mean 3.04 s), peak working set 236.3-242.0 MB against 236.4-242.1 MB. The executable grew
 by 4,608 bytes. Not verified: a disk really below 5 GB, and Linux and macOS (their free space
-comes from `statvfs`).
+comes from `statvfs`, and on macOS, since, from `statfs`).
 
 2026-12-19, Windows 11, 1920x1080 at 100 %, MSI from the Release build workflow (unsigned).
 Installer pictures: installed with the full interface, every page was checked; the welcome and

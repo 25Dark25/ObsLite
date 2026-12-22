@@ -230,6 +230,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was hidden.
 - macOS: the saved source is still selected when the first look at what can be captured fails, and
   Obs Lite no longer stops answering for up to 10 seconds when macOS does not answer.
+- macOS: on a keyboard that is not a US one, a hotkey with a letter or a sign was set on the key
+  where a US keyboard has it, not on the one pressed in *Settings*.
+- macOS: recordings larger than 4096×2304, such as those of a 5K display, no longer stop at their
+  first pictures.
+- macOS: an unplugged webcam leaves the recording also when macOS does not say that it stopped, the
+  free space of disks over 16 TB is right, and settings are saved in a home folder on the network.
 
 ## [0.9.13] - 2026-12-19
 
