@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now makes the index again from the recording itself, without the half second that was cut short
   at its end. The repair also works on network drives
   that do not support file locks, where it failed before.
+- On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
+  longer reported as failed and left fragmented: an ordinary sync is used there.
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
@@ -58,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or two seconds after it starts.
 - On Windows, when the default audio device is unplugged or changes format during a recording, the
   new one is opened at once instead of after a second of silence.
+- An application whose audio is captured on its own keeps its channel in the recording when it was
+  closed to the notification area or is on another virtual desktop as the recording starts. It was
+  dropped, and its sound went into desktop audio, at that volume, or nowhere with desktop audio
+  off. Nor does a second copy of the same program take its place any more.
 - A microphone or output chosen in Settings and unplugged while Obs Lite runs no longer leaves
   the next recording without that sound: the default device is used until it is back. A chosen
   device plugged in while Obs Lite runs is used from the next recording, without opening

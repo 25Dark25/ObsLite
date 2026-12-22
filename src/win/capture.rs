@@ -105,6 +105,12 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
     apps
 }
 
+/// Whether process `pid` still runs `exe`. An application closed to the notification area plays on
+/// with no window to list.
+pub fn app_running(pid: u32, exe: &str) -> bool {
+    process_exe(pid).is_some_and(|running| running.eq_ignore_ascii_case(exe))
+}
+
 /// The executable's file name of process `pid`, as `game.exe`. Asks only for what any process may
 /// be asked: reading its modules is refused for a game behind an anti-cheat and for one run as
 /// administrator, which left them out of the audio list.

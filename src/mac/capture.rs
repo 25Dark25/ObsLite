@@ -117,6 +117,13 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
     listed_audio_apps()
 }
 
+/// Whether process `pid` still runs: an application with its window minimized or closed plays on,
+/// with none on screen to list.
+pub fn app_running(pid: u32, _exe: &str) -> bool {
+    // Signal 0 only asks.
+    i32::try_from(pid).is_ok_and(|pid| unsafe { libc::kill(pid, 0) } == 0)
+}
+
 /// Waits for a listing and hands back its displays and windows, or why there are none: for the
 /// self-test, which has no interface to keep responsive.
 pub fn list_sources_now() -> Result<Vec<Source>, String> {
