@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for good with an encoder that only makes the keyframes asked for.
 - On Linux, a replay buffer left on for more than about 107 hours in a row no longer loses all its
   sound from then on.
+- On Linux, stopping the screen sharing from the desktop during a recording or the replay buffer no
+  longer makes Obs Lite ask for it again, or take it up again by itself, once that ended.
 - On Linux, saving a long replay to a slow drive no longer stops after a minute with the file cut
   short: it goes on for as long as the file is being written.
 - A recording that could not be made a regular MP4 when it stopped (another program holding the

@@ -1059,6 +1059,12 @@ impl App {
         }
         let (encoder, stop_error) = session.stop();
         let reason = stop_message(&why, stop_error.as_deref(), recording.is_some());
+        // Sharing stopped from the desktop: a preview started now would ask the desktop for it again,
+        // or be given it back without asking.
+        #[cfg(target_os = "linux")]
+        if matches!(why, StopReason::Ended) && stop_error.is_none() && self.selected == Some(SourceId::Portal) {
+            (self.selected, self.texture) = (None, None);
+        }
         if recording.is_none() {
             // Only the replay buffer: nothing to write; let the encoder wind down elsewhere.
             if let Some(encoder) = encoder {
