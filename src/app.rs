@@ -643,12 +643,19 @@ impl App {
         connected(&self.config.system_device, &self.system_devices)
     }
 
+    /// Whether the selected source is the saved one, and not one that stands in for it while it is
+    /// not there: the saved name is what finds it once it is back. Asked before listing again.
+    fn on_saved_source(&self) -> bool {
+        self.config.source_label.is_none() || self.selected_source().map(|s| &s.label) == self.config.source_label.as_ref()
+    }
+
     fn selected_source(&self) -> Option<&Source> {
         self.selected.and_then(|id| self.sources.iter().find(|s| s.id == id))
     }
 
     fn select_source(&mut self, ctx: &egui::Context, id: SourceId) {
         self.selected = Some(id);
+        self.window_owner = None;
         // A region belongs to the source it was drawn on.
         (self.config.region, self.config.absent_region) = (None, None);
         self.config.source_label = self.selected_source().map(|s| s.label.clone());
@@ -756,19 +763,22 @@ impl App {
     /// until it sends one again, and the user is told of both.
     fn camera_ended(&mut self) {
         let Some(camera) = &self.camera else { return };
-        if camera.shared.ended() == self.camera_ended_shown {
-            return;
-        }
-        self.camera_ended_shown = !self.camera_ended_shown;
-        if !self.camera_ended_shown {
-            return self.set_status(tr!("La cámara vuelve a funcionar.", "The camera works again."), None, false);
-        }
-        let error = camera.shared.error.lock().unwrap().clone().unwrap_or_default();
-        if let Some(session) = self.active_session()
+        let ended = camera.shared.ended();
+        // On every pass: a camera can be back and gone again between two, leaving a picture.
+        if ended
+            && let Some(session) = self.active_session()
             && let Some(encoder) = session.shared.encoder.lock().unwrap().as_ref()
         {
             encoder.clear_overlay();
         }
+        if ended == self.camera_ended_shown {
+            return;
+        }
+        self.camera_ended_shown = ended;
+        if !ended {
+            return self.set_status(tr!("La cámara vuelve a funcionar.", "The camera works again."), None, false);
+        }
+        let error = camera.shared.error.lock().unwrap().clone().unwrap_or_default();
         self.set_status(tr!("La cámara se detuvo: {}", "The camera stopped: {}", error), None, true);
     }
 
@@ -781,8 +791,9 @@ impl App {
         let names = [tr!("Audio del escritorio", "Desktop Audio"), "Mic/Aux", self.config.app_audio.as_deref().unwrap_or_default()];
         let mut told = Vec::new();
         for (i, input) in [&self.system, &self.mic, &self.app_audio].into_iter().enumerate() {
-            // Desktop audio is on by default: a computer with no output has none to miss.
-            let missed = i != 0 || !self.system_devices.is_empty();
+            // Desktop audio is on by default: a computer with no output has none to miss (macOS has
+            // no list of them). One told as failed is not back because its device is gone.
+            let missed = i != 0 || cfg!(target_os = "macos") || !self.system_devices.is_empty() || self.audio_ended_shown[i];
             let error = input.as_ref().and_then(|input| input.shared.error()).filter(|_| missed);
             let shown = std::mem::replace(&mut self.audio_ended_shown[i], error.is_some());
             match error {
@@ -1386,12 +1397,13 @@ impl App {
         }
         let first = self.listing == 0;
         self.listing = generation;
+        let saved = self.on_saved_source();
         self.sources = capture::listed_sources();
         self.audio_apps = capture::listed_audio_apps();
         if std::mem::take(&mut self.pick_pending) {
             self.pick_saved_source();
             self.restart_preview(ctx);
-        } else if let Some(display) = self.selected_source().filter(|s| matches!(s.id, SourceId::Monitor(_))) {
+        } else if let Some(display) = self.selected_source().filter(|s| saved && matches!(s.id, SourceId::Monitor(_))) {
             // Its name follows the language, and the listing with the new names comes after the
             // change: saved under the old one, the display would not be found at the next start. A
             // window keeps the name `follow_window` looks for.
@@ -1714,9 +1726,9 @@ impl App {
                 self.set_status(warning, None, true);
             }
             // Source names are translated ("Pantalla 1" / "Display 1").
+            let saved = self.on_saved_source();
             self.refresh_source_list();
-            // Not while the saved one is not there: its name is what finds it once it is back.
-            if self.config.absent_region.is_none() {
+            if saved {
                 self.config.source_label = self.selected_source().map(|s| s.label.clone());
             }
         }
@@ -4666,6 +4678,11 @@ mod tests {
         app.mic = Some(Input::idle(InputKind::Microphone));
         assert_eq!(told(&mut app).as_deref(), Some("Vuelve el sonido de Mic/Aux."));
         assert_eq!(told(&mut app), None, "once");
+        // The only output is unplugged, and then Settings is opened, which lists the devices again.
+        app.system_devices = vec![audio::Device { id: "usb".into(), name: "USB".into() }];
+        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Audio del escritorio: no output"));
+        app.system_devices.clear();
+        assert_eq!(told(&mut app), None, "it is not back");
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -4897,6 +4914,7 @@ mod tests {
         app.config.region = region;
         app.pick_saved_source();
         assert_eq!((app.config.region, app.config.absent_region), (None, region), "recorded from another source");
+        assert!(!app.on_saved_source(), "its name would be replaced by that of the one in its place");
         app.pick_saved_source();
         assert_eq!(app.config.absent_region, region, "forgotten at the second start without it");
         // It is there again: any source listed will do.
@@ -4904,6 +4922,7 @@ mod tests {
         app.config.source_label = Some(label);
         app.pick_saved_source();
         assert_eq!((app.config.region, app.config.absent_region), (region, None));
+        assert!(app.on_saved_source());
         // Another one chosen: it is no longer wanted.
         app.config.absent_region = region;
         app.select_source(&egui::Context::default(), SourceId::Window(0));
