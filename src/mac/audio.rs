@@ -354,7 +354,7 @@ fn desktop(kind: InputKind, shared: &InputShared) -> Result<(), Box<dyn Error>> 
         move |why: String, by_user: bool| *stopped.lock().unwrap() = Some((why, by_user))
     };
     // The picture is asked for too: a stream with no output for it complains at every frame.
-    let stream = sck::Stream::start(&filter, &config, &[SCStreamOutputType::Screen, SCStreamOutputType::Audio], on_sample, on_stop)?;
+    let stream = sck::Stream::start(&filter, &config, &[SCStreamOutputType::Screen, SCStreamOutputType::Audio], on_sample, on_stop, || !shared.stopped())?;
     shared.opened();
     while !shared.stopped() {
         if let Some((why, by_user)) = stopped.lock().unwrap().take() {

@@ -180,8 +180,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Linux, on KDE Plasma: Push-to-Talk works every time it is held. Mic/Aux was heard the first time
   only. On Hyprland, a second press in the same second was lost, and Push-to-Talk was always turned
   off.
-- Linux: global hotkeys work again after the desktop's portal restarts (an update, a crash), and
-  the status bar says when the desktop takes them away. They stopped without a word, with Mic/Aux
+- Linux: global hotkeys work again after xdg-desktop-portal restarts (an update, a crash), and the
+  status bar says when the desktop takes them away. They stopped without a word, with Mic/Aux
   silent if Push-to-Talk was set.
 - Linux, *Display Capture* on X11: a screen whose resolution or place changes during a recording
   goes on being recorded. The recording ended, or went on with another part of the desktop.
@@ -236,6 +236,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first pictures.
 - macOS: an unplugged webcam leaves the recording also when macOS does not say that it stopped, the
   free space of disks over 16 TB is right, and settings are saved in a home folder on the network.
+- macOS: a recording of a window that is minimized or hidden ends at once and the status bar says
+  why.
 
 ## [0.9.13] - 2026-12-19
 

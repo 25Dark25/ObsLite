@@ -163,10 +163,8 @@ impl GlobalHotkeys {
     /// of a shortcut and whether it was pressed (`true`) or let go.
     pub fn new(on_key: impl Fn(usize, bool) + Send + Sync + 'static) -> Result<Self, String> {
         // One slow to answer may have them: `listen` asks it again, and says so if it has not.
-        match super::within(super::PORTAL_WAIT, || pollster::block_on(Portal::new()).map(drop)) {
-            Some(Err(ashpd::Error::PortalNotFound(_))) => return Err(tr!("este escritorio no se los ofrece a las apps", "this desktop does not offer them to apps").to_owned()),
-            Some(Err(e)) => return Err(e.to_string()),
-            Some(Ok(())) | None => {}
+        if let Some(Err(e)) = super::within(super::PORTAL_WAIT, || pollster::block_on(Portal::new()).map(drop)) {
+            return Err(error_text(e));
         }
         Ok(Self {
             state: Arc::new(State {
@@ -216,7 +214,7 @@ impl GlobalHotkeys {
                         Ok(End::PortalRestarted) => thread::sleep(Duration::from_secs(2)),
                         Ok(End::Closed) => return state.report_error(generation, tr!("el escritorio los retiró", "the desktop took them away").to_owned()),
                         // A newer binding closes this one's session, which may fail it: not worth telling.
-                        Err(e) => return state.report_error(generation, e.to_string()),
+                        Err(e) => return state.report_error(generation, error_text(e)),
                     }
                 }
             });
@@ -265,6 +263,14 @@ fn in_order(last: &mut HashMap<String, LastEvent>, id: &str, time: Duration, dow
     }
     last.insert(id.to_owned(), (time, down, now));
     true
+}
+
+/// Why there are no hotkeys, for the user: Cinnamon, MATE and Xfce have no such portal.
+fn error_text(e: ashpd::Error) -> String {
+    match e {
+        ashpd::Error::PortalNotFound(_) => tr!("este escritorio no se los ofrece a las apps", "this desktop does not offer them to apps").to_owned(),
+        e => e.to_string(),
+    }
 }
 
 /// Why a binding's listener ended.

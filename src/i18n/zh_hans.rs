@@ -38,6 +38,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Recording saved to '{}'", "录制已保存到“{}”"),
     ("Error saving the recording: {}", "保存录制时出错：{}"),
     ("no frames were captured", "没有捕获到任何帧"),
+    ("The window is minimized or hidden: show it to record it", "窗口已最小化或隐藏：请先显示窗口再录制"),
     ("Wait until the recording is saved.", "请等待录制保存完成。"),
     ("Could not take the screenshot: {}", "无法截图：{}"),
     ("Screenshot", "截图"),

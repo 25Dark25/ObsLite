@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
-use eframe::egui::Key;
+use eframe::egui::{Key, Modifiers};
 use global_hotkey::hotkey::{self, Code, HotKey};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use objc2::MainThreadMarker;
@@ -48,11 +48,31 @@ fn parse(text: &str, key_typing: impl Fn(char, bool) -> Option<Code>) -> Option<
     // which is Q there. With neither, or with letters of another alphabet, it was stored by its
     // place.
     let by_letter = mods.intersects(hotkey::Modifiers::CONTROL | hotkey::Modifiers::META);
-    let typed = character(key).filter(|_| by_letter).and_then(|c| {
-        let shifted = mods.contains(hotkey::Modifiers::SHIFT).then(|| key_typing(c, true)).flatten();
-        shifted.or_else(|| key_typing(c, false))
-    });
+    let typed = if by_letter { key_of(key, mods.contains(hotkey::Modifiers::SHIFT), key_typing) } else { None };
     Some(HotKey::new((!mods.is_empty()).then_some(mods), typed.unwrap_or(at_us_place)))
+}
+
+/// The key that types what `key` is named after.
+fn key_of(key: Key, shift: bool, key_typing: impl Fn(char, bool) -> Option<Code>) -> Option<Code> {
+    let c = character(key)?;
+    let shifted = if shift { key_typing(c, true) } else { None };
+    shifted.or_else(|| key_typing(c, false))
+}
+
+/// Whether the combination pressed cannot be stored: the character of its key has no name here, so
+/// it goes by its place on a US keyboard, but another key types what that name says. On a German
+/// one, Ctrl+ß would be stored as "Ctrl+Minus", which is the key with the minus.
+pub fn named_after_another(modifiers: Modifiers, key: Key, physical_key: Option<Key>) -> bool {
+    physical_key == Some(key) && named_after_another_on(&keyboard_layout(), modifiers, key)
+}
+
+fn named_after_another_on(layout: &[(Code, bool, char)], modifiers: Modifiers, key: Key) -> bool {
+    (modifiers.ctrl || modifiers.mac_cmd) && key_of(key, modifiers.shift, |c, shift| typing_in(layout, c, shift)).is_some_and(|typed| Some(typed) != code(key))
+}
+
+/// The key that types `c` in `layout`, with Shift or without.
+fn typing_in(layout: &[(Code, bool, char)], c: char, shift: bool) -> Option<Code> {
+    layout.iter().find(|&&(_, s, typed)| s == shift && typed == c).map(|&(key, ..)| key)
 }
 
 /// The letter, digit or sign a key is named after.
@@ -194,7 +214,7 @@ impl GlobalHotkeys {
     pub fn bind(&mut self, bindings: &[Binding]) -> Vec<String> {
         self.unbind();
         let layout = keyboard_layout();
-        let key_typing = |c: char, shift: bool| layout.iter().find(|&&(_, s, typed)| s == shift && typed == c).map(|&(key, ..)| key);
+        let key_typing = |c: char, shift: bool| typing_in(&layout, c, shift);
         let mut bound = Vec::new();
         let mut failed = Vec::new();
         for (index, binding) in bindings.iter().enumerate() {
@@ -260,6 +280,13 @@ mod tests {
         // With neither Ctrl nor Command, it was stored by its place.
         assert_eq!(key(&french, "Alt+A"), Code::KeyA);
         assert_eq!(key(&french, "Ctrl+F9"), Code::F9);
+        // What is stored by its place while another key types that sign is not taken: ß is where a
+        // US keyboard has the minus, and Shift+minus types _, where that has the slash.
+        let german = [(Code::Minus, false, 'ß'), (Code::Minus, true, '?'), (Code::Slash, false, '-'), (Code::Slash, true, '_'), (Code::Digit7, true, '/'), (Code::KeyR, false, 'r')];
+        let refused = |key, shift| named_after_another_on(&german, Modifiers { ctrl: true, shift, ..Default::default() }, key);
+        assert!(refused(Key::Minus, false) && refused(Key::Slash, true));
+        assert!(!refused(Key::R, false) && !refused(Key::Semicolon, false));
+        assert!(!named_after_another_on(&german, Modifiers::ALT, Key::Minus));
         // Asked for off the main thread, macOS ends the program.
         assert!(keyboard_layout().is_empty());
     }

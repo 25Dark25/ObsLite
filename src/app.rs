@@ -327,6 +327,12 @@ pub struct App {
     /// The selected display's `display_id`.
     #[cfg(not(target_os = "linux"))]
     display_id: Option<String>,
+    /// The one that came back, until its preview works: on macOS a capture that cannot start says so
+    /// only a moment later.
+    #[cfg(target_os = "macos")]
+    display_back: Option<DisplayGone>,
+    /// The preview was started again after a recording, whose place the status bar shows.
+    preview_after_saving: bool,
     /// What the status bar said of the last source that was lost, no longer so with another one.
     source_lost_said: Option<String>,
     /// The process of the window last selected, to know its new one by.
@@ -391,6 +397,8 @@ pub struct App {
     repairing: Option<JoinHandle<(PathBuf, std::io::Result<bool>)>>,
     /// Files being written in the background (a stopped recording, a replay).
     jobs: Vec<JoinHandle<Status>>,
+    /// Why the recordings' folder could not be opened, once it is known (see `show_recordings`).
+    folder_error: Option<Receiver<String>>,
     /// Output files named this run, which may not exist yet.
     named: HashSet<PathBuf>,
 }
@@ -453,6 +461,9 @@ impl App {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(target_os = "macos")]
+            display_back: None,
+            preview_after_saving: false,
             source_lost_said: None,
             #[cfg(not(target_os = "linux"))]
             display_gone: None,
@@ -496,6 +507,7 @@ impl App {
             to_repair: VecDeque::new(),
             repairing: None,
             jobs: Vec::new(),
+            folder_error: None,
             named: HashSet::new(),
         };
         // Still hidden: shown where it was, not first where the system puts a new window.
@@ -695,8 +707,9 @@ impl App {
         }
         #[cfg(target_os = "macos")]
         {
-            self.pick_pending = false;
+            (self.pick_pending, self.display_back) = (false, None);
         }
+        self.preview_after_saving = false;
         // A region belongs to the source it was drawn on.
         (self.config.region, self.config.absent_region) = (None, None);
         self.config.source_label = self.selected_source().map(|s| s.label.clone());
@@ -973,6 +986,10 @@ impl App {
             self.config.source_label = Some(label);
         }
         self.status.take_if(|s| s.text == gone.said);
+        #[cfg(target_os = "macos")]
+        {
+            self.display_back = self.display_gone.take();
+        }
         self.display_gone = None;
         self.refresh_source_list();
         // Not in the last listing, on macOS: the new one is still being made.
@@ -1034,7 +1051,6 @@ impl App {
             Action::Talk(n, down) => {
                 if down && self.talk_keyless {
                     self.set_push_to_talk(true);
-                    self.status.take_if(|s| s.text == talk_without_a_key());
                 }
                 self.talking[n] = down;
                 self.apply_mic_gain();
@@ -1055,6 +1071,8 @@ impl App {
         // The display it said was gone is back.
         #[cfg(not(target_os = "linux"))]
         let shown = shown.filter(|s| self.display_gone.is_some() || Some(&s.text) != gone.as_ref());
+        // Push-to-talk has a key after all.
+        let shown = shown.filter(|s| self.talk_keyless || s.text != talk_without_a_key());
         let after = (self.is_recording(), self.is_replaying());
         let error = self.status.as_ref().filter(|s| s.error).map(|s| (s.text.clone(), false));
         // Starting a recording clears the message on purpose.
@@ -1123,15 +1141,22 @@ impl App {
     }
 
     /// Opens the recordings' folder, made now if nothing has been saved in it yet: the file manager
-    /// opened another one, or none, without a word.
-    fn show_recordings(&mut self) {
+    /// opened another one, or none, without a word. Not waited for, as in `DiskMeter`, and nor does
+    /// exit, unlike with `spawn_job`.
+    fn show_recordings(&mut self, ctx: &egui::Context) {
         if let Some(problem) = self.output_dir_problem() {
             return self.set_status(problem, None, true);
         }
-        match std::fs::create_dir_all(&self.config.output_dir) {
-            Ok(()) => crate::platform::sys::open_folder(&self.config.output_dir),
-            Err(e) => self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true),
-        }
+        let (tx, rx) = mpsc::channel();
+        self.folder_error = Some(rx);
+        let (dir, ctx) = (self.config.output_dir.clone(), ctx.clone());
+        thread::spawn(move || match std::fs::create_dir_all(&dir) {
+            Ok(()) => crate::platform::sys::open_folder(&dir),
+            Err(e) => {
+                let _ = tx.send(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e));
+                ctx.request_repaint();
+            }
+        });
     }
 
     /// Why files cannot go to the recordings folder, if they cannot.
@@ -1701,6 +1726,7 @@ impl App {
             self.rec = RecState::Idle;
             // Before the status: if the source is gone, its error must not hide where the file went.
             self.restart_preview(ctx);
+            self.preview_after_saving = true;
             // Said again: why the recording is shorter than expected must not go with "saving…".
             let stopped = self.capture_error.take();
             match result {
@@ -1759,7 +1785,14 @@ impl App {
             #[cfg(not(target_os = "macos"))]
             let by_user = false;
             let started = preview.shared.frames.load(Ordering::Relaxed) > 0;
+            if started {
+                self.preview_after_saving = false;
+            }
             let (_, error) = preview.stop();
+            #[cfg(target_os = "macos")]
+            if started || by_user {
+                self.display_back = None;
+            }
             match error {
                 Some(_) if !by_user && retry_display(self.selected, self.display_retried) => {
                     self.display_retried = Some(Instant::now());
@@ -1768,8 +1801,14 @@ impl App {
                 Some(e) => {
                     // On macOS a capture that cannot start says so a moment later: where the
                     // recording just made went stays in sight.
-                    let shown = self.status.take_if(|s| !started && !s.error);
+                    let after_saving = std::mem::take(&mut self.preview_after_saving);
+                    let shown = self.status.take_if(|s| after_saving && !started && !s.error);
                     self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e));
+                    // Back, but not to be captured yet: looked for again.
+                    #[cfg(target_os = "macos")]
+                    if let (Some(back), Some(said)) = (self.display_back.take(), self.source_lost_said.clone()) {
+                        self.display_gone = Some(DisplayGone { next: Instant::now() + Duration::from_secs(5), said, ..back });
+                    }
                     if shown.is_some() {
                         self.status = shown;
                     }
@@ -1799,6 +1838,9 @@ impl App {
         self.cpu.update();
         let recording = matches!(self.rec, RecState::Active { recording: Some(_), .. });
         self.disk.update(recording.then_some(self.config.output_dir.as_path()));
+        if let Some(problem) = self.folder_error.as_ref().and_then(|error| error.try_recv().ok()) {
+            self.set_status(problem, None, true);
+        }
     }
 
     /// `with_screen`: a new picture of the screen goes on screen in this pass.
@@ -2008,7 +2050,7 @@ impl App {
                     ui.close();
                 }
                 if ui.button(tr!("Mostrar grabaciones", "Show Recordings")).clicked() {
-                    self.show_recordings();
+                    self.show_recordings(ui.ctx());
                     ui.close();
                 }
                 if ui.button(tr!("Ajustes", "Settings")).clicked() {
@@ -4177,6 +4219,10 @@ impl KeyWait {
                 }
                 self.down.push(place);
                 self.pressed.push(*key);
+                #[cfg(target_os = "macos")]
+                if crate::platform::hotkeys::named_after_another(*modifiers, *key, *physical_key) {
+                    return None;
+                }
                 hotkeys::format(*modifiers, *key).map(Some)
             }
             egui::Event::Key { key, physical_key, pressed: false, .. } => {
@@ -4434,6 +4480,9 @@ mod tests {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(target_os = "macos")]
+            display_back: None,
+            preview_after_saving: false,
             source_lost_said: None,
             #[cfg(not(target_os = "linux"))]
             display_gone: None,
@@ -4477,6 +4526,7 @@ mod tests {
             to_repair: VecDeque::new(),
             repairing: None,
             jobs: Vec::new(),
+            folder_error: None,
             named: HashSet::new(),
         }
     }
@@ -4788,9 +4838,9 @@ mod tests {
         app.set_push_to_talk(false);
         app.talk_keyless = true;
         app.set_status(talk_without_a_key(), None, true);
-        app.handle(&ctx, Action::Talk(0, true));
+        app.handle_hotkey(&ctx, Action::Talk(0, true));
         assert_eq!(mic_gain(&app), 0.25, "held");
-        assert!(app.status.is_none());
+        assert!(app.status.is_none(), "still said to have no key");
         app.handle(&ctx, Action::Talk(0, false));
         assert_eq!(mic_gain(&app), 0.0, "let go");
     }
@@ -5254,6 +5304,8 @@ mod tests {
     #[test]
     fn a_display_back_with_another_handle_is_the_source_again() {
         use crate::platform::capture::{display_id, list_displays};
+        // On macOS a real one can be number 1.
+        const NO_DISPLAY: isize = 0x7fff_fff0;
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = test_app();
         let Some(screen) = list_displays().into_iter().next() else { return eprintln!("skipped, no screen") };
@@ -5261,7 +5313,7 @@ mod tests {
         let Some(id) = display_id(handle) else { return eprintln!("skipped, a screen with no monitor") };
         let region = Some(Region { x: 10, y: 10, width: 100, height: 100 });
         // By a handle from before it was disconnected; another one of the same name is connected.
-        let old = Source { id: SourceId::Monitor(1), label: screen.label.clone() };
+        let old = Source { id: SourceId::Monitor(NO_DISPLAY), label: screen.label.clone() };
         app.sources = vec![old.clone()];
         (app.selected, app.config.region, app.config.source_label) = (Some(old.id), region, Some(old.label.clone()));
         app.display_id = Some("another of the same name".into());
@@ -5284,8 +5336,8 @@ mod tests {
             assert_eq!((app.selected, &app.config.source_label), (Some(screen.id), &saved));
         }
         // The saved display is there when the one that stood in for it goes.
-        app.sources = vec![Source { id: SourceId::Monitor(1), label: "stand-in".into() }];
-        (app.selected, app.display_id) = (Some(SourceId::Monitor(1)), Some("another".into()));
+        app.sources = vec![Source { id: SourceId::Monitor(NO_DISPLAY), label: "stand-in".into() }];
+        (app.selected, app.display_id) = (Some(SourceId::Monitor(NO_DISPLAY)), Some("another".into()));
         (app.config.source_label, app.config.region, app.config.absent_region) = (Some(screen.label.clone()), None, region);
         app.source_lost("gone".into());
         assert!(app.find_display());
@@ -6400,6 +6452,23 @@ mod tests {
         let mut disk = DiskMeter { checked: None, free: Some(7), asked: Some(answer) };
         disk.update(Some(&dir));
         assert_eq!((disk.free, disk.checked), (Some(7), None));
+    }
+
+    #[test]
+    fn a_recordings_folder_that_cannot_be_opened_is_said() {
+        let file = std::env::temp_dir().join(format!("obs-lite-not-a-folder-{}", std::process::id()));
+        std::fs::write(&file, "").unwrap();
+        let (mut app, ctx) = (test_app(), egui::Context::default());
+        app.config.output_dir = file.join("Videos");
+        app.show_recordings(&ctx);
+        assert!(app.status.is_none(), "the window does not wait for the answer");
+        let started = Instant::now();
+        while app.status.is_none() && started.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(5));
+            app.poll(&ctx);
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(app.status.is_some_and(|s| s.error));
     }
 
     #[test]

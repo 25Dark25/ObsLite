@@ -38,6 +38,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Recording saved to '{}'", "Gravação salva em “{}”"),
     ("Error saving the recording: {}", "Erro ao salvar a gravação: {}"),
     ("no frames were captured", "nenhum quadro foi capturado"),
+    ("The window is minimized or hidden: show it to record it", "A janela está minimizada ou oculta: mostre-a para gravá-la"),
     ("Wait until the recording is saved.", "Aguarde até que a gravação seja salva."),
     ("Could not take the screenshot: {}", "Não foi possível fazer a captura de tela: {}"),
     ("Screenshot", "Captura de tela"),

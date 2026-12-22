@@ -242,6 +242,15 @@ pub fn window_owner(id: isize) -> Option<u32> {
     })?
 }
 
+/// Whether the window is on the screen: not minimized, hidden or on another Space.
+fn window_on_screen(id: isize) -> bool {
+    let on_screen = window_info(id, |info| {
+        let on_screen = unsafe { CFDictionaryGetValue(info, kCGWindowIsOnscreen) };
+        !on_screen.is_null() && unsafe { CFBooleanGetValue(on_screen) }
+    });
+    on_screen == Some(true)
+}
+
 /// Where a window is and its size, in points.
 fn window_bounds(id: isize) -> Option<CGRect> {
     window_info(id, |info| {
@@ -301,6 +310,7 @@ fn audio_apps_of(content: &Objc<objc2_screen_capture_kit::SCShareableContent>) -
 unsafe extern "C" {
     static kCGWindowOwnerPID: *const std::ffi::c_void;
     static kCGWindowBounds: *const std::ffi::c_void;
+    static kCGWindowIsOnscreen: *const std::ffi::c_void;
     fn CGMainDisplayID() -> u32;
     fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
     fn CGGetDisplaysWithRect(rect: CGRect, max: u32, displays: *mut u32, count: *mut u32) -> i32;
@@ -326,6 +336,7 @@ unsafe extern "C" {
     fn CFArrayGetCount(array: *const std::ffi::c_void) -> isize;
     fn CFArrayGetValueAtIndex(array: *const std::ffi::c_void, index: isize) -> *const std::ffi::c_void;
     fn CFDictionaryGetValue(dictionary: *const std::ffi::c_void, key: *const std::ffi::c_void) -> *const std::ffi::c_void;
+    fn CFBooleanGetValue(boolean: *const std::ffi::c_void) -> bool;
     fn CFNumberGetValue(number: *const std::ffi::c_void, kind: isize, value: *mut std::ffi::c_void) -> bool;
     fn CFRelease(object: *const std::ffi::c_void);
 }
@@ -694,7 +705,8 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<
             shared.finish(window.is_none_or(window_open).then_some(why));
         }
     };
-    let stream = sck::Stream::start(&filter.0, &config, &[SCStreamOutputType::Screen], on_sample, on_stop)?;
+    let stream = sck::Stream::start(&filter.0, &config, &[SCStreamOutputType::Screen], on_sample, on_stop, || !stop.load(Ordering::Acquire))?;
+    let started = Instant::now();
     let mut looked = Instant::now();
     let (mut seen, mut frames, mut missed) = (configured, 0, 0);
     while !stop.load(Ordering::Acquire) && !shared.finished.load(Ordering::Acquire) {
@@ -715,6 +727,11 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<
             if missed == 2 {
                 shared.finish(None);
             }
+            // macOS sends nothing of a window out of sight, and the recording never began. One on
+            // another Space does send its frames.
+            if recording && count == 0 && started.elapsed() > Duration::from_secs(2) && !window_on_screen(window) {
+                return Err(tr!("La ventana está minimizada u oculta: muéstrala para grabarla", "The window is minimized or hidden: show it to record it").to_owned());
+            }
         }
         // Frames keep the size asked for when the source gets another one: a region drawn on the
         // preview would be another part of it in the recording, which starts at the real size. A
@@ -729,7 +746,7 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<
                         config.setWidth(size.0 as usize);
                         config.setHeight(size.1 as usize);
                     }
-                    let _ = stream.update(&config);
+                    let _ = stream.update(&config, || stop.load(Ordering::Acquire));
                 }
             }
             seen = now;
@@ -821,5 +838,6 @@ mod tests {
         assert!(!window_open(0));
         assert!(!window_open(-1));
         assert!(!window_open(u32::MAX as isize));
+        assert!(!window_on_screen(-1));
     }
 }
