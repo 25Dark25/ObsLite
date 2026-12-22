@@ -550,7 +550,7 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<
     let on_stop = {
         let shared = shared.clone();
         // A closed window is the source going away, not a failure.
-        move |why: String| shared.finish(window.is_none_or(window_open).then_some(why))
+        move |why: String, _| shared.finish(window.is_none_or(window_open).then_some(why))
     };
     let stream = sck::Stream::start(&filter.0, &config, &[SCStreamOutputType::Screen], on_sample, on_stop)?;
     while !stop.load(Ordering::Acquire) && !shared.finished.load(Ordering::Acquire) {

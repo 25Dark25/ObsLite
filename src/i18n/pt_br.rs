@@ -18,6 +18,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Recovered the interrupted recording '{}'", "A gravação interrompida “{}” foi recuperada"),
     ("The camera stopped: {}", "A câmera parou: {}"),
     ("No sound from {}: {}", "Sem som de {}: {}"),
+    ("Sound from {} is back.", "O som de {} voltou."),
+    ("The camera works again.", "A câmera voltou a funcionar."),
     ("Capture stopped: {}. Recording saved to '{}'", "A captura parou: {}. Gravação salva em “{}”"),
     ("Could not capture the source: {}", "Não foi possível capturar a fonte: {}"),
     ("Cannot use the recording path: {}", "Não é possível usar o caminho de gravação: {}"),

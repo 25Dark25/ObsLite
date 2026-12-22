@@ -8,6 +8,7 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 
 use crate::audio::{CHANNELS, Device, InputKind, InputShared, SAMPLE_RATE};
+use crate::i18n::tr;
 
 /// Desktop audio comes from the monitor of an output; anything else is an input.
 fn is_monitor(device: &gst::Device) -> bool {
@@ -74,6 +75,7 @@ pub fn capture(kind: InputKind, device_id: Option<&str>, shared: &InputShared) -
     super::encoder::play(&pipeline)?;
     let bus = pipeline.bus().ok_or("no bus")?;
     let mut result = Ok(());
+    let mut opened = false;
     while !shared.stopped() {
         if let Some(message) = bus.pop_filtered(&[gst::MessageType::Error]) {
             if let gst::MessageView::Error(e) = message.view() {
@@ -83,10 +85,16 @@ pub fn capture(kind: InputKind, device_id: Option<&str>, shared: &InputShared) -
         }
         match sink.try_pull_sample(gst::ClockTime::from_mseconds(50)) {
             Some(sample) => {
+                if !std::mem::replace(&mut opened, true) {
+                    shared.opened();
+                }
                 let Some(map) = sample.buffer().and_then(|b| b.map_readable().ok()) else { continue };
                 shared.deliver(map.as_slice().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect());
             }
-            None if sink.is_eos() => break,
+            None if sink.is_eos() => {
+                result = Err(tr!("la entrada de audio dejó de enviar sonido", "the audio input stopped sending sound").into());
+                break;
+            }
             None => shared.silent(),
         }
     }
