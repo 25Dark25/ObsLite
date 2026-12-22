@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now makes the index again from the recording itself, without the half second that was cut short
   at its end. The repair also works on network drives
   that do not support file locks, where it failed before.
+- On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
+  longer reported as failed and left fragmented: an ordinary sync is used there.
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
