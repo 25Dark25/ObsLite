@@ -178,6 +178,7 @@ jobs:
           /bin/dash -n packaging/macos/install.sh
           sh packaging/macos/install.sh
           app="/Applications/Obs Lite.app"
+          [ -s "$app/Contents/Resources/obs-lite.icns" ]
           codesign --verify --strict "$app"
           codesign -d -r- "$app" 2>/dev/null | grep 'designated => cdhash'
           sh packaging/macos/install.sh | tee second.log
