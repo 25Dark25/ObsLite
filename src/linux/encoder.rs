@@ -1014,10 +1014,12 @@ fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), area: (u32, u32
             Some((s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32))
         });
         let (Some(frame), Some(buffer)) = (frame, info.buffer_mut()) else { return gst::PadProbeReturn::Ok };
-        match crop(frame, origin, area) {
+        // PipeWire may have put a crop on the frame already (GNOME does on every one, for where in it
+        // the window is): the recorded part is of what that leaves.
+        let window = buffer.meta::<gst_video::VideoCropMeta>().map(|m| m.rect());
+        match crop_within(frame, window, origin, area) {
             Crop::Whole => {}
-            // PipeWire may have put a crop on the frame already (GNOME does on every one), and
-            // VA-API uses the first: that one is set, not a second one added.
+            // VA-API uses the first crop: that one is set, not a second one added.
             Crop::Part(rect) => {
                 let buffer = buffer.make_mut();
                 match buffer.meta_mut::<gst_video::VideoCropMeta>() {
@@ -1095,6 +1097,16 @@ fn crop(frame: (u32, u32), origin: (u32, u32), input: (u32, u32)) -> Crop {
         (_, _, 0, _) | (_, _, _, 0) => Crop::Nothing,
         rect if rect == (0, 0, frame.0, frame.1) => Crop::Whole,
         rect => Crop::Part(rect),
+    }
+}
+
+/// `crop` of the part `window` of a frame, or of the whole one: the part of the frame recorded.
+fn crop_within(frame: (u32, u32), window: Option<PixelRect>, origin: (u32, u32), input: (u32, u32)) -> Crop {
+    let inside = |&(x, y, w, h): &PixelRect| w > 0 && h > 0 && x.saturating_add(w) <= frame.0 && y.saturating_add(h) <= frame.1;
+    let (left, top, width, height) = window.filter(inside).unwrap_or((0, 0, frame.0, frame.1));
+    match crop((width, height), origin, input) {
+        Crop::Part((x, y, w, h)) => Crop::Part((left + x, top + y, w, h)),
+        whole_or_nothing => whole_or_nothing,
     }
 }
 
@@ -1757,6 +1769,13 @@ mod tests {
         // region is recorded.
         assert_eq!(crop((800, 600), (500, 400), (640, 360)), Crop::Part((500, 400, 300, 200)));
         assert_eq!(crop((800, 600), (1000, 0), (640, 360)), Crop::Nothing);
+        // A window in a frame as big as its screen (GNOME): the part is of the window.
+        let window = Some((100, 50, 801, 600));
+        assert_eq!(crop_within((1920, 1080), window, (0, 0), (800, 600)), Crop::Part((100, 50, 800, 600)));
+        assert_eq!(crop_within((1920, 1080), window, (10, 20), (640, 360)), Crop::Part((110, 70, 640, 360)));
+        assert_eq!(crop_within((1920, 1080), Some((0, 0, 1920, 1080)), (0, 0), (1920, 1080)), Crop::Whole);
+        assert_eq!(crop_within((1920, 1080), None, (0, 0), (1920, 1080)), Crop::Whole);
+        assert_eq!(crop_within((1920, 1080), Some((0, 0, 0, 0)), (0, 0), (1920, 1080)), Crop::Whole);
     }
 
     #[test]

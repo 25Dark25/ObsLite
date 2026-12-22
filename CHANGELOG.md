@@ -169,6 +169,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is no longer recorded up to a second late.
 - Linux with a graphics card that encodes (VA-API), on the same desktops: the recording no longer
   ends in an error or in garbage after its first pictures.
+- Linux, on Wayland: a single window chosen on GNOME is recorded, previewed and taken in
+  screenshots on its own. It was a small part of a picture as big as its screen, black around it.
+- Linux, on Wayland: stopping the sharing from the desktop's own indicator ends the recording with
+  what was recorded and leaves no source selected. Obs Lite took it for a failure and shared the
+  same screen or window again.
+- Linux, on Sway: a rotated screen is recorded upright.
+- Linux, on Wayland: choosing the screen or window works again after its saved choice was damaged
+  (by a power cut, say). Until the source was added again, every start ended in an error.
 
 ## [0.9.13] - 2026-12-19
 
