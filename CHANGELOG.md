@@ -73,6 +73,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   region.
 - On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
   longer reported as failed and left fragmented: an ordinary sync is used there.
+- A microphone or sound card whose clock is a little slower or faster than the PC's (they are never
+  quite the same) no longer leaves a gap or a cut of about 10 ms every few minutes: the sound is
+  stretched or squeezed by 0.2 % for a moment instead, which is not heard.
 - On Linux and macOS, sound no longer has short gaps as it starts: it comes in bursts of 20 ms, and
   only 10 ms were kept in hand between them. It is 30 ms now, so it is recorded up to 20 ms later.
 - On macOS, *Mic/Aux* set to the default microphone follows a change of it while Obs Lite runs, and a
