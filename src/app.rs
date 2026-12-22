@@ -4043,6 +4043,9 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                 }
                 wait.frame(&i.events, alone, i.key_down(egui::Key::SuperLeft) || i.key_down(egui::Key::SuperRight))
             });
+            // Taken from egui: Ctrl+Q, its own shortcut, closed Obs Lite and lost what was changed in
+            // Settings, and Ctrl+0, + and - changed the size of the window's contents.
+            ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { pressed: true, .. })));
             if pressed.is_some() {
                 ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
             } else {
@@ -6035,6 +6038,33 @@ mod tests {
         let event = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
         assert_eq!(wait.frame(&[event(egui::Key::SuperLeft, true), event(egui::Key::F9, true), event(egui::Key::F9, false), event(egui::Key::SuperLeft, false)], false, false), None);
         assert_eq!(wait.frame(&[event(egui::Key::F9, true)], false, false), Some(Some("F9".into())));
+    }
+
+    #[test]
+    fn choosing_a_hotkey_does_not_do_what_the_window_does_with_it() {
+        use egui::Key::{Equals, Minus, Num0, Q};
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for (key, alt, shift) in [(Q, false, false), (Q, true, false), (Q, false, true), (Minus, false, false), (Equals, false, false), (Num0, true, false)] {
+            let ctx = egui::Context::default();
+            ctx.set_zoom_factor(1.2);
+            let mut app = test_app();
+            app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(0) });
+            settings_pass(&ctx, &mut app, Vec::new());
+            // Cmd, on macOS, is the one these go with.
+            let mac = cfg!(target_os = "macos");
+            let modifiers = egui::Modifiers { ctrl: !mac, command: true, alt, shift, mac_cmd: mac };
+            let events = vec![egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers }];
+            let frame = eframe::Frame::_new_kittest();
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.settings_dialog(ui.ctx(), &frame));
+            output.textures_delta.clear();
+            let closes = output.viewport_output.values().any(|v| v.commands.contains(&egui::ViewportCommand::Close));
+            settings_pass(&ctx, &mut app, Vec::new());
+            assert!(!closes && ctx.zoom_factor() == 1.2, "{key:?}, Alt {alt}, Shift {shift}: closes {closes}, zoom {}", ctx.zoom_factor());
+            let dialog = app.settings.as_ref().unwrap();
+            // Linux takes no hotkey with a sign: the field goes on waiting.
+            let taken = hotkeys::format(modifiers, key).is_some();
+            assert_eq!((dialog.capturing.is_none(), dialog.draft.hotkeys.record != Config::default().hotkeys.record), (taken, taken), "{key:?}");
+        }
     }
 
     #[test]
