@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now makes the index again from the recording itself, without the half second that was cut short
   at its end. The repair also works on network drives
   that do not support file locks, where it failed before.
+- On macOS, changing the language no longer makes the next start forget the chosen display and its
+  region.
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
