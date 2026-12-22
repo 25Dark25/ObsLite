@@ -20,6 +20,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("No sound from {}: {}", "Pas de son de {} : {}"),
     ("Sound from {} is back.", "Le son de {} est revenu."),
     ("The camera works again.", "La caméra fonctionne à nouveau."),
+    ("You can still save the replay.", "Vous pouvez encore enregistrer la relecture."),
     ("Capture stopped: {}. Recording saved to '{}'", "La capture s'est arrêtée : {}. Enregistrement sauvegardé dans « {} »"),
     ("Could not capture the source: {}", "Impossible de capturer la source : {}"),
     ("Cannot use the recording path: {}", "Impossible d'utiliser le chemin d'enregistrement : {}"),
