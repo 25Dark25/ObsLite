@@ -56,7 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sound that starts after silence (desktop audio sends nothing while nothing plays), and every
   input at the start of a recording, no longer has short gaps of silence inside it for up to a
   quarter of a second, heard as crackling: each input now waits until it has a little sound in
-  hand (10 ms) before it is mixed.
+  hand (10 ms) before it is mixed. Nor does it lose a piece of up to 10 ms, heard as a click, one
+  or two seconds after it starts.
+- On Windows, when the default audio device is unplugged or changes format during a recording, the
+  new one is opened at once instead of after a second of silence.
 - An application whose audio is captured on its own keeps its channel in the recording when it was
   closed to the notification area or is on another virtual desktop as the recording starts. It was
   dropped, and its sound went into desktop audio, at that volume, or nowhere with desktop audio
