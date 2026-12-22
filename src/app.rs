@@ -1837,8 +1837,9 @@ impl App {
             // Source names are translated ("Pantalla 1" / "Display 1").
             let saved = self.on_saved_source();
             self.refresh_source_list();
-            if saved {
-                self.config.source_label = self.selected_source().map(|s| s.label.clone());
+            // A window may not be listed now (on another virtual desktop); its name is no word of ours.
+            if saved && let Some(source) = self.selected_source() {
+                self.config.source_label = Some(source.label.clone());
             }
         }
         // OK also tries again a device that failed, when no session reads it.
@@ -3402,8 +3403,7 @@ fn channel_gain(volume: f32, muted: bool) -> f32 {
 /// one was meant is not known. Store apps (ApplicationFrameHost.exe) and folders (explorer.exe)
 /// share their executable with unrelated windows, so they need the same name.
 fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
-    let name = display_name(label);
-    let display = |s: &&Source| matches!(s.id, SourceId::Monitor(_)) && name.is_some() && display_name(&s.label) == name;
+    let display = |s: &&Source| matches!(s.id, SourceId::Monitor(_)) && same_display(&s.label, label);
     sources.iter().find(|s| s.label == label).or_else(|| sources.iter().find(display)).or_else(|| {
         let app = window_app(label).filter(|app| !["ApplicationFrameHost.exe", "explorer.exe"].iter().any(|h| app.eq_ignore_ascii_case(h)))?;
         let mut same = sources
@@ -3414,12 +3414,22 @@ fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
     })
 }
 
-/// A display's name ("Display 1 (1920×1080) DELL") without its size, which another resolution or a
-/// rotation changes.
+/// Whether two names are of the same display.
+fn same_display(a: &str, b: &str) -> bool {
+    let (Some(a), Some(b)) = (display_name(a), display_name(b)) else { return false };
+    // On Linux the monitor's name is its connector's (HDMI-1), which no other has; the number
+    // changes with the main monitor.
+    a == b || (cfg!(target_os = "linux") && !a.1.is_empty() && a.1 == b.1)
+}
+
+/// A display's number and its monitor's name, from "Display 1 (1920×1080) DELL": without the word,
+/// which is another in each language, and the size, which another resolution or a rotation changes.
 fn display_name(label: &str) -> Option<(&str, &str)> {
     // Chinese has brackets of its own, without the space. A monitor's own name may have some too.
     let (number, rest) = label.split_once(['(', '（'])?;
-    Some((number.trim_end(), rest.split_once([')', '）'])?.1.trim_start()))
+    let number = number.trim_end();
+    let digits = &number[number.trim_end_matches(|c: char| c.is_ascii_digit()).len()..];
+    (!digits.is_empty()).then_some((digits, rest.split_once([')', '）'])?.1.trim_start()))
 }
 
 /// The executable at the end of a window's name ("title — app.exe"); the title may contain " — ".
@@ -5160,7 +5170,17 @@ mod tests {
             let found = |label: &str| saved_source(&sources, label).map(|s| s.id);
             assert_eq!(found(labels[2]), Some(SourceId::Monitor(2)), "turned: {}", labels[2]);
             assert_eq!(found("Game — game.exe"), None, "a display was taken for a window in {}", labels[0]);
+            assert_eq!(found("Game 2 (LG) — game.exe"), None, "a display was taken for a window in {}", labels[0]);
         }
+        // Saved in one language and listed in another, at another size: Settings could not save its
+        // new name when the language changed, as another display stood in for it.
+        let sources = [source(1, "Display 1 (1920×1080) DELL"), source(2, "Display 2 (2560×1440) LG")];
+        let found = |label: &str| saved_source(&sources, label).map(|s| s.id);
+        assert_eq!(found("Pantalla 2 (1920×1080) LG"), Some(SourceId::Monitor(2)));
+        assert_eq!(found("显示器 2（1920×1080）LG"), Some(SourceId::Monitor(2)));
+        assert_eq!(found("Pantalla 3 (1920×1080) OTHER"), None);
+        // Another main monitor changes the numbers; on Linux the name says which one it is.
+        assert_eq!(found("Display 1 (2560×1440) LG"), cfg!(target_os = "linux").then_some(SourceId::Monitor(2)));
     }
 
     #[cfg(not(target_os = "linux"))]

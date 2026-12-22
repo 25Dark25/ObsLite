@@ -183,6 +183,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Linux: global hotkeys work again after the desktop's portal restarts (an update, a crash), and
   the status bar says when the desktop takes them away. They stopped without a word, with Mic/Aux
   silent if Push-to-Talk was set.
+- Linux, *Display Capture* on X11: a screen whose resolution or place changes during a recording
+  goes on being recorded. The recording ended, or went on with another part of the desktop.
+- Linux, *Display Capture* on X11: the chosen screen stays the source when another one is connected
+  and made the main one. That other one was recorded instead, under the first one's name.
+- A display chosen as the source is found again after the interface language changed while it was
+  disconnected, and a window after it changed while the window was on another virtual desktop.
 
 ## [0.9.13] - 2026-12-19
 
