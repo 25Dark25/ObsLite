@@ -71,6 +71,7 @@ cargo test --locked
 | `mac::camera::larger_pictures_are_left_out_only_while_scaling` | macOS: pictures wider than the size asked for are left out for up to 750 ms after asking, as ones from before the camera was scaled down; not ones at that size, not when nothing was asked for, not after that time (a camera that ignores the request), and never while recording. |
 | `mac::camera::pictures_are_handed_over_at_least_the_gap_apart` | macOS: a 30 fps camera's pictures are handed over at least the preview's gap apart (about 15 a second with a 50 ms gap, 7 to 10 with a 100 ms one), and all of them while recording (no gap). |
 | `mac::camera::spare_buffers_of_another_size_are_not_reused` | macOS: the last picture's buffer is reused for the next only when it holds exactly that picture's size; a larger one (from before the camera was scaled down) or a smaller one is replaced by a new buffer of the exact size. |
+| `mac::capture::a_running_application_is_found_by_its_name` | macOS: the process of each running application is found by its name, without waiting for a listing, and none for a name nobody has. |
 | `mac::capture::a_window_that_does_not_exist_is_not_open` | macOS: a window id that does not exist is not taken for an open window. |
 | `mac::audio::microphones_have_names_and_ids` | macOS: input devices are listed with their name and id; desktop audio has no devices. |
 | `mac::audio::a_block_newer_than_now_counts_as_no_quiet` | macOS: a block of sound stored between reading the clock and reading when the last one came does not underflow the silence check. |

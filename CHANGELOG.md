@@ -73,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   region.
 - On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
   longer reported as failed and left fragmented: an ordinary sync is used there.
+- On macOS, *Mic/Aux* set to the default microphone follows a change of it while Obs Lite runs, and a
+  microphone that is unplugged says so instead of recording silence.
+- On macOS, the audio of an application is captured too when it has no window on screen, or was
+  opened again since the list of applications was made.
 - On Windows and macOS, a drive that stops for a moment (a disk that has to spin up, a network share)
   no longer leaves a gap in the sound or freezes the window: up to ten seconds of recording wait for
   it in memory.
