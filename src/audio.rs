@@ -29,8 +29,12 @@ pub const METER_FLOOR: f32 = 0.001;
 pub const METER_FRAME: Duration = Duration::from_millis(66);
 /// Latency above which the mixer drops the oldest input samples.
 const MAX_LATENCY: usize = SAMPLE_RATE as usize * CHANNELS / 10; // 100 ms
-/// What an input keeps buffered beyond the least it needed in the last second, against jitter.
-const CUSHION: usize = SAMPLE_RATE as usize * CHANNELS / 100; // 10 ms
+/// The most sound an input hands over at once: 10 ms on Windows, 20 ms with PulseAudio, PipeWire
+/// and ScreenCaptureKit.
+const BURST: usize = SAMPLE_RATE as usize * CHANNELS / 100 * if cfg!(windows) { 1 } else { 2 };
+/// What an input keeps buffered beyond the least it needed in the last second, against jitter. In
+/// bursts of 20 ms the next one can be 30 ms away.
+const CUSHION: usize = SAMPLE_RATE as usize * CHANNELS / 100 * if cfg!(windows) { 1 } else { 3 };
 /// How long the limiter keeps a reduction before giving it back; longer than a cycle of the
 /// lowest sounds, so the gain does not wobble within a sustained sound (which distorts it).
 const HOLD: f32 = 0.05;
@@ -468,10 +472,10 @@ struct Backlog {
     /// (its 10 ms sleeps last 10.1 to 10.5), so mixed as it came, each block fell a little short
     /// and the sound had a gap of silence in nearly every block until it was ahead by chance.
     primed: bool,
-    /// What the input had left after the last block, to tell when nothing more came, and whether
-    /// nothing had come at the last block either: a packet can be a block late.
+    /// What the input had left after the last block, to tell when nothing more came, and for how
+    /// many samples nothing has: a packet can be a block late.
     left: usize,
-    waited: bool,
+    waited: usize,
 }
 
 impl Backlog {
@@ -483,7 +487,7 @@ impl Backlog {
 
 impl Default for Backlog {
     fn default() -> Self {
-        Self { least: usize::MAX, mixed: 0, primed: true, left: 0, waited: false }
+        Self { least: usize::MAX, mixed: 0, primed: true, left: 0, waited: 0 }
     }
 }
 
@@ -499,8 +503,8 @@ fn mix_block(inputs: &[Arc<InputShared>], samples: usize, out: &mut Vec<f32>, so
         // A short sound that never fills a block and a cushion is mixed once nothing more comes.
         if !backlog.primed {
             let waiting = !buf.is_empty() && buf.len() == backlog.left;
-            backlog.primed = buf.len() >= samples + CUSHION || (waiting && backlog.waited);
-            backlog.waited = waiting;
+            backlog.waited = if waiting { backlog.waited + samples } else { 0 };
+            backlog.primed = buf.len() >= samples + CUSHION || backlog.waited >= samples + CUSHION;
         }
         let take = if backlog.primed { buf.len().min(samples) } else { 0 };
         // Ran dry: it waits for a cushion again before going on.
@@ -522,11 +526,11 @@ fn mix_block(inputs: &[Arc<InputShared>], samples: usize, out: &mut Vec<f32>, so
         }
         // Once a second, give back the delay that was never needed, keeping a cushion. Only a real
         // delay, as each time cuts a piece out of the sound: one that has just started has up to
-        // two cushions in hand (it waited for a block and a cushion, and comes 10 ms at a time).
+        // a cushion and a burst in hand (it waited for a block and a cushion).
         backlog.least = backlog.least.min(buf.len());
         backlog.mixed += samples;
         if backlog.mixed >= SAMPLE_RATE as usize * CHANNELS {
-            let extra = if backlog.least > 2 * CUSHION { backlog.least - CUSHION } else { 0 };
+            let extra = if backlog.least > CUSHION + BURST { backlog.least - CUSHION } else { 0 };
             buf.drain(..extra - extra % CHANNELS);
             (backlog.least, backlog.mixed) = (usize::MAX, 0);
         }
@@ -765,12 +769,12 @@ mod tests {
         let (mut out, mut backlog) = (Vec::new(), [Backlog::default()]);
         let block = SAMPLE_RATE as usize * CHANNELS / 100; // 10 ms, as the mixer runs
         let deliver = |blocks: usize| input.buffer.lock().unwrap().extend(vec![0.5f32; block * blocks]);
-        // Steady, then the input's thread stalls for 50 ms and catches up all at once: from then
-        // on it has 50 ms waiting at every block, 50 ms of delay against the video.
+        // Steady, then the input's thread stalls for 60 ms and catches up all at once: from then
+        // on it has 60 ms waiting at every block, 60 ms of delay against the video.
         for tick in 0..300 {
             match tick {
-                100..105 => {}
-                105 => deliver(6),
+                100..106 => {}
+                106 => deliver(7),
                 _ => deliver(1),
             }
             mix_block(std::slice::from_ref(&input), block, &mut out, &mut [], &mut backlog);
@@ -846,6 +850,18 @@ mod tests {
         for tick_us in [10_100, 10_300, 10_500] {
             for start in 20..40 {
                 let mixed = mixed_as_it_runs(tick_us, 3000, |p| (p >= start).then(|| if (p - start) % 3 == 1 { 5_000 } else { 0 }));
+                assert_eq!(silences_and_cuts(&mixed), (0, 0), "{tick_us} µs ticks, from packet {start}");
+            }
+        }
+    }
+
+    /// As measured with PulseAudio and PipeWire: 20 ms at once, now and then up to 9 ms late.
+    #[cfg(not(windows))]
+    #[test]
+    fn sound_that_comes_in_bursts_has_no_gaps_as_it_starts() {
+        for tick_us in [10_050, 10_200, 10_500] {
+            for start in 20..40 {
+                let mixed = mixed_as_it_runs(tick_us, 4000, |p| (p >= start).then(|| (1 - p % 2) * 10_000 + if p / 2 % 3 == 1 { 9_000 } else { 0 }));
                 assert_eq!(silences_and_cuts(&mixed), (0, 0), "{tick_us} µs ticks, from packet {start}");
             }
         }

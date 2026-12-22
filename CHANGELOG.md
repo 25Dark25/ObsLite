@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   region.
 - On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
   longer reported as failed and left fragmented: an ordinary sync is used there.
+- On Linux and macOS, sound no longer has short gaps as it starts: it comes in bursts of 20 ms, and
+  only 10 ms were kept in hand between them. It is 30 ms now, so it is recorded up to 20 ms later.
 - On macOS, *Mic/Aux* set to the default microphone follows a change of it while Obs Lite runs, and a
   microphone that is unplugged says so instead of recording silence.
 - On macOS, the audio of an application is captured too when it has no window on screen, or was

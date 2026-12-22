@@ -114,6 +114,7 @@ cargo test --locked
 | `audio::sound_starting_from_nothing_has_no_gaps_inside` | An input that starts from nothing (recording start, desktop sound after silence) and sends 10 ms packets while the mixer takes blocks of 10.1 to 10.5 ms: each sound may start up to a block late but has no silence inside, and none of its samples (they are numbered) is missing in the seconds after. |
 | `audio::after_a_stall_of_the_mixer_the_sound_kept_goes_where_it_was_made` | After 2 s in which the mixer was stopped, the half second an input kept, the newest, goes at the end of the gap, not at its start. |
 | `audio::a_late_packet_as_sound_starts_leaves_no_gap` | The same with a packet in three 5 ms late from the second one on: a block with nothing new is not taken for the end of the sound. |
+| `audio::sound_that_comes_in_bursts_has_no_gaps_as_it_starts` | Linux and macOS: sound that comes 20 ms at a time, now and then 9 ms late (as measured with PulseAudio and PipeWire), has no gap once it starts. |
 | `audio::a_sound_shorter_than_a_cushion_is_still_mixed` | A single 10 ms packet after silence, with nothing after it, is still mixed, whole and once. |
 | `audio::a_mix_within_full_scale_is_untouched` | The limiter leaves a mix that fits exactly as it is. |
 | `audio::drops_oldest_samples_beyond_latency_bound` | A backed-up input drops its oldest samples instead of drifting. |
