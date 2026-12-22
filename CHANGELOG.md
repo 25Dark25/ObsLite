@@ -57,6 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   input at the start of a recording, no longer has short gaps of silence inside it for up to a
   quarter of a second, heard as crackling: each input now waits until it has a little sound in
   hand (10 ms) before it is mixed.
+- An application whose audio is captured on its own keeps its channel in the recording when it was
+  closed to the notification area or is on another virtual desktop as the recording starts. It was
+  dropped, and its sound went into desktop audio, at that volume, or nowhere with desktop audio
+  off. Nor does a second copy of the same program take its place any more.
 - A microphone or output chosen in Settings and unplugged while Obs Lite runs no longer leaves
   the next recording without that sound: the default device is used until it is back. A chosen
   device plugged in while Obs Lite runs is used from the next recording, without opening
