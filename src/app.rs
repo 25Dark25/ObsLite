@@ -1775,6 +1775,9 @@ impl App {
             #[cfg(not(target_os = "macos"))]
             let by_user = false;
             let started = preview.shared.frames.load(Ordering::Relaxed) > 0;
+            if started {
+                self.preview_after_saving = false;
+            }
             let (_, error) = preview.stop();
             #[cfg(target_os = "macos")]
             if started || by_user {

@@ -78,6 +78,11 @@ pub fn content(on_screen: bool, stopped: impl Fn() -> bool) -> Result<Shared<SCS
 
 /// Runs a ScreenCaptureKit call that answers with an optional error. Waited for as `content` is.
 fn call(stopped: impl Fn() -> bool, start: impl FnOnce(&block2::DynBlock<dyn Fn(*mut NSError)>)) -> Result<(), String> {
+    answer(&ask(start), stopped)
+}
+
+/// Where a ScreenCaptureKit call that answers with an optional error will answer.
+fn ask(start: impl FnOnce(&block2::DynBlock<dyn Fn(*mut NSError)>)) -> mpsc::Receiver<Result<(), String>> {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(Some(tx));
     let block = RcBlock::new(move |error: *mut NSError| {
@@ -87,7 +92,7 @@ fn call(stopped: impl Fn() -> bool, start: impl FnOnce(&block2::DynBlock<dyn Fn(
         }
     });
     start(&block);
-    answer(&rx, stopped)
+    rx
 }
 
 /// What macOS answers on `rx`, or an error if it takes too long or `stopped` says it is no longer
@@ -180,14 +185,18 @@ impl Stream {
         for kind in kinds {
             unsafe { stream.addStreamOutput_type_sampleHandlerQueue_error(receiver, *kind, None) }.map_err(|e| error_text(&e))?;
         }
-        if let Err(e) = call(|| !wanted(), |done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) }) {
-            // One given up on would capture once macOS gets to it.
-            if !wanted() {
-                unsafe { stream.stopCaptureWithCompletionHandler(None) };
-            }
+        let started = ask(|done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) });
+        let this = Self { stream: Shared(stream), _output: Shared(output), stopped };
+        if let Err(e) = answer(&started, || !wanted()) {
+            // One given up on would capture once macOS gets to it: stopped then, not before, when
+            // there is nothing to stop yet.
+            std::thread::spawn(move || {
+                let _ = started.recv();
+                drop(this);
+            });
             return Err(e);
         }
-        Ok(Self { stream: Shared(stream), _output: Shared(output), stopped })
+        Ok(this)
     }
 
     /// Goes on capturing as `config` says, not waiting any longer once `stopped`.
