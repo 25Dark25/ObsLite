@@ -16,6 +16,7 @@ use gstreamer_video as gst_video;
 
 use super::encoder::{Encoder, EncoderSettings, FrameRef, Outputs, swap_red_blue};
 use super::{gpu, portal, x11};
+use crate::camera::PixelRect;
 use crate::capture::{
     AudioApp, PREVIEW_DEFAULT_WIDTH, PreviewFrame, RecordConfig, SessionOptions, Source, SourceId, bgra_to_rgba, downscale,
 };
@@ -135,14 +136,15 @@ impl Handler {
 
     fn on_frame(&mut self, sample: &gst::Sample) -> Result<(), String> {
         let shared = self.shared.clone();
-        let (Some(buffer), Some(size)) = (sample.buffer(), frame_size(sample)) else { return Ok(()) };
+        let (Some(buffer), Some((_, _, w, h))) = (sample.buffer(), visible(sample)) else { return Ok(()) };
+        let size = (w, h);
         // PipeWire before 1.4 hands on empty buffers, flagged corrupted (GNOME sends them when only
         // the pointer moved, for one): they hold no picture, and reading one past its end panicked.
         if buffer.flags().contains(gst::BufferFlags::CORRUPTED) {
             return Ok(());
         }
         let on_gpu = gpu::on_gpu(sample);
-        let layout = rows(buffer, size);
+        let layout = visible_rows(sample);
         if !on_gpu && layout.is_none() {
             return Ok(());
         }
@@ -276,9 +278,27 @@ fn red_first(sample: &gst::Sample) -> bool {
     format.is_some_and(|f| f.starts_with("RGB"))
 }
 
-fn frame_size(sample: &gst::Sample) -> Option<Size> {
+/// The part of `sample` that holds the picture: (x, y, width, height). A window comes from GNOME in
+/// frames as big as its screen, with a crop that says where in them it is.
+fn visible(sample: &gst::Sample) -> Option<PixelRect> {
     let s = sample.caps()?.structure(0)?;
-    Some((s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32))
+    let (width, height) = (s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32);
+    let crop = sample.buffer().and_then(|b| b.meta::<gst_video::VideoCropMeta>()).map(|m| m.rect());
+    let inside = |&(x, y, w, h): &PixelRect| w > 0 && h > 0 && x.saturating_add(w) <= width && y.saturating_add(h) <= height;
+    Some(crop.filter(inside).unwrap_or((0, 0, width, height)))
+}
+
+fn frame_size(sample: &gst::Sample) -> Option<Size> {
+    visible(sample).map(|(_, _, w, h)| (w, h))
+}
+
+/// `rows` of the picture in `sample` (its `visible` part).
+fn visible_rows(sample: &gst::Sample) -> Option<(usize, usize)> {
+    let s = sample.caps()?.structure(0)?;
+    let (width, height) = (s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32);
+    let (x, y, ..) = visible(sample)?;
+    let (offset, stride) = rows(sample.buffer()?, (width, height))?;
+    Some((offset + y as usize * stride + x as usize * 4, stride))
 }
 
 /// Where a picture of `size` has its rows in `buffer`: (where the first starts, bytes from one to
@@ -363,10 +383,10 @@ impl Session {
         if gpu::on_gpu(sample) {
             drop(last);
             let source = self.shared.encoder.lock().unwrap().as_ref().and_then(Encoder::newest_source).ok_or_else(none)?;
-            return gpu::download(&source);
+            return gpu::download(&source, (w, h));
         }
         let buffer = sample.buffer().ok_or_else(none)?;
-        let (offset, stride) = rows(buffer, (w, h)).ok_or_else(none)?;
+        let (offset, stride) = visible_rows(sample).ok_or_else(none)?;
         let map = buffer.map_readable().map_err(|e| e.to_string())?;
         let mut rgba = bgra_to_rgba(&map.as_slice()[offset..], w as usize, h as usize, stride);
         if red_first(sample) {
@@ -429,8 +449,12 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool, asking: &A
         // The desktop's `Closed` can come just after the end of the stream. A session that sent
         // no frames is not started again, so a source that cannot work does not loop.
         thread::sleep(Duration::from_millis(500));
-        if stop.load(Ordering::Acquire) || cast.was_closed() || shared.frames.load(Ordering::Relaxed) == frames {
+        if stop.load(Ordering::Acquire) || shared.frames.load(Ordering::Relaxed) == frames {
             return result;
+        }
+        // The stream ends in an error then too, but nothing failed: sharing was stopped.
+        if cast.was_closed() {
+            return Ok(());
         }
     }
 }
@@ -461,6 +485,17 @@ fn screen(index: usize, opts: SessionOptions, shared: &Arc<Shared>, stop: &Atomi
         next = (next + interval).max(Instant::now());
     }
     Ok(())
+}
+
+/// Turns the pictures of a rotated screen, which Sway sends as they are, with a tag saying how they
+/// are turned; with no such tag they go through untouched.
+const UPRIGHT: &str = "! videoflip video-direction=auto";
+
+/// Whether the desktop has said that the frames reaching `sink` are of a rotated screen.
+fn rotated(sink: &gst_app::AppSink) -> bool {
+    let Some(pad) = sink.static_pad("sink") else { return false };
+    let mut tags = (0..).map_while(|i| pad.sticky_event::<gst::event::Tag>(i));
+    tags.any(|e| e.tag().get::<gst::tags::ImageOrientation>().is_some_and(|turn| turn.get() != "rotate-0"))
 }
 
 /// How PipeWire hands frames over.
@@ -499,8 +534,8 @@ fn stream(cast: &portal::Cast, handler: &mut Handler, stop: &AtomicBool) -> Resu
 fn stream_as(cast: &portal::Cast, handler: &mut Handler, stop: &AtomicBool, how: Frames) -> Result<(), String> {
     let convert = match how {
         Frames::Gpu(formats) => format!("! video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format={formats}"),
-        Frames::AsIs => "! video/x-raw,format=(string){BGRx,BGRA,RGBx,RGBA}".to_owned(),
-        Frames::Converted => "! videoconvert ! video/x-raw,format=BGRx".to_owned(),
+        Frames::AsIs => format!("! video/x-raw,format=(string){{BGRx,BGRA,RGBx,RGBA}} {UPRIGHT}"),
+        Frames::Converted => format!("! videoconvert ! video/x-raw,format=BGRx {UPRIGHT}"),
     };
     let on_gpu = matches!(how, Frames::Gpu(_));
     // The sink keeps only the newest frame, and `take_frames` takes no more than the session uses.
@@ -560,6 +595,11 @@ fn take_frames(pipeline: &gst::Pipeline, handler: &mut Handler, stop: &AtomicBoo
         thread::sleep(due.saturating_duration_since(Instant::now()));
         let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(100)) else { continue };
         due = next_frame_due(due, Instant::now(), interval);
+        // They are turned in memory only.
+        if on_gpu && shared.encoder.lock().unwrap().is_none() && rotated(&sink) {
+            handler.gpu_failed = true;
+            return Err("rotated screen".to_owned());
+        }
         if let Err(e) = handler.on_frame(&sample) {
             // Frames on the GPU fail only when it cannot encode them: they come in memory instead.
             if on_gpu {
@@ -606,6 +646,30 @@ mod tests {
     }
 
     #[test]
+    fn a_window_is_read_where_its_crop_says_it_is() {
+        gst::init().unwrap();
+        // As GNOME sends a window: a frame as big as the screen (8×4 pixels here), with a crop.
+        let caps = gst::Caps::builder("video/x-raw").field("format", "BGRx").field("width", 8i32).field("height", 4i32).build();
+        let sample = |crop| {
+            let mut buffer = gst::Buffer::from_mut_slice((0..8 * 4u8).flat_map(|n| [n; 4]).collect::<Vec<u8>>());
+            gst_video::VideoCropMeta::add(buffer.get_mut().unwrap(), crop);
+            gst::Sample::builder().buffer(&buffer).caps(&caps).build()
+        };
+        let window = sample((2, 1, 3, 2));
+        assert_eq!(frame_size(&window), Some((3, 2)));
+        assert_eq!(visible_rows(&window), Some((8 * 4 + 2 * 4, 8 * 4)));
+        let mut handler = Handler::new(Arc::new(Shared::new(None)), None, 30, 5);
+        handler.on_frame(&window).unwrap();
+        let session = Session { shared: handler.shared, thread: None, stop: Arc::default(), asking: Arc::default() };
+        let (w, h, rgba) = session.snapshot().unwrap();
+        assert_eq!((w, h, rgba.iter().step_by(4).copied().collect::<Vec<_>>()), (3, 2, vec![10, 11, 12, 18, 19, 20]));
+        // One that is empty, or not inside the frame, says nothing.
+        for crop in [(0, 0, 0, 0), (6, 0, 3, 2), (0, 0, 8, 4)] {
+            assert_eq!(visible(&sample(crop)), Some((0, 0, 8, 4)));
+        }
+    }
+
+    #[test]
     fn a_recording_takes_frames_on_the_gpu() {
         gst::init().unwrap();
         let recording = |region, overlay| RecordConfig { quality: Quality::Medium, resolution: Resolution::Native, stretch_16_9: false, audio_tracks: 0, region, overlay, camera: None };
@@ -622,6 +686,33 @@ mod tests {
         let mut failed = handler(Some(recording(None, None)));
         failed.gpu_failed = true;
         assert_eq!(failed.gpu_formats(), None);
+    }
+
+    #[test]
+    fn a_rotated_screen_is_turned_upright() {
+        gst::init().unwrap();
+        // As pipewiresrc says it: a tag before the pictures, which come 4×2 pixels, on their side.
+        // On the GPU nothing turns them, so it has to be known.
+        for (through, turn, size, known) in [(UPRIGHT, "rotate-90", (2, 4), None), (UPRIGHT, "rotate-0", (4, 2), Some(false)), ("", "rotate-90", (4, 2), Some(true))] {
+            let pipeline = gst::parse::launch(&format!("appsrc name=src format=time {through} ! appsink name=sink sync=false")).unwrap().downcast::<gst::Pipeline>().unwrap();
+            let src = pipeline.by_name("src").unwrap().downcast::<gst_app::AppSrc>().unwrap();
+            let sink = pipeline.by_name("sink").unwrap().downcast::<gst_app::AppSink>().unwrap();
+            let caps = gst::Caps::builder("video/x-raw").field("format", "BGRx").field("width", 4i32).field("height", 2i32).field("framerate", gst::Fraction::new(0, 1)).build();
+            src.set_caps(Some(&caps));
+            pipeline.set_state(gst::State::Playing).unwrap();
+            let push = || {
+                src.push_buffer(gst::Buffer::from_mut_slice(vec![0u8; 4 * 2 * 4])).unwrap();
+                sink.try_pull_sample(gst::ClockTime::from_seconds(5)).unwrap()
+            };
+            assert_eq!(frame_size(&push()), Some((4, 2)));
+            assert!(!rotated(&sink));
+            let mut tags = gst::TagList::new();
+            tags.get_mut().unwrap().add::<gst::tags::ImageOrientation>(&turn, gst::TagMergeMode::Replace);
+            src.static_pad("src").unwrap().push_event(gst::event::Tag::new(tags));
+            assert_eq!(frame_size(&push()), Some(size), "{turn}");
+            assert!(known.is_none_or(|known| rotated(&sink) == known), "{through} {turn}");
+            pipeline.set_state(gst::State::Null).unwrap();
+        }
     }
 
     /// Plays pictures `gaps` ms apart through a capture's loop at `fps`, as a desktop sends them
