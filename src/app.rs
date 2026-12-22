@@ -296,6 +296,8 @@ pub struct App {
     listing: u64,
     #[cfg(target_os = "macos")]
     pick_pending: bool,
+    /// When the preview of a display that broke off was last started again (see `retry_display`).
+    display_retried: Option<Instant>,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
     /// Whether the last pass made no preview pictures (window hidden or preview disabled).
@@ -400,6 +402,7 @@ impl App {
             listing: 0,
             #[cfg(target_os = "macos")]
             pick_pending: false,
+            display_retried: None,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -764,6 +767,8 @@ impl App {
         let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && !known.contains(&s.id) && Some(s.label.as_str()) == label);
         if let Some(new) = new {
             self.selected = Some(new.id);
+            // Said to a hotkey pressed between the two windows; no longer so.
+            self.status = self.status.take().filter(|s| s.text != source_gone());
             return true;
         }
         let gone = self.window_gone.as_mut().expect("set above");
@@ -777,7 +782,7 @@ impl App {
             // could not be saved, stays; an error from before does not.
             let shown = self.status.take().filter(|s| !s.error || Some(&s.text) != error.as_ref());
             self.source_lost(
-                tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
+                source_gone().into(),
             );
             if shown.is_some() {
                 self.status = shown;
@@ -954,6 +959,9 @@ impl App {
         self.texture_seq = None;
         // A menu left open (the session started from a hotkey) would still change the sources.
         egui::Popup::close_all(ctx);
+        // So would a region still being drawn, which would show on the preview but not be in the
+        // file: the session takes the one set now.
+        (self.picking_region, self.region_drag) = (false, None);
 
         // The application may have started, restarted or exited since, and a device that failed
         // (unplugged) may be back.
@@ -981,6 +989,22 @@ impl App {
         if self.camera.as_ref().is_some_and(|c| c.shared.ended()) {
             self.restart_camera(ctx);
         }
+        // A game that just changed between full screen and a window closed the one selected: the new
+        // one is recorded.
+        #[cfg(not(target_os = "linux"))]
+        let source = match source {
+            SourceId::Window(w) if !capture::window_open(w) => match self.follow_window(ctx).then_some(self.selected).flatten() {
+                Some(new) => {
+                    self.window_gone = None;
+                    new
+                }
+                None => {
+                    self.set_status(source_gone(), None, true);
+                    return false;
+                }
+            },
+            source => source,
+        };
         let inputs: Vec<_> =
             [&self.system, &self.mic, &self.app_audio].into_iter().flatten().map(|i| i.shared.clone()).collect();
         let opts = SessionOptions {
@@ -1431,6 +1455,10 @@ impl App {
         if self.preview.as_ref().is_some_and(Session::is_finished) {
             let (_, error) = self.preview.take().expect("checked").stop();
             match error {
+                Some(_) if retry_display(self.selected, self.display_retried) => {
+                    self.display_retried = Some(Instant::now());
+                    self.restart_preview(ctx);
+                }
                 Some(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
                 #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(w)) if capture::window_open(w)) => self.source_lost(
@@ -1444,9 +1472,7 @@ impl App {
                 // Its window was closed: a new one of the same name is looked for.
                 #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(_))) => self.restart_preview(ctx),
-                None => self.source_lost(
-                    tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
-                ),
+                None => self.source_lost(source_gone().into()),
             }
         }
         if self.window_gone.as_ref().is_some_and(|w| Instant::now() >= w.next) && self.preview.is_none() {
@@ -3101,7 +3127,8 @@ fn channel_gain(volume: f32, muted: bool) -> f32 {
 /// one was meant is not known. Store apps (ApplicationFrameHost.exe) and folders (explorer.exe)
 /// share their executable with unrelated windows, so they need the same name.
 fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
-    sources.iter().find(|s| s.label == label).or_else(|| {
+    let display = |s: &&Source| matches!(s.id, SourceId::Monitor(_)) && display_name(&s.label) == display_name(label);
+    sources.iter().find(|s| s.label == label).or_else(|| sources.iter().find(display)).or_else(|| {
         let app = window_app(label).filter(|app| !["ApplicationFrameHost.exe", "explorer.exe"].iter().any(|h| app.eq_ignore_ascii_case(h)))?;
         let mut same = sources
             .iter()
@@ -3109,6 +3136,13 @@ fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
         let only = same.next()?;
         same.next().is_none().then_some(only)
     })
+}
+
+/// A display's name ("Display 1 (1920×1080) DELL") without its size, which another resolution or a
+/// rotation changes.
+fn display_name(label: &str) -> Option<(&str, &str)> {
+    let (number, rest) = label.split_once(" (")?;
+    Some((number, rest.split_once(')')?.1))
 }
 
 /// The executable at the end of a window's name ("title — app.exe"); the title may contain " — ".
@@ -3865,6 +3899,18 @@ fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
     }
 }
 
+fn source_gone() -> &'static str {
+    tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.")
+}
+
+/// Whether a preview that ended with an error is started again: a display is still there after
+/// the screen was rotated or the graphics driver restarted, which break off its capture. Only
+/// if that was not just tried: a display that cannot be captured is told. Not on macOS, whose own
+/// menu can stop the capture: that must hold.
+fn retry_display(selected: Option<SourceId>, last: Option<Instant>) -> bool {
+    !cfg!(target_os = "macos") && matches!(selected, Some(SourceId::Monitor(_))) && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+}
+
 /// An audio input that stopped with an error (its device was unplugged, say).
 fn input_failed(input: &Option<Input>) -> bool {
     input.as_ref().is_some_and(|i| i.shared.error().is_some())
@@ -3984,6 +4030,7 @@ mod tests {
             listing: 0,
             #[cfg(target_os = "macos")]
             pick_pending: false,
+            display_retried: None,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -4532,6 +4579,9 @@ mod tests {
         // The same name first, also with other windows of the application.
         assert_eq!(found("Mail — Mozilla Firefox — firefox.exe"), Some(SourceId::Window(4)));
         assert_eq!(found("Display 1 (1920×1080)"), Some(SourceId::Monitor(1)));
+        // The same display, rotated since.
+        assert_eq!(found("Display 1 (1080×1920)"), Some(SourceId::Monitor(1)));
+        assert_eq!(found("Display 1 (1920×1080) DELL"), None);
         // Its title changed: the only window of the application.
         assert_eq!(found("#old | Server - Discord — discord.exe"), Some(SourceId::Window(2)));
         // Not which of several, nor a Store app or a folder (other applications): none.
@@ -4570,6 +4620,34 @@ mod tests {
         assert!(app.selected.is_none(), "the closed window is still shown as the source");
         let status = app.status.as_ref().expect("status");
         assert!(status.text.starts_with("Grabación guardada"), "status: {}", status.text);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_display_whose_capture_broke_off_is_tried_again_once() {
+        let display = Some(SourceId::Monitor(1));
+        assert!(retry_display(display, None));
+        assert!(!retry_display(display, Some(Instant::now())), "over and over");
+        assert!(retry_display(display, Instant::now().checked_sub(Duration::from_secs(6))), "the screen turned back later");
+        assert!(!retry_display(Some(SourceId::Window(1)), None) && !retry_display(None, None));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_recording_does_not_start_on_a_window_that_is_gone() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.system_audio = false;
+        app.selected = Some(SourceId::Window(0));
+        app.picking_region = true;
+        // The recording was said to start, with nothing in it.
+        let (text, on) = app.handle_hotkey(&ctx, Action::ToggleRecording).expect("nothing said");
+        assert!(!on && text.starts_with("La fuente ya no"), "{text}");
+        assert!(matches!(app.rec, RecState::Idle));
+        assert!(app.window_gone.is_some(), "its new window is still looked for");
+        assert!(!app.picking_region, "a region drawn from now on would not be recorded");
     }
 
     #[cfg(not(target_os = "linux"))]
