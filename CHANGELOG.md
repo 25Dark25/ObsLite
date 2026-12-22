@@ -160,6 +160,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: *Display Capture* started just as a game goes full screen, or while Windows asks for
   permission, tries the screen again for a moment instead of going at once to the capture that
   shows a game in exclusive full screen as one frozen picture, for the whole recording.
+- Obs Lite starts on the N and KN editions of Windows, which come without Media Foundation: Windows
+  said that MFPlat.DLL was not found. Recording there says that the Media Feature Pack has to be
+  installed, and where.
 
 ## [0.9.13] - 2026-12-19
 
