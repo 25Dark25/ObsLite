@@ -296,6 +296,8 @@ pub struct App {
     listing: u64,
     #[cfg(target_os = "macos")]
     pick_pending: bool,
+    /// When the preview of a display that broke off was last started again (see `retry_display`).
+    display_retried: Option<Instant>,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
     /// Whether the last pass made no preview pictures (window hidden or preview disabled).
@@ -400,6 +402,7 @@ impl App {
             listing: 0,
             #[cfg(target_os = "macos")]
             pick_pending: false,
+            display_retried: None,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -935,6 +938,9 @@ impl App {
         self.texture_seq = None;
         // A menu left open (the session started from a hotkey) would still change the sources.
         egui::Popup::close_all(ctx);
+        // So would a region still being drawn, which would show on the preview but not be in the
+        // file: the session takes the one set now.
+        (self.picking_region, self.region_drag) = (false, None);
 
         // The application may have started, restarted or exited since, and a device that failed
         // (unplugged) may be back.
@@ -969,6 +975,22 @@ impl App {
         if self.camera.as_ref().is_some_and(|c| c.shared.ended()) {
             self.restart_camera(ctx);
         }
+        // A game that just changed between full screen and a window closed the one selected: the new
+        // one is recorded.
+        #[cfg(not(target_os = "linux"))]
+        let source = match source {
+            SourceId::Window(w) if !capture::window_open(w) => match self.follow_window(ctx).then_some(self.selected).flatten() {
+                Some(new) => {
+                    self.window_gone = None;
+                    new
+                }
+                None => {
+                    self.set_status(tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button."), None, true);
+                    return false;
+                }
+            },
+            source => source,
+        };
         let inputs: Vec<_> =
             [&self.system, &self.mic, &self.app_audio].into_iter().flatten().map(|i| i.shared.clone()).collect();
         let opts = SessionOptions {
@@ -1419,6 +1441,10 @@ impl App {
         if self.preview.as_ref().is_some_and(Session::is_finished) {
             let (_, error) = self.preview.take().expect("checked").stop();
             match error {
+                Some(_) if retry_display(self.selected, self.display_retried) => {
+                    self.display_retried = Some(Instant::now());
+                    self.restart_preview(ctx);
+                }
                 Some(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
                 #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(w)) if capture::window_open(w)) => self.source_lost(
@@ -3853,6 +3879,13 @@ fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
     }
 }
 
+/// Whether a preview that ended with an error is started again: a display is still there after
+/// the screen was rotated or the graphics driver restarted, which break off its capture. Only
+/// if that was not just tried: a display that cannot be captured is told.
+fn retry_display(selected: Option<SourceId>, last: Option<Instant>) -> bool {
+    matches!(selected, Some(SourceId::Monitor(_))) && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+}
+
 /// An audio input that stopped with an error (its device was unplugged, say).
 fn input_failed(input: &Option<Input>) -> bool {
     input.as_ref().is_some_and(|i| i.shared.error().is_some())
@@ -3972,6 +4005,7 @@ mod tests {
             listing: 0,
             #[cfg(target_os = "macos")]
             pick_pending: false,
+            display_retried: None,
             picking_region: false,
             preview_was_off: false,
             region_drag: None,
@@ -4535,6 +4569,32 @@ mod tests {
     }
 
     #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_display_whose_capture_broke_off_is_tried_again_once() {
+        let display = Some(SourceId::Monitor(1));
+        assert!(retry_display(display, None));
+        assert!(!retry_display(display, Some(Instant::now())), "over and over");
+        assert!(retry_display(display, Instant::now().checked_sub(Duration::from_secs(6))), "the screen turned back later");
+        assert!(!retry_display(Some(SourceId::Window(1)), None) && !retry_display(None, None));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_recording_does_not_start_on_a_window_that_is_gone() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.system_audio = false;
+        app.selected = Some(SourceId::Window(0));
+        app.picking_region = true;
+        // The recording was said to start, with nothing in it.
+        let (text, on) = app.handle_hotkey(&ctx, Action::ToggleRecording).expect("nothing said");
+        assert!(!on && text.starts_with("La fuente ya no"), "{text}");
+        assert!(matches!(app.rec, RecState::Idle));
+        assert!(app.window_gone.is_some(), "its new window is still looked for");
+        assert!(!app.picking_region, "a region drawn from now on would not be recorded");
+    }
+
     #[test]
     fn a_failed_save_is_still_said_once_its_window_is_gone() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());

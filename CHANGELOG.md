@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   screenshot could not be saved, and when the replay buffer stopped by itself; before, only the
   status bar did, out of sight during a game. On Windows, a hotkey that could not do what it was
   pressed for (no source, an empty replay buffer) shows why in its small notice.
+- A display chosen as the source stays chosen when its capture breaks off while nothing is being
+  recorded (the screen was rotated, the graphics driver restarted). The source was lost, and a
+  hotkey pressed later in a game recorded nothing.
+- *Start Recording* pressed just after a game closed its window to change between full screen and
+  a window records the new one, or says that the source is gone, instead of saying it started and
+  recording nothing.
+- A region still being drawn when a recording or the replay buffer starts is called off. It was
+  shown on the preview as if it were recorded, but the file had the whole source.
 - The error of a recording that could not be saved no longer disappears from the status bar when a
   replay is saved at the same moment, or two seconds later when the recorded window was closed.
 - Pausing a recording while the encoder was behind (a game taking the whole graphics card) and
