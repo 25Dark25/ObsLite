@@ -413,7 +413,10 @@ mod tests {
         let mut out = Vec::new();
         let mut at = 0;
         while at + 8 <= file.len() {
-            let size = u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+            let size = match u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) {
+                1 => u64::from_be_bytes(file[at + 8..at + 16].try_into().unwrap()) as usize,
+                size => size as usize,
+            };
             out.push((file[at + 4..at + 8].try_into().unwrap(), size));
             at += size;
         }
@@ -532,7 +535,7 @@ mod tests {
         let found = boxes(&file);
         assert!(found.iter().all(|(k, _)| k != b"moof"), "still fragmented: {found:?}");
         assert_eq!(found.iter().filter(|(k, _)| k == b"moov").count(), 1, "{found:?}");
-        // The index the conversion wrote (the first one became padding).
+        // The index the conversion wrote (the first one is in the data now).
         let mut at = 0;
         for (kind, size) in &found {
             if kind == b"moov" {
