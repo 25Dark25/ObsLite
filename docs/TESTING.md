@@ -2191,3 +2191,10 @@ turn:
 | CPU time of the whole self-test, at 60 / 120 / 30 fps | 0.45 / 0.75 / 0.45 s | 0.69 / 0.78 / 0.67 s |
 
 Not verified: other refresh rates on a real screen (75, 165, 240 Hz; computed only).
+
+2026-12-22, the slots of the frames handed to the encoder, Windows 11 (build 26300), the same
+laptop, a temporary build that counts the references to a slot's texture when it is used again,
+over a window that draws at every refresh: 5 s self-tests at 60 and at 120 fps (low latency off),
+Quick Sync: 0 of 189 and 0 of 424 slots were still held by the encoder, so 4 frames kept out of
+reuse are enough at 120 fps too. Not verified: with a game loading the graphics card, and NVIDIA
+and AMD encoders.
