@@ -183,15 +183,31 @@ fn windows(content: &Objc<objc2_screen_capture_kit::SCShareableContent>) -> Vec<
 
 /// Whether the window is still open.
 pub fn window_open(id: isize) -> bool {
-    let Ok(id) = u32::try_from(id) else { return false };
+    window_info(id, |_| ()).is_some()
+}
+
+/// The process a window belongs to.
+pub fn window_owner(id: isize) -> Option<u32> {
+    window_info(id, |info| {
+        let number = unsafe { CFDictionaryGetValue(info, kCGWindowOwnerPID) };
+        let mut pid = 0i32;
+        // kCFNumberSInt32Type.
+        let read = !number.is_null() && unsafe { CFNumberGetValue(number, 3, (&raw mut pid).cast()) };
+        u32::try_from(pid).ok().filter(|&pid| read && pid != 0)
+    })?
+}
+
+/// What `read` takes from the system's description of the window, if it is open.
+fn window_info<T>(id: isize, read: impl FnOnce(*const std::ffi::c_void) -> T) -> Option<T> {
+    let id = u32::try_from(id).ok()?;
     // kCGWindowListOptionIncludingWindow: the window itself, if it exists.
     let list = unsafe { CGWindowListCopyWindowInfo(1 << 3, id) };
     if list.is_null() {
-        return false;
+        return None;
     }
-    let count = unsafe { CFArrayGetCount(list) };
+    let info = (unsafe { CFArrayGetCount(list) } > 0).then(|| read(unsafe { CFArrayGetValueAtIndex(list, 0) }));
     unsafe { CFRelease(list) };
-    count > 0
+    info
 }
 
 /// Applications with a window on screen (one entry each), without Obs Lite.
@@ -208,6 +224,7 @@ fn audio_apps_of(content: &Objc<objc2_screen_capture_kit::SCShareableContent>) -
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
+    static kCGWindowOwnerPID: *const std::ffi::c_void;
     fn CGMainDisplayID() -> u32;
     fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *const std::ffi::c_void;
     fn CGDisplayCopyDisplayMode(display: u32) -> *const std::ffi::c_void;
@@ -219,6 +236,9 @@ unsafe extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFArrayGetCount(array: *const std::ffi::c_void) -> isize;
+    fn CFArrayGetValueAtIndex(array: *const std::ffi::c_void, index: isize) -> *const std::ffi::c_void;
+    fn CFDictionaryGetValue(dictionary: *const std::ffi::c_void, key: *const std::ffi::c_void) -> *const std::ffi::c_void;
+    fn CFNumberGetValue(number: *const std::ffi::c_void, kind: isize, value: *mut std::ffi::c_void) -> bool;
     fn CFRelease(object: *const std::ffi::c_void);
 }
 
@@ -563,6 +583,15 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_process_of_a_window_is_read() {
+        assert_eq!(window_owner(-1), None);
+        // Any window: the desktop itself has some.
+        if let Some(window) = (1..5000).find(|&id| window_open(id)) {
+            assert!(window_owner(window).is_some(), "window {window}");
+        }
+    }
 
     #[test]
     fn a_window_that_does_not_exist_is_not_open() {
