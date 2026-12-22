@@ -944,9 +944,17 @@ impl App {
         use crate::platform::capture::{display_id, list_displays};
         let Some(gone) = &self.display_gone else { return false };
         let is_it = |s: &Source| matches!(s.id, SourceId::Monitor(m) if display_id(m).as_ref() == Some(&gone.id));
-        let Some(Source { id, label }) = list_displays().into_iter().find(is_it) else { return false };
+        let (back, others): (Vec<Source>, Vec<Source>) = list_displays().into_iter().partition(is_it);
+        // The saved source it stood in for goes first, with its region.
+        let label = self.config.source_label.as_deref().filter(|_| !gone.saved);
+        let saved = label.and_then(|label| saved_source(&others, label)).cloned();
+        if saved.is_some() {
+            self.config.region = self.config.region.or(self.config.absent_region.take());
+        }
+        let is_saved = gone.saved || saved.is_some();
+        let Some(Source { id, label }) = saved.or(back.into_iter().next()) else { return false };
         // Its number or its size may be others now.
-        if gone.saved && self.config.source_label.is_some() {
+        if is_saved && self.config.source_label.is_some() {
             self.config.source_label = Some(label);
         }
         self.status.take_if(|s| s.text == gone.said);
@@ -3399,9 +3407,9 @@ fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
 /// A display's name ("Display 1 (1920×1080) DELL") without its size, which another resolution or a
 /// rotation changes.
 fn display_name(label: &str) -> Option<(&str, &str)> {
-    // Chinese has brackets of its own, without the space.
-    let (number, rest) = label.split_once(" (").or_else(|| label.split_once('（'))?;
-    Some((number, rest.split_once([')', '）'])?.1.trim_start()))
+    // Chinese has brackets of its own, without the space. A monitor's own name may have some too.
+    let (number, rest) = label.split_once(['(', '（'])?;
+    Some((number.trim_end(), rest.split_once([')', '）'])?.1.trim_start()))
 }
 
 /// The executable at the end of a window's name ("title — app.exe"); the title may contain " — ".
@@ -5110,12 +5118,19 @@ mod tests {
             assert!(app.find_display());
             assert_eq!((app.selected, &app.config.source_label), (Some(screen.id), &saved));
         }
+        // The saved display is there when the one that stood in for it goes.
+        app.sources = vec![Source { id: SourceId::Monitor(1), label: "stand-in".into() }];
+        (app.selected, app.display_id) = (Some(SourceId::Monitor(1)), Some("another".into()));
+        (app.config.source_label, app.config.region, app.config.absent_region) = (Some(screen.label.clone()), None, region);
+        app.source_lost("gone".into());
+        assert!(app.find_display());
+        assert_eq!((app.selected, app.config.region, app.config.absent_region), (Some(screen.id), region, None));
     }
 
     #[test]
     fn a_saved_display_is_found_by_its_name_in_every_language() {
         let source = |id, label: &str| Source { id: SourceId::Monitor(id), label: label.into() };
-        for labels in [["Display 1 (1920×1080) DELL", "Display 2 (2560×1440) LG", "Display 2 (1440×2560) LG"], ["显示器 1（1920×1080）DELL", "显示器 2（2560×1440）LG", "显示器 2（1440×2560）LG"]] {
+        for labels in [["Display 1 (1920×1080) DELL", "Display 2 (2560×1440) LG", "Display 2 (1440×2560) LG"], ["显示器 1（1920×1080）DELL", "显示器 2（2560×1440）LG (HDMI)", "显示器 2（1440×2560）LG (HDMI)"]] {
             let sources = [source(1, labels[0]), source(2, labels[1])];
             let found = |label: &str| saved_source(&sources, label).map(|s| s.id);
             assert_eq!(found(labels[2]), Some(SourceId::Monitor(2)), "turned: {}", labels[2]);
