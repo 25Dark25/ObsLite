@@ -706,7 +706,7 @@ impl App {
         let exe = self.config.app_audio.as_deref()?;
         self.captured_app()
             .filter(|&pid| capture::app_running(pid, exe))
-            .or_else(|| capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)).map(|a| a.pid))
+            .or_else(|| capture::audio_app(exe))
     }
 
     /// Captures the configured application's audio, if that application is running now.
@@ -1412,7 +1412,7 @@ impl App {
             // window keeps the name `follow_window` looks for.
             self.config.source_label = Some(display.label.clone());
         }
-        if first && self.config.app_audio.is_some() {
+        if first && app_audio_stale(self.captured_app(), self.running_app(), input_failed(&self.app_audio)) {
             self.restart_app_audio();
         }
         if let Some(e) = error

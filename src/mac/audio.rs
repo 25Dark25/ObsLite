@@ -34,6 +34,9 @@ use crate::i18n::tr;
 
 /// With nothing captured for this long, the meter drops to zero.
 const SILENT_AFTER: Duration = Duration::from_millis(100);
+/// How often a microphone in use is checked to still be the one to record, and for how long it has
+/// to send nothing before it is looked for.
+const CHECK_EVERY: Duration = Duration::from_secs(1);
 
 /// Microphones (and other inputs); desktop audio has no devices to choose from.
 pub fn list_devices(kind: InputKind) -> Vec<Device> {
@@ -107,7 +110,9 @@ fn input_channels(device: AudioObjectID) -> u32 {
 
 /// The device the system records from by default.
 fn default_input() -> Option<AudioObjectID> {
-    property_list::<AudioObjectID>(kAudioObjectSystemObject as u32, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal)?.first().copied()
+    let devices = property_list::<AudioObjectID>(kAudioObjectSystemObject as u32, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal)?;
+    // 0 (`kAudioObjectUnknown`) when there is none.
+    devices.first().copied().filter(|&device| device != 0)
 }
 
 /// The device with `uid`, if it is still there.
@@ -159,6 +164,16 @@ fn microphone(device_id: Option<&str>, shared: &InputShared) -> Result<(), Box<d
         ),
         || shared.stopped(),
     )?;
+    // Opened again when it is no longer the one to record.
+    while !shared.stopped() {
+        record(device_id, shared)?;
+    }
+    Ok(())
+}
+
+/// Records the microphone until told to stop, or until another one is to be recorded: the default
+/// one changed, or it was unplugged (and maybe plugged in again).
+fn record(device_id: Option<&str>, shared: &InputShared) -> Result<(), Box<dyn Error>> {
     let device = match device_id {
         Some(uid) => device_with_uid(uid).ok_or_else(|| tr!("el micrófono no está conectado", "the microphone is not connected").to_owned())?,
         None => default_input().ok_or_else(|| tr!("no hay ningún micrófono", "there is no microphone").to_owned())?,
@@ -185,7 +200,12 @@ fn microphone(device_id: Option<&str>, shared: &InputShared) -> Result<(), Box<d
     if status != 0 || queue.is_null() {
         return Err(format!("{} ({status})", tr!("no se pudo abrir el micrófono", "could not open the microphone")).into());
     }
-    let result = run_queue(queue, &uid, channels, &mic);
+    let replaced = |quiet: bool| match device_id {
+        // Asks every device for its name: only while it sends nothing.
+        Some(uid) => quiet && device_with_uid(uid) != Some(device),
+        None => default_input().map_or(quiet, |default| default != device),
+    };
+    let result = run_queue(queue, &uid, channels, &mic, replaced);
     unsafe {
         AudioQueueStop(queue, true);
         AudioQueueDispose(queue, true);
@@ -193,7 +213,7 @@ fn microphone(device_id: Option<&str>, shared: &InputShared) -> Result<(), Box<d
     result
 }
 
-fn run_queue(queue: AudioQueueRef, uid: &str, channels: u32, mic: &Mic) -> Result<(), Box<dyn Error>> {
+fn run_queue(queue: AudioQueueRef, uid: &str, channels: u32, mic: &Mic, replaced: impl Fn(bool) -> bool) -> Result<(), Box<dyn Error>> {
     let uid = CFString::from_str(uid);
     let mut uid_ref: *const CFString = &*uid;
     let status = unsafe {
@@ -216,10 +236,18 @@ fn run_queue(queue: AudioQueueRef, uid: &str, channels: u32, mic: &Mic) -> Resul
         return Err(format!("{} ({status})", tr!("no se pudo abrir el micrófono", "could not open the microphone")).into());
     }
     mic.shared.opened();
+    let mut checked = Instant::now();
     while !mic.shared.stopped() {
         std::thread::sleep(Duration::from_millis(50));
-        if quiet_for(mic.start, &mic.last) > SILENT_AFTER {
+        let quiet = quiet_for(mic.start, &mic.last);
+        if quiet > SILENT_AFTER {
             mic.shared.silent();
+        }
+        if checked.elapsed() > CHECK_EVERY {
+            checked = Instant::now();
+            if replaced(quiet > CHECK_EVERY) {
+                break;
+            }
         }
     }
     Ok(())
@@ -272,7 +300,8 @@ fn stereo_samples(sample: &CMSampleBuffer) -> Option<Vec<f32>> {
 /// Desktop audio through ScreenCaptureKit, which captures it by display: the main display's,
 /// as a picture too small to cost anything.
 fn desktop(kind: InputKind, shared: &InputShared) -> Result<(), Box<dyn Error>> {
-    let content = sck::content()?;
+    // An application without a window on screen plays on.
+    let content = sck::content(false)?;
     let display = unsafe { content.0.displays() }.firstObject().ok_or_else(|| tr!("no hay ninguna pantalla", "there is no display").to_owned())?;
     let app = |pid: u32| unsafe { content.0.applications() }.iter().find(|a| unsafe { a.processID() } as u32 == pid);
     let filter = unsafe {

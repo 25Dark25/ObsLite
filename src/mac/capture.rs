@@ -7,6 +7,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use objc2::AllocAnyThread;
+use objc2_app_kit::NSWorkspace;
 use objc2_core_foundation::{CFNumber, CFRetained, CFString};
 use objc2_core_media::{CMSampleBuffer, CMTime, CMTimeFlags};
 use objc2_core_video::{
@@ -62,7 +63,7 @@ fn refresh_catalog() {
     }
     let spawned = thread::Builder::new().name("capture-sources".into()).spawn(|| {
         loop {
-            let listing = sck::content().map(|content| (sources_of(&content), audio_apps_of(&content)));
+            let listing = sck::content(true).map(|content| (sources_of(&content), audio_apps_of(&content)));
             let (again, repaint) = with_catalog(|c| {
                 match listing {
                     Ok((sources, apps)) => (c.sources, c.apps, c.error) = (sources, apps, None),
@@ -124,10 +125,23 @@ pub fn app_running(pid: u32, _exe: &str) -> bool {
     i32::try_from(pid).is_ok_and(|pid| unsafe { libc::kill(pid, 0) } == 0)
 }
 
+/// The process of the application called `name`, if it runs. The last listing may be from before it
+/// was opened or started again, and leaves out one without a window on screen.
+pub fn audio_app(name: &str) -> Option<u32> {
+    let listed = list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(name) && app_running(a.pid, name)).map(|a| a.pid);
+    listed.or_else(|| running_application(name))
+}
+
+fn running_application(name: &str) -> Option<u32> {
+    let apps = NSWorkspace::sharedWorkspace().runningApplications();
+    let app = apps.iter().find(|a| a.localizedName().is_some_and(|n| n.to_string().eq_ignore_ascii_case(name)))?;
+    u32::try_from(app.processIdentifier()).ok()
+}
+
 /// Waits for a listing and hands back its displays and windows, or why there are none: for the
 /// self-test, which has no interface to keep responsive.
 pub fn list_sources_now() -> Result<Vec<Source>, String> {
-    let content = sck::content()?;
+    let content = sck::content(true)?;
     Ok(sources_of(&content))
 }
 
@@ -505,7 +519,7 @@ impl Drop for Session {
 
 /// What a source is captured as: its filter and its size in pixels.
 fn filter_for(source: SourceId) -> Result<(Objc<SCContentFilter>, Size), String> {
-    let content = sck::content()?;
+    let content = sck::content(true)?;
     let gone = || tr!("la fuente ya no está disponible", "the source is no longer available").to_owned();
     let filter = match source {
         SourceId::Monitor(id) => {
@@ -583,6 +597,14 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_application_is_found_by_its_name() {
+        assert_eq!(running_application("no such application"), None);
+        for name in NSWorkspace::sharedWorkspace().runningApplications().iter().filter_map(|a| a.localizedName()) {
+            assert!(running_application(&name.to_string()).is_some(), "{name}");
+        }
+    }
 
     #[test]
     fn the_process_of_a_window_is_read() {

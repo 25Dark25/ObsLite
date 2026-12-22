@@ -14,7 +14,15 @@ pub use crate::platform::capture::{window_open, window_owner};
 #[cfg(target_os = "linux")]
 pub use crate::platform::capture::forget_choice;
 #[cfg(target_os = "macos")]
+pub use crate::platform::capture::audio_app;
+#[cfg(target_os = "macos")]
 pub use crate::platform::capture::{listed_audio_apps, listed_sources, listing, set_listing_repaint};
+
+/// The process of the application called `exe`, if it has a window.
+#[cfg(not(target_os = "macos"))]
+pub fn audio_app(exe: &str) -> Option<u32> {
+    list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)).map(|a| a.pid)
+}
 
 /// Asks for one repaint, for a new picture to show. egui answers an immediate request with two
 /// repaints (to let layout settle), which a picture does not need; pictures arrive several times

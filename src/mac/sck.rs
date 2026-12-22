@@ -53,9 +53,9 @@ fn error_text(error: &NSError) -> String {
     text
 }
 
-/// What can be captured now: displays, the windows on screen, and their applications. The
-/// first time, macOS asks the user for the Screen Recording permission.
-pub fn content() -> Result<Shared<SCShareableContent>, String> {
+/// What can be captured now: displays, windows (only those `on_screen`, or all) and their
+/// applications. The first time, macOS asks the user for the Screen Recording permission.
+pub fn content(on_screen: bool) -> Result<Shared<SCShareableContent>, String> {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(Some(tx));
     let block = RcBlock::new(move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -68,7 +68,7 @@ pub fn content() -> Result<Shared<SCShareableContent>, String> {
             let _ = tx.send(answer);
         }
     });
-    unsafe { SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(true, true, &block) };
+    unsafe { SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(true, on_screen, &block) };
     rx.recv_timeout(ANSWER_WAIT).unwrap_or_else(|_| Err(tr!("ScreenCaptureKit no respondió", "ScreenCaptureKit did not answer").to_owned()))
 }
 
