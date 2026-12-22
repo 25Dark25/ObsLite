@@ -9,7 +9,9 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 
 use crate::audio::{CHANNELS, SAMPLE_RATE};
 use crate::media::{Audio, Muxer, Packet, TICKS_PER_SECOND};
@@ -171,6 +173,12 @@ impl<W: Write> Writer<W> {
         self.out.flush()
     }
 
+    /// Goes on writing to what `out` makes of the file.
+    fn through<V: Write>(self, out: impl FnOnce(W) -> std::io::Result<V>) -> std::io::Result<Writer<V>> {
+        let Self { out: file, start, sequence, video, audio, fragment_start } = self;
+        Ok(Writer { out: out(file)?, start, sequence, video, audio, fragment_start })
+    }
+
     /// Writes the last fragment.
     pub fn finish(mut self) -> std::io::Result<W> {
         self.flush(true)?;
@@ -178,9 +186,50 @@ impl<W: Write> Writer<W> {
     }
 }
 
+/// Writes a file on a thread of its own, a fragment at a time: a drive that stops for a moment (one
+/// that has to spin up, a network share) does not hold up the sound and the window.
+struct Background {
+    fragments: Option<SyncSender<Vec<u8>>>,
+    /// None once it has told how it ended.
+    thread: Option<JoinHandle<std::io::Result<()>>>,
+}
+
+/// Ten seconds of recording: with a drive slower than that for so long, the recording waits for it.
+const MAX_WAITING: usize = 20;
+
+impl Background {
+    fn new(mut out: impl Write + Send + 'static) -> std::io::Result<Self> {
+        let (fragments, waiting) = mpsc::sync_channel::<Vec<u8>>(MAX_WAITING);
+        let thread = thread::Builder::new().name("file".into()).spawn(move || waiting.iter().try_for_each(|fragment| out.write_all(&fragment)))?;
+        Ok(Self { fragments: Some(fragments), thread: Some(thread) })
+    }
+
+    /// Waits for what is left to be written; the file is closed then.
+    fn finish(&mut self) -> std::io::Result<()> {
+        self.fragments = None;
+        let ended = self.thread.take().map(JoinHandle::join);
+        ended.unwrap_or(Ok(Ok(()))).unwrap_or_else(|_| Err(std::io::Error::other("the file writer stopped")))
+    }
+}
+
+impl Write for Background {
+    /// An error is that of an earlier fragment.
+    fn write(&mut self, fragment: &[u8]) -> std::io::Result<usize> {
+        if self.fragments.as_ref().is_none_or(|f| f.send(fragment.to_vec()).is_err()) {
+            self.finish()?;
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(fragment.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The MP4 writer for the shared outputs (`media`).
 pub struct Mp4 {
-    writer: Mutex<Option<Writer>>,
+    writer: Mutex<Option<Writer<Background>>>,
     path: PathBuf,
     /// Why writing failed, once it has: nothing more is written.
     failed: Mutex<Option<String>>,
@@ -206,7 +255,7 @@ impl Muxer for Mp4 {
         });
         let file = file.map_err(|e| e.to_string())?;
         // A header that cannot be written leaves no empty file behind.
-        let writer = Writer::new(file, video, audio, start).map_err(|e| {
+        let writer = Writer::new(file, video, audio, start).and_then(|w| w.through(Background::new)).map_err(|e| {
             let _ = std::fs::remove_file(path);
             e.to_string()
         })?;
@@ -228,7 +277,7 @@ impl Muxer for Mp4 {
         // Closed (and unlocked) before it is made a regular MP4.
         let written = match (self.failed.into_inner().unwrap(), writer) {
             (Some(e), _) => Err(e),
-            (None, Some(writer)) => writer.finish().map(drop).map_err(|e| e.to_string()),
+            (None, Some(writer)) => writer.finish().and_then(|mut file| file.finish()).map_err(|e| e.to_string()),
             (None, None) => return Err("finished".into()),
         };
         match written {
@@ -600,6 +649,43 @@ mod tests {
         assert_eq!(repaired.err(), Some(std::io::ErrorKind::WouldBlock), "repaired while written");
         file.finish().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_drive_that_stops_for_a_moment_does_not_hold_up_the_recording() {
+        /// Writes once `ready` says so, and fails when it is gone.
+        struct Slow(mpsc::Receiver<()>, Arc<Mutex<Vec<u8>>>);
+        impl Write for Slow {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.recv().map_err(|_| std::io::Error::from(std::io::ErrorKind::StorageFull))?;
+                self.1.lock().unwrap().extend(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (ready, wait) = mpsc::channel();
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let mut file = Background::new(Slow(wait, written.clone())).unwrap();
+        // With nothing written yet: this would never return on the drive itself.
+        (0..MAX_WAITING as u8).for_each(|i| file.write_all(&[i; 3]).unwrap());
+        assert!(written.lock().unwrap().is_empty());
+        (0..MAX_WAITING).for_each(|_| ready.send(()).unwrap());
+        file.finish().unwrap();
+        assert_eq!(*written.lock().unwrap(), (0..MAX_WAITING as u8).flat_map(|i| [i; 3]).collect::<Vec<_>>(), "in order");
+
+        // A full disk is told at one of the next fragments, or at the end.
+        let (ready, wait) = mpsc::channel();
+        let mut file = Background::new(Slow(wait, Arc::default())).unwrap();
+        drop(ready);
+        let error = std::iter::repeat_with(|| file.write_all(&[0])).take(MAX_WAITING + 2).find_map(Result::err).expect("an error");
+        assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
+        let (ready, wait) = mpsc::channel::<()>();
+        let mut file = Background::new(Slow(wait, Arc::default())).unwrap();
+        file.write_all(&[0]).unwrap();
+        drop(ready);
+        assert_eq!(file.finish().unwrap_err().kind(), std::io::ErrorKind::StorageFull);
     }
 
     #[test]
