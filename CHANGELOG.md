@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that do not support file locks, where it failed before.
 - On macOS, changing the language no longer makes the next start forget the chosen display and its
   region.
+- On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
+  longer reported as failed and left fragmented: an ordinary sync is used there.
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
