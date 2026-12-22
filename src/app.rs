@@ -304,6 +304,9 @@ pub struct App {
     texture_seq: Option<u64>,
     /// The selected window was closed: a new one of the same name is looked for.
     window_gone: Option<WindowGone>,
+    /// The process of the window last selected, to know its new one by.
+    #[cfg(not(target_os = "linux"))]
+    window_owner: Option<u32>,
     /// macOS lists sources in the background: the listing last read, and whether the saved
     /// source is still to be picked once the first listing is there.
     #[cfg(target_os = "macos")]
@@ -415,6 +418,8 @@ impl App {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(not(target_os = "linux"))]
+            window_owner: None,
             #[cfg(target_os = "macos")]
             listing: 0,
             #[cfg(target_os = "macos")]
@@ -588,17 +593,18 @@ impl App {
                 // A window found by its application has another title now: follow_window looks
                 // for that one if the window closes and opens again.
                 self.config.source_label = Some(label);
+                self.config.region = self.config.region.or(self.config.absent_region.take());
             }
             None => {
                 self.selected = self.sources.first().map(|s| s.id);
-                // A region belongs to the source it was drawn on; but a listing that failed (no
+                // A region belongs to the source it was drawn on, and is kept for it; but a listing that failed (no
                 // Screen Recording permission on macOS) says nothing of whether that one is gone.
                 #[cfg(target_os = "macos")]
                 let failed = capture::listing().1.is_some();
                 #[cfg(not(target_os = "macos"))]
                 let failed = false;
-                if !failed {
-                    self.config.region = None;
+                if !failed && let Some(region) = self.config.region.take() {
+                    self.config.absent_region = Some(region);
                 }
             }
         }
@@ -623,7 +629,7 @@ impl App {
     fn select_source(&mut self, ctx: &egui::Context, id: SourceId) {
         self.selected = Some(id);
         // A region belongs to the source it was drawn on.
-        self.config.region = None;
+        (self.config.region, self.config.absent_region) = (None, None);
         self.config.source_label = self.selected_source().map(|s| s.label.clone());
         // The last picture is of the previous source.
         self.texture = None;
@@ -784,6 +790,10 @@ impl App {
         }
         self.window_gone = None;
         let Some(source) = self.selected else { return };
+        #[cfg(not(target_os = "linux"))]
+        if let SourceId::Window(w) = source {
+            self.window_owner = capture::window_owner(w);
+        }
         let opts = SessionOptions {
             source,
             fps: self.config.preview_fps,
@@ -816,9 +826,8 @@ impl App {
         let known = std::mem::take(&mut gone.known);
         self.refresh_source_list();
         let label = self.config.source_label.as_deref();
-        let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && !known.contains(&s.id) && Some(s.label.as_str()) == label);
-        if let Some(new) = new {
-            self.selected = Some(new.id);
+        if let Some(new) = new_window(&self.sources, &known, label, self.window_owner, capture::window_owner) {
+            self.selected = Some(new);
             // Said to a hotkey pressed between the two windows; no longer so.
             self.status = self.status.take().filter(|s| s.text != source_gone());
             return true;
@@ -1684,7 +1693,10 @@ impl App {
             }
             // Source names are translated ("Pantalla 1" / "Display 1").
             self.refresh_source_list();
-            self.config.source_label = self.selected_source().map(|s| s.label.clone());
+            // Not while the saved one is not there: its name is what finds it once it is back.
+            if self.config.absent_region.is_none() {
+                self.config.source_label = self.selected_source().map(|s| s.label.clone());
+            }
         }
         // OK also tries again a device that failed, when no session reads it.
         let active = self.is_session_active();
@@ -2008,6 +2020,12 @@ impl App {
                 outline_region(painter, canvas, selection);
                 if response.drag_stopped() {
                     self.config.region = picked_region(self.config.region, selection, canvas, source);
+                    // The source it was drawn on, which may be there instead of the saved one.
+                    if self.config.region.is_some()
+                        && let Some(label) = self.selected_source().map(|s| s.label.clone())
+                    {
+                        (self.config.source_label, self.config.absent_region) = (Some(label), None);
+                    }
                     (self.picking_region, self.region_drag) = (false, None);
                 }
             }
@@ -4008,6 +4026,17 @@ fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
     }
 }
 
+/// The window that takes the place of one that closed: with the same name, not there before
+/// (`known`) and, when it is known, of the same process: another program's may have that name too.
+#[cfg(not(target_os = "linux"))]
+fn new_window(sources: &[Source], known: &[SourceId], label: Option<&str>, owner: Option<u32>, owner_of: impl Fn(isize) -> Option<u32>) -> Option<SourceId> {
+    let same_owner = |window| owner.is_none() || owner_of(window) == owner;
+    sources
+        .iter()
+        .find(|s| matches!(s.id, SourceId::Window(w) if !known.contains(&s.id) && Some(s.label.as_str()) == label && same_owner(w)))
+        .map(|s| s.id)
+}
+
 fn source_gone() -> &'static str {
     tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.")
 }
@@ -4138,6 +4167,8 @@ mod tests {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(not(target_os = "linux"))]
+            window_owner: None,
             #[cfg(target_os = "macos")]
             listing: 0,
             #[cfg(target_os = "macos")]
@@ -4806,6 +4837,44 @@ mod tests {
         assert_eq!(found("Chat — Slack.exe"), None);
         assert_eq!(found("Other — "), None);
         assert_eq!(found("Display 2 (1920×1080)"), None);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_closed_window_is_followed_only_to_a_new_one_of_its_process() {
+        let sources: Vec<_> = [(1, "Game — game.exe"), (2, "Game — game.exe"), (3, "Game — game.exe"), (4, "Other — game.exe")]
+            .map(|(id, label)| Source { id: SourceId::Window(id), label: label.into() })
+            .into();
+        let owner_of = |window| Some(if window == 2 { 20 } else { 10 });
+        let found = |known: &[isize], owner| {
+            let known: Vec<_> = known.iter().map(|&id| SourceId::Window(id)).collect();
+            new_window(&sources, &known, Some("Game — game.exe"), owner, owner_of)
+        };
+        assert_eq!(found(&[1], Some(10)), Some(SourceId::Window(3)), "not the other process's");
+        assert_eq!(found(&[1, 3], Some(10)), None);
+        assert_eq!(found(&[1], None), Some(SourceId::Window(2)), "its process could not be read");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_region_of_a_saved_source_that_is_not_there_waits_for_it() {
+        let mut app = test_app();
+        let region = Some(Region { x: 10, y: 10, width: 640, height: 360 });
+        app.config.source_label = Some("Closed — closed.exe".into());
+        app.config.region = region;
+        app.pick_saved_source();
+        assert_eq!((app.config.region, app.config.absent_region), (None, region), "recorded from another source");
+        app.pick_saved_source();
+        assert_eq!(app.config.absent_region, region, "forgotten at the second start without it");
+        // It is there again: any source listed will do.
+        let Some(label) = app.sources.first().map(|s| s.label.clone()) else { return };
+        app.config.source_label = Some(label);
+        app.pick_saved_source();
+        assert_eq!((app.config.region, app.config.absent_region), (region, None));
+        // Another one chosen: it is no longer wanted.
+        app.config.absent_region = region;
+        app.select_source(&egui::Context::default(), SourceId::Window(0));
+        assert_eq!((app.config.region, app.config.absent_region), (None, None));
     }
 
     #[test]

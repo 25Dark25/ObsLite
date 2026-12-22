@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *Start Recording* pressed just after a game closed its window to change between full screen and
   a window records the new one, or says that the source is gone, instead of saying it started and
   recording nothing.
+- Starting Obs Lite once without the chosen source (its window not open yet, a monitor not plugged
+  in) no longer forgets the region drawn on it: it is back with the source.
+- When the recorded window closes, a window of another program that has the same name is no longer
+  taken for its new one.
 - A region still being drawn when a recording or the replay buffer starts is called off. It was
   shown on the preview as if it were recorded, but the file had the whole source.
 - The error of a recording that could not be saved no longer disappears from the status bar when a

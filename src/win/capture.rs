@@ -85,6 +85,13 @@ pub fn window_open(hwnd: isize) -> bool {
     unsafe { IsWindow(Some(HWND(hwnd as *mut _))) }.as_bool()
 }
 
+/// The process a window belongs to.
+pub fn window_owner(hwnd: isize) -> Option<u32> {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(HWND(hwnd as *mut _), Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
 /// Applications with a visible window (one entry per executable), excluding obs-lite.
 pub fn list_audio_apps() -> Vec<AudioApp> {
     let own_pid = std::process::id();
@@ -1098,6 +1105,13 @@ mod tests {
     /// Held by the tests that put windows on top of the screen: run together, each would see the
     /// other's windows over its own.
     static ON_TOP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn the_process_of_a_window_is_read() {
+        assert_eq!(window_owner(0), None);
+        let desktop = unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() };
+        assert!(window_owner(desktop.0 as isize).is_some());
+    }
 
     #[test]
     fn the_executable_of_a_process_is_named() {
