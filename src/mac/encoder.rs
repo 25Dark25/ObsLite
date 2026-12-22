@@ -79,7 +79,7 @@ pub struct EncoderSettings {
 
 /// A picture in GPU memory, held while the encoder may still read it.
 #[derive(Clone)]
-struct Picture(CFRetained<CVPixelBuffer>);
+pub(super) struct Picture(pub(super) CFRetained<CVPixelBuffer>);
 // Pixel buffers may be read from any thread, and these are only read once made, with one
 // exception: `Composer::compose` sets the clean aperture on ScreenCaptureKit's own buffer and
 // removes it again after the transfer. That happens on the producer thread alone, and the
@@ -775,11 +775,11 @@ impl Drop for Aac {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// A `size` picture in GPU memory whose pixel (x, y) is [x, y, 7, 255].
-    fn picture(size: (u32, u32)) -> Picture {
+    pub fn picture(size: (u32, u32)) -> Picture {
         let pool = Composer::new(size).unwrap();
         let mut out: *mut CVPixelBuffer = std::ptr::null_mut();
         assert_eq!(unsafe { CVPixelBufferPool::create_pixel_buffer(None, &pool.pool, NonNull::from(&mut out)) }, kCVReturnSuccess);
