@@ -397,6 +397,8 @@ pub struct App {
     repairing: Option<JoinHandle<(PathBuf, std::io::Result<bool>)>>,
     /// Files being written in the background (a stopped recording, a replay).
     jobs: Vec<JoinHandle<Status>>,
+    /// Why the recordings' folder could not be opened, once it is known (see `show_recordings`).
+    folder_error: Option<Receiver<String>>,
     /// Output files named this run, which may not exist yet.
     named: HashSet<PathBuf>,
 }
@@ -505,6 +507,7 @@ impl App {
             to_repair: VecDeque::new(),
             repairing: None,
             jobs: Vec::new(),
+            folder_error: None,
             named: HashSet::new(),
         };
         // Still hidden: shown where it was, not first where the system puts a new window.
@@ -1138,15 +1141,22 @@ impl App {
     }
 
     /// Opens the recordings' folder, made now if nothing has been saved in it yet: the file manager
-    /// opened another one, or none, without a word.
-    fn show_recordings(&mut self) {
+    /// opened another one, or none, without a word. Not waited for, as in `DiskMeter`, and nor does
+    /// exit, unlike with `spawn_job`.
+    fn show_recordings(&mut self, ctx: &egui::Context) {
         if let Some(problem) = self.output_dir_problem() {
             return self.set_status(problem, None, true);
         }
-        match std::fs::create_dir_all(&self.config.output_dir) {
-            Ok(()) => crate::platform::sys::open_folder(&self.config.output_dir),
-            Err(e) => self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true),
-        }
+        let (tx, rx) = mpsc::channel();
+        self.folder_error = Some(rx);
+        let (dir, ctx) = (self.config.output_dir.clone(), ctx.clone());
+        thread::spawn(move || match std::fs::create_dir_all(&dir) {
+            Ok(()) => crate::platform::sys::open_folder(&dir),
+            Err(e) => {
+                let _ = tx.send(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e));
+                ctx.request_repaint();
+            }
+        });
     }
 
     /// Why files cannot go to the recordings folder, if they cannot.
@@ -1828,6 +1838,9 @@ impl App {
         self.cpu.update();
         let recording = matches!(self.rec, RecState::Active { recording: Some(_), .. });
         self.disk.update(recording.then_some(self.config.output_dir.as_path()));
+        if let Some(problem) = self.folder_error.as_ref().and_then(|error| error.try_recv().ok()) {
+            self.set_status(problem, None, true);
+        }
     }
 
     /// `with_screen`: a new picture of the screen goes on screen in this pass.
@@ -2037,7 +2050,7 @@ impl App {
                     ui.close();
                 }
                 if ui.button(tr!("Mostrar grabaciones", "Show Recordings")).clicked() {
-                    self.show_recordings();
+                    self.show_recordings(ui.ctx());
                     ui.close();
                 }
                 if ui.button(tr!("Ajustes", "Settings")).clicked() {
@@ -4513,6 +4526,7 @@ mod tests {
             to_repair: VecDeque::new(),
             repairing: None,
             jobs: Vec::new(),
+            folder_error: None,
             named: HashSet::new(),
         }
     }
@@ -6438,6 +6452,23 @@ mod tests {
         let mut disk = DiskMeter { checked: None, free: Some(7), asked: Some(answer) };
         disk.update(Some(&dir));
         assert_eq!((disk.free, disk.checked), (Some(7), None));
+    }
+
+    #[test]
+    fn a_recordings_folder_that_cannot_be_opened_is_said() {
+        let file = std::env::temp_dir().join(format!("obs-lite-not-a-folder-{}", std::process::id()));
+        std::fs::write(&file, "").unwrap();
+        let (mut app, ctx) = (test_app(), egui::Context::default());
+        app.config.output_dir = file.join("Videos");
+        app.show_recordings(&ctx);
+        assert!(app.status.is_none(), "the window does not wait for the answer");
+        let started = Instant::now();
+        while app.status.is_none() && started.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(5));
+            app.poll(&ctx);
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(app.status.is_some_and(|s| s.error));
     }
 
     #[test]
