@@ -1328,6 +1328,11 @@ impl App {
         if std::mem::take(&mut self.pick_pending) {
             self.pick_saved_source();
             self.restart_preview(ctx);
+        } else if let Some(display) = self.selected_source().filter(|s| matches!(s.id, SourceId::Monitor(_))) {
+            // Its name follows the language, and the listing with the new names comes after the
+            // change: saved under the old one, the display would not be found at the next start. A
+            // window keeps the name `follow_window` looks for.
+            self.config.source_label = Some(display.label.clone());
         }
         if first && self.config.app_audio.is_some() {
             self.restart_app_audio();
