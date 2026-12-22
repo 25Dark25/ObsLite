@@ -152,6 +152,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the interface in Chinese, a display was chosen instead of the saved window when that window
   was not open at the start, and saved in its place; and a display turned or set to another
   resolution was not found again.
+- Windows: while recording, the preview shows the last picture of a change that ended (a menu
+  closed, a slide after its transition). When it came less than a fifth of a second after the one
+  before, it stayed out until the window changed again. The recording was right.
 
 ## [0.9.13] - 2026-12-19
 
