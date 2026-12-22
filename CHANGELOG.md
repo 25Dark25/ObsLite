@@ -73,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   region.
 - On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
   longer reported as failed and left fragmented: an ordinary sync is used there.
+- Every recording cut short is repaired at the next start, not only the last one, in the
+  background: a slow or network drive no longer keeps the window from opening. A repair that Obs
+  Lite was closed in the middle of is done again at the next start, once.
+- A recording that filled the 4 GB a file can have on a FAT32 drive is no longer tried to be made a
+  regular MP4 at every start: its index does not fit. It plays as it is.
 - The replay buffer started during a recording now starts filling at once. It waited for the
   encoder's next keyframe, so *Save Replay* said it was still empty for up to a few seconds, and
   for good with an encoder that only makes the keyframes asked for.
