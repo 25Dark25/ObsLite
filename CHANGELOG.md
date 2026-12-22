@@ -50,7 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When writing a recording or a replay fails partway (a full disk), what was written is made a
   regular MP4 at once when it can be, and the error says where the file is. A recording that
   could not be repaired at start-up because its disk was still full or its drive not plugged in
-  is tried again at the next start instead of being forgotten.
+  is tried again at the next start instead of being forgotten, also when Windows is shut down
+  with Obs Lite open.
 - Sound that starts after silence (desktop audio sends nothing while nothing plays), and every
   input at the start of a recording, no longer has short gaps of silence inside it for up to a
   quarter of a second, heard as crackling: each input now waits until it has a little sound in

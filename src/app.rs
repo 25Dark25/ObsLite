@@ -494,8 +494,12 @@ impl App {
             }
             // Kept to be tried again at the next start, unless the file is gone or is no recording
             // it can repair. Another Obs Lite may still be writing it (WouldBlock), the disk may still
-            // be full, the drive it is on may not be plugged in.
-            Err(e) if !repair_given_up(&e, &path) => self.config.last_recording = Some(path),
+            // be full, the drive it is on may not be plugged in. Saved now too: Windows shutting
+            // down ends Obs Lite without its exit, and what was saved above would forget it.
+            Err(e) if !repair_given_up(&e, &path) => {
+                self.config.last_recording = Some(path);
+                let _ = self.config.save();
+            }
             _ => {}
         }
     }
@@ -5106,7 +5110,8 @@ mod tests {
         let mut app = test_app();
         app.config.last_recording = Some(elsewhere.clone());
         app.recover_last_recording();
-        assert_eq!(app.config.last_recording, Some(elsewhere), "forgotten while its drive was out");
+        assert_eq!(app.config.last_recording, Some(elsewhere.clone()), "forgotten while its drive was out");
+        assert_eq!(Config::load().last_recording, Some(elsewhere), "forgotten if Windows shuts down before the exit");
         std::fs::remove_dir_all(&dir).unwrap();
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
     }
