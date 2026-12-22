@@ -291,4 +291,5 @@ pub const TEXT: &[(&str, &str)] = &[
     ("there is no microphone", "não há nenhum microfone"),
     ("Report a bug", "Relatar um bug"),
     ("Opens a new report on GitHub with the version and system already filled in.", "Abre um novo relatório no GitHub com a versão e o sistema já preenchidos."),
+    ("this edition of Windows (N or KN) has no Media Foundation: install the Media Feature Pack in Settings > Optional features and restart", "esta edição do Windows (N ou KN) não tem o Media Foundation: instale o Media Feature Pack em Configurações > Recursos opcionais e reinicie"),
 ];

@@ -6,7 +6,7 @@ use std::cell::{Cell, OnceCell};
 use std::mem::ManuallyDrop;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use windows::Win32::Foundation::{E_FAIL, LUID, RECT};
+use windows::Win32::Foundation::{E_FAIL, E_NOTIMPL, ERROR_MOD_NOT_FOUND, LUID, RECT};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_VIDEO_ENCODER, D3D11_BOX, D3D11_VIDEO_COLOR,
     D3D11_VIDEO_COLOR_0, D3D11_VIDEO_COLOR_RGBA, ID3D11DeviceContext, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC,
@@ -42,11 +42,13 @@ use windows::Win32::Media::MediaFoundation::{
     MFVideoPrimaries_BT709, MFVideoTransFunc_709, MFVideoTransferMatrix_BT709, eAVEncCommonRateControlMode_UnconstrainedVBR, eAVEncH264VProfile_High,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::{GUID, Interface, Result};
+use windows::core::{GUID, Interface, PCWSTR, Result, w};
 
 use super::nv12::{Planes, Shaders};
 use crate::fmp4::Format;
+use crate::i18n::tr;
 use crate::media::{Packet, TICKS_PER_SECOND};
 
 pub const AUDIO_RATE: u32 = 48_000;
@@ -58,7 +60,9 @@ pub struct Media(());
 
 impl Media {
     pub fn start() -> Result<Self> {
-        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL)? };
+        available()?;
+        // What the DLLs of some of those editions answer.
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.map_err(|e| if e.code() == E_NOTIMPL { missing() } else { e })?;
         Ok(Self(()))
     }
 }
@@ -67,6 +71,27 @@ impl Drop for Media {
     fn drop(&mut self) {
         let _ = unsafe { MFShutdown() };
     }
+}
+
+/// Whether this Windows has Media Foundation: the N and KN editions come without it. To be asked
+/// before the first call to it, which would end the process there: its DLLs are loaded when first
+/// used (see build.rs), so that Obs Lite starts and can say this.
+fn available() -> Result<()> {
+    static LOADED: OnceLock<bool> = OnceLock::new();
+    if *LOADED.get_or_init(|| [w!("mfplat.dll"), w!("mf.dll"), w!("mfreadwrite.dll")].into_iter().all(load)) { Ok(()) } else { Err(missing()) }
+}
+
+/// Loads a DLL of Windows for good.
+fn load(dll: PCWSTR) -> bool {
+    unsafe { LoadLibraryExW(dll, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_ok()
+}
+
+fn missing() -> windows::core::Error {
+    let text = tr!(
+        "esta edición de Windows (N o KN) no trae Media Foundation: instala el Media Feature Pack en Configuración > Características opcionales y reinicia",
+        "this edition of Windows (N or KN) has no Media Foundation: install the Media Feature Pack in Settings > Optional features and restart"
+    );
+    windows::core::Error::new(ERROR_MOD_NOT_FOUND.to_hresult(), text)
 }
 
 fn pack(high: u32, low: u32) -> u64 {
@@ -453,7 +478,7 @@ impl H264 {
                     break;
                 }
             }
-            let input = input.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
+            let input = input.ok_or_else(|| windows::core::Error::from(E_NOTIMPL))?;
             input.SetUINT64(&MF_MT_FRAME_SIZE, pack(size.0, size.1))?;
             input.SetUINT64(&MF_MT_FRAME_RATE, pack(fps, 1))?;
             input.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
@@ -1048,7 +1073,7 @@ impl Aac {
             let flags = MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER;
             MFTEnumEx(MFT_CATEGORY_AUDIO_ENCODER, flags, Some(&input), Some(&output), &mut array, &mut count)?;
             let activate = take_activates(array, count).into_iter().next();
-            let activate = activate.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_NOTIMPL))?;
+            let activate = activate.ok_or_else(|| windows::core::Error::from(E_NOTIMPL))?;
             let mft: IMFTransform = activate.ActivateObject()?;
             let activated = Activated(activate);
 
@@ -1340,6 +1365,13 @@ mod tests {
         assert!(take().is_some(), "not given back");
         drop(Lent(None));
         assert!(take().is_none(), "one that failed came back");
+    }
+
+    #[test]
+    fn a_windows_without_media_foundation_says_what_to_install() {
+        assert!(load(w!("kernel32.dll")) && !load(w!("obs-lite-has-no-such.dll")));
+        let text = missing().to_string();
+        assert!(text.contains("Media Feature Pack") && text.contains("0x8007007E"), "{text}");
     }
 
     #[test]

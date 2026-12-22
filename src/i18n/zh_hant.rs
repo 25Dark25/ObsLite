@@ -270,4 +270,5 @@ pub const TEXT: &[(&str, &str)] = &[
     ("there is no microphone", "沒有麥克風"),
     ("Report a bug", "回報問題"),
     ("Opens a new report on GitHub with the version and system already filled in.", "在 GitHub 上開啟新的回報，版本和系統已填好。"),
+    ("this edition of Windows (N or KN) has no Media Foundation: install the Media Feature Pack in Settings > Optional features and restart", "此版本的 Windows（N 或 KN）沒有 Media Foundation：請在「設定 > 選用功能」中安裝 Media Feature Pack，然後重新啟動"),
 ];

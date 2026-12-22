@@ -288,4 +288,5 @@ pub const TEXT: &[(&str, &str)] = &[
     ("there is no microphone", "マイクがありません"),
     ("Report a bug", "不具合を報告"),
     ("Opens a new report on GitHub with the version and system already filled in.", "バージョンとシステムが入力済みの新しい報告を GitHub で開きます。"),
+    ("this edition of Windows (N or KN) has no Media Foundation: install the Media Feature Pack in Settings > Optional features and restart", "このエディションの Windows (N または KN) には Media Foundation がありません。[設定] > [オプション機能] で Media Feature Pack をインストールし、再起動してください"),
 ];
