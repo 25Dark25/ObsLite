@@ -111,8 +111,8 @@ struct Handler {
     fps: u32,
     preview_interval: Option<Duration>,
     next_preview: Option<Instant>,
-    /// Why handling a frame failed (the encoder could not be made, say), which ends the stream.
-    failed: Option<String>,
+    /// Handling a frame failed (the encoder could not be made, say), which ended the stream.
+    failed: bool,
     /// The GPU could not encode the frames it was sent, so they are taken in memory.
     gpu_failed: bool,
     /// Scales frames on the GPU down for the preview, while they come so.
@@ -127,7 +127,7 @@ impl Handler {
             fps,
             preview_interval: (preview_fps > 0).then(|| Duration::from_secs_f64(1.0 / preview_fps as f64)),
             next_preview: None,
-            failed: None,
+            failed: false,
             gpu_failed: false,
             scaler: None,
         }
@@ -406,7 +406,7 @@ impl Drop for Session {
 /// stream without closing the session (COSMIC's did, every few seconds to minutes): then a new
 /// session is started, from the remembered choice so without the dialog, and capture goes on.
 fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool, asking: &AtomicBool) -> Result<(), String> {
-    let handler = Arc::new(Mutex::new(Handler::new(shared.clone(), opts.record, opts.fps, opts.preview_fps)));
+    let mut handler = Handler::new(shared.clone(), opts.record, opts.fps, opts.preview_fps);
     loop {
         // Set before looking at `stop`, which `halt` sets before looking at this: either this
         // sees the stop, or `halt` sees the portal is being asked and does not wait for it.
@@ -421,9 +421,9 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool, asking: &A
             return Ok(());
         }
         let frames = shared.frames.load(Ordering::Relaxed);
-        let result = stream(&cast, &handler, stop);
+        let result = stream(&cast, &mut handler, stop);
         // Our own failure would only happen again with a new session.
-        if stop.load(Ordering::Acquire) || handler.lock().unwrap().failed.is_some() {
+        if stop.load(Ordering::Acquire) || handler.failed {
             return result;
         }
         // The desktop's `Closed` can come just after the end of the stream. A session that sent
@@ -474,25 +474,21 @@ enum Frames<'a> {
 }
 
 /// Runs the pipeline for one portal session until asked to stop or the stream ends.
-fn stream(cast: &portal::Cast, handler: &Arc<Mutex<Handler>>, stop: &AtomicBool) -> Result<(), String> {
+fn stream(cast: &portal::Cast, handler: &mut Handler, stop: &AtomicBool) -> Result<(), String> {
     // Frames on the GPU spare copying and converting them. When the desktop cannot send them, the
     // GPU cannot encode them, or none come, they come in memory, before anything is recorded.
-    let formats = handler.lock().unwrap().gpu_formats();
-    if let Some(formats) = formats {
+    if let Some(formats) = handler.gpu_formats() {
         match stream_as(cast, handler, stop, Frames::Gpu(&formats)) {
-            Err(_) if !stop.load(Ordering::Acquire) && handler.lock().unwrap().shared.encoder.lock().unwrap().is_none() => {}
+            Err(_) if !stop.load(Ordering::Acquire) && handler.shared.encoder.lock().unwrap().is_none() => {}
             result => return result,
         }
     }
     // BGRx, BGRA, RGBx and RGBA are used as they are (the canvas keeps the desktop's order), so the
     // only conversion is the encoder's. A desktop that can send none of them gets the picture
     // converted.
-    let frames = handler.lock().unwrap().shared.frames.load(Ordering::Relaxed);
+    let frames = handler.shared.frames.load(Ordering::Relaxed);
     match stream_as(cast, handler, stop, Frames::AsIs) {
-        Err(_) if !stop.load(Ordering::Acquire)
-            && handler.lock().unwrap().failed.is_none()
-            && handler.lock().unwrap().shared.frames.load(Ordering::Relaxed) == frames =>
-        {
+        Err(_) if !stop.load(Ordering::Acquire) && !handler.failed && handler.shared.frames.load(Ordering::Relaxed) == frames => {
             stream_as(cast, handler, stop, Frames::Converted)
         }
         result => result,
@@ -500,69 +496,49 @@ fn stream(cast: &portal::Cast, handler: &Arc<Mutex<Handler>>, stop: &AtomicBool)
 }
 
 /// `stream`, taking frames as `how` says.
-fn stream_as(cast: &portal::Cast, handler: &Arc<Mutex<Handler>>, stop: &AtomicBool, how: Frames) -> Result<(), String> {
-    // A desktop may send frames at the display's refresh rate (144 Hz here, on COSMIC) even for
-    // a still picture: no more than the session uses are converted or copied.
-    let fps = handler.lock().unwrap().fps.max(1);
-    let (before, after) = match how {
-        Frames::Gpu(formats) => (format!("! video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format={formats} "), ""),
-        Frames::AsIs => ("! video/x-raw,format=(string){BGRx,BGRA,RGBx,RGBA} ".to_owned(), ""),
-        Frames::Converted => (String::new(), "! videoconvert ! video/x-raw,format=BGRx "),
+fn stream_as(cast: &portal::Cast, handler: &mut Handler, stop: &AtomicBool, how: Frames) -> Result<(), String> {
+    let convert = match how {
+        Frames::Gpu(formats) => format!("! video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format={formats}"),
+        Frames::AsIs => "! video/x-raw,format=(string){BGRx,BGRA,RGBx,RGBA}".to_owned(),
+        Frames::Converted => "! videoconvert ! video/x-raw,format=BGRx".to_owned(),
     };
     let on_gpu = matches!(how, Frames::Gpu(_));
+    // The sink keeps only the newest frame, and `take_frames` takes no more than the session uses.
+    // Not videorate, which guessed the rate from the first two frames where the desktop states none
+    // (GNOME, KDE Plasma, Sway): down to one a second for the whole recording.
     let pipeline = gst::parse::launch(&format!(
-        "pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=1000 {before}! videorate max-rate={fps} \
-         {after}! appsink name=sink max-buffers=2 drop=true sync=false",
+        "pipewiresrc fd={fd} path={node} do-timestamp=true keepalive-time=1000 {convert} \
+         ! appsink name=sink max-buffers=1 drop=true sync=false",
         fd = cast.fd.as_raw_fd(),
         node = cast.node,
     ))
     .map_err(|e| e.to_string())?
     .downcast::<gst::Pipeline>()
     .map_err(|_| "not a pipeline".to_owned())?;
-    let sink = pipeline.by_name("sink").and_then(|e| e.downcast::<gst_app::AppSink>().ok()).ok_or("no sink")?;
-    {
-        let mut handler = handler.lock().unwrap();
-        handler.scaler = None;
-        if on_gpu && handler.preview_interval.is_some() {
-            let shared = handler.shared.clone();
-            // Without one there is no preview; the recording goes on.
-            handler.scaler = gpu::Scaler::new(move |size, rgba| show_preview(&shared, size, rgba)).ok();
-        }
+    handler.scaler = None;
+    if on_gpu && handler.preview_interval.is_some() {
+        let shared = handler.shared.clone();
+        // Without one there is no preview; the recording goes on.
+        handler.scaler = gpu::Scaler::new(move |size, rgba| show_preview(&shared, size, rgba)).ok();
     }
-    let frames = handler.clone();
-    sink.set_callbacks(
-        gst_app::AppSinkCallbacks::builder()
-            .new_sample(move |sink| {
-                let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                let mut handler = frames.lock().unwrap();
-                if let Err(e) = handler.on_frame(&sample) {
-                    // Frames on the GPU fail only when it cannot encode them: they come in memory instead.
-                    if gpu::on_gpu(&sample) {
-                        handler.gpu_failed = true;
-                    } else {
-                        handler.failed = Some(e);
-                    }
-                    return Err(gst::FlowError::Error);
-                }
-                Ok(gst::FlowSuccess::Ok)
-            })
-            .build(),
-    );
-    let result = watch(&pipeline, handler, stop, on_gpu);
+    let result = take_frames(&pipeline, handler, stop, on_gpu);
     let _ = pipeline.set_state(gst::State::Null);
-    handler.lock().unwrap().scaler = None;
+    handler.scaler = None;
     result
 }
 
-/// Plays a capture pipeline until asked to stop or the stream ends. One taking frames on the GPU
-/// (`on_gpu`) ends if none comes in its first seconds, before recording.
-fn watch(pipeline: &gst::Pipeline, handler: &Arc<Mutex<Handler>>, stop: &AtomicBool, on_gpu: bool) -> Result<(), String> {
+/// Plays a capture pipeline and hands its frames to `handler`, at most the session's rate, until
+/// asked to stop or the stream ends. One taking frames on the GPU (`on_gpu`) ends if none comes
+/// in its first seconds, before recording.
+fn take_frames(pipeline: &gst::Pipeline, handler: &mut Handler, stop: &AtomicBool, on_gpu: bool) -> Result<(), String> {
+    let sink = pipeline.by_name("sink").and_then(|e| e.downcast::<gst_app::AppSink>().ok()).ok_or("no sink")?;
     super::encoder::play(pipeline)?;
     let bus = pipeline.bus().ok_or("no bus")?;
     let started = Instant::now();
-    let shared = handler.lock().unwrap().shared.clone();
+    let shared = handler.shared.clone();
     let frames = shared.frames.load(Ordering::Relaxed);
-    let mut result = Ok(());
+    let interval = Duration::from_secs_f64(1.0 / f64::from(handler.fps.max(1)));
+    let mut due = started;
     while !stop.load(Ordering::Acquire) {
         if on_gpu
             && started.elapsed() > NO_GPU_FRAMES
@@ -571,17 +547,37 @@ fn watch(pipeline: &gst::Pipeline, handler: &Arc<Mutex<Handler>>, stop: &AtomicB
         {
             return Err(tr!("no llegan imágenes a la GPU", "no frames reach the GPU").to_owned());
         }
-        let Some(message) = bus.timed_pop_filtered(gst::ClockTime::from_mseconds(100), &[gst::MessageType::Eos, gst::MessageType::Error]) else {
-            continue;
-        };
-        if let gst::MessageView::Error(e) = message.view() {
-            result = Err(handler.lock().unwrap().failed.clone().unwrap_or_else(|| e.error().to_string()));
+        match bus.pop_filtered(&[gst::MessageType::Eos, gst::MessageType::Error]).as_ref().map(|m| m.view()) {
+            Some(gst::MessageView::Error(e)) => return Err(e.error().to_string()),
+            // End of stream: the window was closed, sharing was stopped from the desktop, or the
+            // portal went away.
+            Some(_) => return Ok(()),
+            None => {}
         }
-        // End of stream: the window was closed, sharing was stopped from the desktop, or the
-        // portal went away.
-        break;
+        // A desktop may send frames at the display's refresh rate (144 Hz here, on COSMIC) even for
+        // a still picture: no more than the session uses are copied. The newest waits in the sink
+        // meanwhile, so the last change before the picture goes still is never the one left out.
+        thread::sleep(due.saturating_duration_since(Instant::now()));
+        let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(100)) else { continue };
+        due = next_frame_due(due, Instant::now(), interval);
+        if let Err(e) = handler.on_frame(&sample) {
+            // Frames on the GPU fail only when it cannot encode them: they come in memory instead.
+            if on_gpu {
+                handler.gpu_failed = true;
+            } else {
+                handler.failed = true;
+            }
+            return Err(e);
+        }
     }
-    result
+    Ok(())
+}
+
+/// When the next frame may be taken, after one that was `due` was taken `now`: on the beat, so that
+/// waiting a little long for one frame does not add up to frames left out; from `now` after a
+/// still picture.
+fn next_frame_due(due: Instant, now: Instant, interval: Duration) -> Instant {
+    if now.saturating_duration_since(due) < interval { due + interval } else { now + interval }
 }
 
 #[cfg(test)]
@@ -626,6 +622,66 @@ mod tests {
         let mut failed = handler(Some(recording(None, None)));
         failed.gpu_failed = true;
         assert_eq!(failed.gpu_formats(), None);
+    }
+
+    /// Plays pictures `gaps` ms apart through a capture's loop at `fps`, as a desktop sends them
+    /// (without a rate), and gives how many frames it took and the last one's first byte.
+    fn taken(fps: u32, gaps: &[u64]) -> (u64, u8) {
+        gst::init().unwrap();
+        let pipeline = gst::parse::launch("appsrc name=src is-live=true format=time do-timestamp=true ! appsink name=sink max-buffers=1 drop=true sync=false")
+            .unwrap()
+            .downcast::<gst::Pipeline>()
+            .unwrap();
+        let src = pipeline.by_name("src").unwrap().downcast::<gst_app::AppSrc>().unwrap();
+        let caps = gst::Caps::builder("video/x-raw")
+            .field("format", "BGRx")
+            .field("width", 64i32)
+            .field("height", 64i32)
+            .field("framerate", gst::Fraction::new(0, 1))
+            .build();
+        src.set_caps(Some(&caps));
+        let mut handler = Handler::new(Arc::new(Shared::new(None)), None, fps, 0);
+        let shared = handler.shared.clone();
+        let stop = AtomicBool::new(false);
+        thread::scope(|s| {
+            s.spawn(|| {
+                for (n, gap) in gaps.iter().enumerate() {
+                    thread::sleep(Duration::from_millis(*gap));
+                    let _ = src.push_buffer(gst::Buffer::from_mut_slice(vec![n as u8; 64 * 64 * 4]));
+                }
+                thread::sleep(Duration::from_millis(300));
+                stop.store(true, Ordering::Release);
+            });
+            take_frames(&pipeline, &mut handler, &stop, false).unwrap();
+        });
+        let _ = pipeline.set_state(gst::State::Null);
+        let last = shared.last_frame.lock().unwrap().take().unwrap();
+        let byte = last.buffer().unwrap().map_readable().unwrap()[0];
+        (shared.frames.load(Ordering::Relaxed), byte)
+    }
+
+    #[test]
+    fn frames_are_taken_as_they_come_whatever_the_gap_between_the_first_two() {
+        // videorate took the rate of the first gap for the whole recording: 2 frames a second here.
+        let mut gaps = vec![0, 500];
+        gaps.extend([40; 40]);
+        let (frames, last) = taken(60, &gaps);
+        assert!(frames >= 30, "{frames} of 42 frames");
+        assert_eq!(last, 41, "the last change is there without waiting for another frame");
+        // More than the session uses are left out, but never the last.
+        let (frames, last) = taken(20, &[5; 100]);
+        assert!((5..=40).contains(&frames), "{frames} frames taken at 20 a second");
+        assert_eq!(last, 99);
+    }
+
+    #[test]
+    fn frames_are_taken_on_the_beat() {
+        let (start, interval) = (Instant::now(), Duration::from_millis(20));
+        let at = |ms| start + Duration::from_millis(ms);
+        // Taken 3 ms late: the next is still due 20 ms after this one was.
+        assert_eq!(next_frame_due(at(0), at(3), interval), at(20));
+        // After a still picture, 20 ms after it.
+        assert_eq!(next_frame_due(at(0), at(500), interval), at(520));
     }
 
     #[test]

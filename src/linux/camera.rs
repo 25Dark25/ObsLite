@@ -172,20 +172,20 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
     result
 }
 
-/// Lets through only camera pictures at least `gap` apart (all of them while it is zero).
+/// Lets through only pictures at least `gap` apart (all of them while it is zero).
 #[derive(Default)]
-struct Gate {
+pub(super) struct Gate {
     gap_ns: AtomicU64,
     last: Mutex<Option<Instant>>,
 }
 
 impl Gate {
-    fn set_gap(&self, gap: Duration) {
+    pub(super) fn set_gap(&self, gap: Duration) {
         self.gap_ns.store(u64::try_from(gap.as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
     }
 
     /// Whether a picture that came `now` goes on.
-    fn pass(&self, now: Instant) -> bool {
+    pub(super) fn pass(&self, now: Instant) -> bool {
         let gap = Duration::from_nanos(self.gap_ns.load(Ordering::Relaxed));
         let mut last = self.last.lock().unwrap();
         if last.is_some_and(|last| now.saturating_duration_since(last) < gap) {
