@@ -28,6 +28,6 @@ STARS=$(gh api "repos/$repo" --jq .stargazers_count \
 export VERSION DATE MSI_MB MSI_SHA ZIP_MB ZIP_SHA FLATPAK_MB FLATPAK_SHA STARS
 
 mkdir -p "$out"
-cp "$src/favicon.svg" "$src/apple-touch-icon.png" "$src/og.png" "$src/robots.txt" "$out/"
+cp "$src/favicon.svg" "$src/favicon.png" "$src/apple-touch-icon.png" "$src/og.png" "$src/robots.txt" "$out/"
 perl "$src/build.pl" "$out"
 echo "Built $out for $VERSION ($DATE)"

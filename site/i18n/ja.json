@@ -4,7 +4,7 @@
   "decimal": ".",
   "mb": "MB",
   "title": "Obs Lite | 低スペックPC向けの軽量画面録画ソフト",
-  "description": "低スペックPC向けの無料・オープンソース画面録画ソフト。OBS風の画面で、ダウンロードは{{MSI_SIZE}}。画面・デスクトップ音声・マイクをGPUでMP4に録画。Windows・Linux対応。",
+  "description": "低スペックPC向けの無料・オープンソース画面録画ソフト。OBS風の画面で、ダウンロードは{{MSI_SIZE}}。画面・デスクトップ音声・マイクをGPUでMP4に録画。リプレイバッファー付き、広告・透かし・時間制限なし。Windows・Linux対応。",
   "og_title": "Obs Lite | 低スペックPC向けの軽量画面録画ソフト",
   "og_description": "画面、デスクトップ音声、マイクをGPUでMP4に録画。ダウンロードはわずか{{MSI_SIZE}}。OBS風のインターフェース。無料・オープンソースで、Windows と Linux に対応。",
   "og_image_alt": "Obs Lite：低スペックPC向けの軽量画面録画ソフト。OBS風のウィンドウで録画中の様子",

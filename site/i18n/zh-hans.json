@@ -4,7 +4,7 @@
   "decimal": ".",
   "mb": "MB",
   "title": "Obs Lite | 适合低配电脑的轻量录屏软件",
-  "description": "免费开源的轻量录屏软件，专为低配电脑打造：界面同 OBS，下载仅 {{MSI_SIZE}}，用显卡将屏幕、桌面声音和麦克风录制为 MP4。支持 Windows 和 Linux。",
+  "description": "免费开源的轻量录屏软件，专为低配电脑打造：界面同 OBS，下载仅 {{MSI_SIZE}}，用显卡将屏幕、桌面声音和麦克风录制为 MP4，带回放缓存和全局快捷键，无广告、无水印、不限时长。支持 Windows 和 Linux。",
   "og_title": "Obs Lite | 适合低配电脑的轻量录屏软件",
   "og_description": "用显卡将屏幕、桌面声音和麦克风录制为 MP4，下载仅 {{MSI_SIZE}}。类似 OBS 的界面。免费开源，支持 Windows 和 Linux。",
   "og_image_alt": "Obs Lite：适合低配电脑的轻量录屏软件，类似 OBS 的窗口正在录制",
