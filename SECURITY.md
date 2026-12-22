@@ -34,21 +34,21 @@ The portable copy links to the download page instead.
 It reads settings from `%APPDATA%\obs-lite\settings.json`, or a `settings.json` next to the
 executable for a portable copy, and reads the update response. It writes MP4 and PNG files to
 the folder chosen in Settings; *File › Export Settings* also writes settings to a user-chosen
-file. At start-up it repairs the last recording named in `settings.json` if it was cut short:
-it reads and rewrites that file, and may shorten it.
+file. At start-up it repairs the recordings named in `settings.json` that were cut short: it reads
+and rewrites those files, and may shorten them.
 
 The Linux Flatpak runs in a sandbox without network access. Its permissions are listed, with the
 reason for each, in `packaging/flatpak/io.github._25Dark25.ObsLite.yml`: the display, the GPU,
 the sound server (desktop audio and microphone), the *Videos* folder and the tray. The screen, the
 webcam, global hotkeys and other folders go through desktop portals, which ask the user. It reads
-its `settings.json`, repairs the last recording and writes MP4 and PNG files in the same way, and
+its `settings.json`, repairs recordings cut short and writes MP4 and PNG files in the same way, and
 reads the token the screen-sharing portal gives to restore the last choice.
 
 In scope:
 
 - Code in this repository and the release files published on its Releases page.
 - A crafted `settings.json` that causes memory corruption or code execution.
-- A crafted MP4 at the last recording's path that causes memory corruption when it is repaired.
+- A crafted MP4 at the path of a recording to repair that causes memory corruption when it is repaired.
 - Recording something other than the selected source, recording after *Stop Recording*, or
   writing recordings or settings anywhere other than the configured paths.
 - Flatpak permissions broader than the ones listed in the manifest, or used for something else.

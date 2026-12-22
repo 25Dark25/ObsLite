@@ -110,7 +110,9 @@ fn input_channels(device: AudioObjectID) -> u32 {
 
 /// The device the system records from by default.
 fn default_input() -> Option<AudioObjectID> {
-    property_list::<AudioObjectID>(kAudioObjectSystemObject as u32, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal)?.first().copied()
+    let devices = property_list::<AudioObjectID>(kAudioObjectSystemObject as u32, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal)?;
+    // 0 (`kAudioObjectUnknown`) when there is none.
+    devices.first().copied().filter(|&device| device != 0)
 }
 
 /// The device with `uid`, if it is still there.
