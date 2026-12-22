@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pressed for (no source, an empty replay buffer) shows why in its small notice.
 - The error of a recording that could not be saved no longer disappears from the status bar when a
   replay is saved at the same moment, or two seconds later when the recorded window was closed.
+- Pausing a recording while the encoder was behind (a game taking the whole graphics card) and
+  resuming once it had caught up no longer leaves the sound late for the rest of the file, a
+  little more with each such pause.
 - A recording whose conversion to a regular MP4 was cut by a power cut is repaired safely at the
   next start. If the power went just after the new index was written but before it was on the
   disk, the repair kept that index even with parts of it lost, and made the file unplayable; it
