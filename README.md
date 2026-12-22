@@ -365,9 +365,8 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
 - The hardware encoder takes 0.2–1 s to start; that span is not recorded (the status bar shows
   *Starting…*).
 - Until Obs Lite starts again, a recording cut short by a crash or a power cut is a fragmented
-  MP4: it plays, but some players show no duration and some editors may not open it. Only the
-  last recording started is repaired; for any other, `ffmpeg -i in.mp4 -c copy out.mp4` turns it
-  into a regular MP4.
+  MP4: it plays, but some players show no duration and some editors may not open it.
+  `ffmpeg -i in.mp4 -c copy out.mp4` turns it into a regular MP4 too.
 - One display or window source plus an optional webcam. No streaming, scenes, video filters or other
   codecs: Obs Lite only records.
 - A window resized while recording keeps the recording's size: on Windows it is scaled down to
