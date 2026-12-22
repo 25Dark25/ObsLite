@@ -162,10 +162,12 @@ impl GlobalHotkeys {
     /// Checks that the desktop offers the portal; `on_key` gets the index (in the last `bind`)
     /// of a shortcut and whether it was pressed (`true`) or let go.
     pub fn new(on_key: impl Fn(usize, bool) + Send + Sync + 'static) -> Result<Self, String> {
-        pollster::block_on(Portal::new()).map_err(|e| match e {
-            ashpd::Error::PortalNotFound(_) => tr!("este escritorio no se los ofrece a las apps", "this desktop does not offer them to apps").to_owned(),
-            e => e.to_string(),
-        })?;
+        // One slow to answer may have them: `listen` asks it again, and says so if it has not.
+        match super::within(super::PORTAL_WAIT, || pollster::block_on(Portal::new()).map(drop)) {
+            Some(Err(ashpd::Error::PortalNotFound(_))) => return Err(tr!("este escritorio no se los ofrece a las apps", "this desktop does not offer them to apps").to_owned()),
+            Some(Err(e)) => return Err(e.to_string()),
+            Some(Ok(())) | None => {}
+        }
         Ok(Self {
             state: Arc::new(State {
                 generation: AtomicU64::new(0),

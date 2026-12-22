@@ -138,6 +138,9 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
     if let Some(src) = pipeline.by_name("src") {
         if !device.is_empty() {
             src.set_property("target-object", device);
+            // With it unplugged, PipeWire would hand over another camera: the built-in one was
+            // turned on, and recorded in its place.
+            src.set_property("stream-properties", gst::Structure::builder("props").field("node.dont-fallback", "true").build());
         }
         end_on_disconnect(&src);
     }

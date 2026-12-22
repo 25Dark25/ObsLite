@@ -189,6 +189,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and made the main one. That other one was recorded instead, under the first one's name.
 - A display chosen as the source is found again after the interface language changed while it was
   disconnected, and a window after it changed while the window was on another virtual desktop.
+- Linux: the window opens also when the desktop's portal is slow to start or does not answer.
+- Linux: with the chosen webcam unplugged, another one is no longer turned on and recorded in its
+  place (with WirePlumber 0.5, as on Fedora and Arch).
+- Linux, on Wayland: *Show Obs Lite* in the tray menu has the desktop point out the minimized
+  window, which only the desktop can bring back. It did nothing.
 
 ## [0.9.13] - 2026-12-19
 
