@@ -6129,7 +6129,9 @@ mod tests {
             settings_pass(&ctx, &mut app, Vec::new());
             assert!(!closes && ctx.zoom_factor() == 1.2, "{key:?}, Alt {alt}, Shift {shift}: closes {closes}, zoom {}", ctx.zoom_factor());
             let dialog = app.settings.as_ref().unwrap();
-            assert!(dialog.capturing.is_none() && dialog.draft.hotkeys.record != Config::default().hotkeys.record, "{key:?} was not taken");
+            // Linux takes no hotkey with a sign: the field goes on waiting.
+            let taken = hotkeys::format(modifiers, key).is_some();
+            assert_eq!((dialog.capturing.is_none(), dialog.draft.hotkeys.record != Config::default().hotkeys.record), (taken, taken), "{key:?}");
         }
     }
 
