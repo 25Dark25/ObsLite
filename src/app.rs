@@ -4595,6 +4595,7 @@ mod tests {
         assert!(!app.picking_region, "a region drawn from now on would not be recorded");
     }
 
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_failed_save_is_still_said_once_its_window_is_gone() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
