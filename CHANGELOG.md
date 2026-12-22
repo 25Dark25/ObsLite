@@ -25,6 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   screenshot could not be saved, and when the replay buffer stopped by itself; before, only the
   status bar did, out of sight during a game. On Windows, a hotkey that could not do what it was
   pressed for (no source, an empty replay buffer) shows why in its small notice.
+- When the microphone, desktop audio or the application's audio fails during a recording or the
+  replay buffer (the device chosen in Settings was unplugged, say), the status bar says so, and a
+  notification if they are on. The recording went on without that sound and was saved as if nothing
+  had happened. A recording started while the replay buffer runs says it again, as it has no sound
+  from it either; the same for the webcam.
+- A recording that ended because the capture failed (the screen was rotated, the graphics driver
+  restarted) says why together with where it was saved; the reason was gone as soon as it was saved.
+- With *Show notifications* on, something chosen in the tray menu that could not be done says why in
+  a notification, not only in the window, which may be out of sight.
 - A display chosen as the source stays chosen when its capture breaks off while nothing is being
   recorded (the screen was rotated, the graphics driver restarted). The source was lost, and a
   hotkey pressed later in a game recorded nothing.

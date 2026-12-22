@@ -17,6 +17,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Global hotkeys unavailable: {}", "グローバルホットキーを使用できません: {}"),
     ("Recovered the interrupted recording '{}'", "中断された録画「{}」を復元しました"),
     ("The camera stopped: {}", "カメラが停止しました: {}"),
+    ("No sound from {}: {}", "{} の音声がありません: {}"),
+    ("Capture stopped: {}. Recording saved to '{}'", "キャプチャが停止しました: {}。録画を「{}」に保存しました"),
     ("Could not capture the source: {}", "ソースをキャプチャできませんでした: {}"),
     ("Cannot use the recording path: {}", "録画パスを使用できません: {}"),
     (

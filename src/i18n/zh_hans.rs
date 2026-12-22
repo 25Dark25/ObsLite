@@ -17,6 +17,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Global hotkeys unavailable: {}", "全局快捷键不可用：{}"),
     ("Recovered the interrupted recording '{}'", "已恢复中断的录制“{}”"),
     ("The camera stopped: {}", "摄像头已停止：{}"),
+    ("No sound from {}: {}", "{} 没有声音：{}"),
+    ("Capture stopped: {}. Recording saved to '{}'", "捕获已停止：{}。录制已保存到“{}”"),
     ("Could not capture the source: {}", "无法捕获来源：{}"),
     ("Cannot use the recording path: {}", "无法使用录制路径：{}"),
     (
