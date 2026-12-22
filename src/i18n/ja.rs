@@ -38,6 +38,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Recording saved to '{}'", "録画を「{}」に保存しました"),
     ("Error saving the recording: {}", "録画の保存中にエラーが発生しました: {}"),
     ("no frames were captured", "フレームが 1 つもキャプチャされませんでした"),
+    ("The window is minimized or hidden: show it to record it", "ウィンドウが最小化されているか隠れています。録画するには表示してください"),
     ("Wait until the recording is saved.", "録画の保存が終わるまでお待ちください。"),
     ("Could not take the screenshot: {}", "スクリーンショットを撮れませんでした: {}"),
     ("Screenshot", "スクリーンショット"),

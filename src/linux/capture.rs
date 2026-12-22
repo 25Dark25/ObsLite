@@ -598,6 +598,14 @@ fn stream_as(cast: &portal::Cast, handler: &mut Handler, stop: &AtomicBool, how:
 /// in its first seconds, before recording.
 fn take_frames(pipeline: &gst::Pipeline, handler: &mut Handler, stop: &AtomicBool, on_gpu: bool) -> Result<(), String> {
     let sink = pipeline.by_name("sink").and_then(|e| e.downcast::<gst_app::AppSink>().ok()).ok_or("no sink")?;
+    // An empty one (see `on_frame`) would take the place of the picture waiting in the sink, maybe
+    // the last before the screen goes still.
+    if let Some(pad) = sink.static_pad("sink") {
+        pad.add_probe(gst::PadProbeType::BUFFER, |_, info| match &info.data {
+            Some(gst::PadProbeData::Buffer(b)) if b.flags().contains(gst::BufferFlags::CORRUPTED) => gst::PadProbeReturn::Drop,
+            _ => gst::PadProbeReturn::Ok,
+        });
+    }
     super::encoder::play(pipeline)?;
     let bus = pipeline.bus().ok_or("no bus")?;
     let started = Instant::now();
@@ -770,6 +778,10 @@ mod tests {
                 for (n, gap) in gaps.iter().enumerate() {
                     thread::sleep(Duration::from_millis(*gap));
                     let _ = src.push_buffer(gst::Buffer::from_mut_slice(vec![n as u8; 64 * 64 * 4]));
+                    // As GNOME sends when only the pointer moved.
+                    let mut empty = gst::Buffer::new();
+                    empty.get_mut().unwrap().set_flags(gst::BufferFlags::CORRUPTED);
+                    let _ = src.push_buffer(empty);
                 }
                 thread::sleep(Duration::from_millis(300));
                 stop.store(true, Ordering::Release);
