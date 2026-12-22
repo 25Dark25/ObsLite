@@ -73,6 +73,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   region.
 - On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
   longer reported as failed and left fragmented: an ordinary sync is used there.
+- On Windows and macOS, a drive that stops for a moment (a disk that has to spin up, a network share)
+  no longer leaves a gap in the sound or freezes the window: up to ten seconds of recording wait for
+  it in memory.
 - Every recording cut short is repaired at the next start, not only the last one, in the
   background: a slow or network drive no longer keeps the window from opening. A repair that Obs
   Lite was closed in the middle of is done again at the next start, once.
