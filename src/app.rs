@@ -211,7 +211,8 @@ impl CameraDrag {
         let (x, y, w, h) = (self.from.0 as f32, self.from.1 as f32, self.from.2 as f32, self.from.3 as f32);
         if self.resize {
             // The corner follows the pointer, the camera keeping its aspect and its top left.
-            let width = (w + (moved.x + moved.y * w / h) / 2.0).max(1.0);
+            // No wider than fits: past that only its place changed, and it slid to the edge.
+            let width = (w + (moved.x + moved.y * w / h) / 2.0).min(camera::widest(area, w / h)).max(1.0);
             Place::at(area, (x, y), (width, width * h / w))
         } else {
             Place::at(area, (x + moved.x, y + moved.y), (w, h))
@@ -263,6 +264,9 @@ struct CpuMeter {
 struct DiskMeter {
     checked: Option<Instant>,
     free: Option<u64>,
+    /// The answer to come. Not waited for: a network drive that stops answering takes many
+    /// seconds, which would hold the window up, and Stop with it.
+    asked: Option<Receiver<Option<u64>>>,
 }
 
 /// Less free space than this is shown as a warning while recording.
@@ -323,6 +327,8 @@ pub struct App {
     /// The selected display's `display_id`.
     #[cfg(windows)]
     display_id: Option<String>,
+    /// What the status bar said of the last source that was lost, no longer so with another one.
+    source_lost_said: Option<String>,
     /// The process of the window last selected, to know its new one by.
     #[cfg(not(target_os = "linux"))]
     window_owner: Option<u32>,
@@ -444,6 +450,7 @@ impl App {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            source_lost_said: None,
             #[cfg(windows)]
             display_gone: None,
             #[cfg(windows)]
@@ -693,8 +700,10 @@ impl App {
         // A region belongs to the source it was drawn on.
         (self.config.region, self.config.absent_region) = (None, None);
         self.config.source_label = self.selected_source().map(|s| s.label.clone());
-        // The last picture is of the previous source.
+        // The last picture is of the previous source, and so is the message that it was gone.
         self.texture = None;
+        let said = self.source_lost_said.take();
+        self.status.take_if(|s| said.as_ref() == Some(&s.text));
         self.restart_preview(ctx);
     }
 
@@ -937,6 +946,7 @@ impl App {
         self.selected = None;
         self.texture = None;
         self.texture_seq = None;
+        self.source_lost_said = Some(message.clone());
         self.set_status(message, None, true);
     }
 
@@ -1105,6 +1115,18 @@ impl App {
         session.shared.outputs.lock().unwrap().set_replay(Some(self.config.replay_seconds));
         *replay = true;
         self.kept_replay = None;
+    }
+
+    /// Opens the recordings' folder, made now if nothing has been saved in it yet: the file manager
+    /// opened another one, or none, without a word.
+    fn show_recordings(&mut self) {
+        if let Some(problem) = self.output_dir_problem() {
+            return self.set_status(problem, None, true);
+        }
+        match std::fs::create_dir_all(&self.config.output_dir) {
+            Ok(()) => crate::platform::sys::open_folder(&self.config.output_dir),
+            Err(e) => self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true),
+        }
     }
 
     /// Why files cannot go to the recordings folder, if they cannot.
@@ -1953,14 +1975,16 @@ impl App {
                     ui.close();
                 }
                 if ui.button(tr!("Mostrar grabaciones", "Show Recordings")).clicked() {
-                    crate::platform::sys::open_folder(&self.config.output_dir);
+                    self.show_recordings();
                     ui.close();
                 }
                 if ui.button(tr!("Ajustes", "Settings")).clicked() {
                     self.open_settings();
                     ui.close();
                 }
-                if ui.button(tr!("Exportar ajustes…", "Export Settings…")).clicked() {
+                // Its dialog holds the window up: no hotkey would stop a recording meanwhile.
+                let idle = matches!(self.rec, RecState::Idle);
+                if ui.add_enabled(idle, Button::new(tr!("Exportar ajustes…", "Export Settings…"))).clicked() {
                     ui.close();
                     self.export_settings(frame);
                 }
@@ -2156,8 +2180,9 @@ impl App {
             return;
         }
         let pointer = response.interact_pointer_pos();
+        // From where the button went down: a drag is told only once the pointer has moved a little.
         if response.drag_started()
-            && let Some(p) = pointer
+            && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(pointer)
         {
             self.region_drag = Some((p, p));
         }
@@ -2901,9 +2926,12 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 };
                 combo(ui, "language", &mut c.language, &options, name, 260.0);
                 ui.end_row();
-                ui.label(tr!("Bandeja del sistema", "System Tray"));
-                ui.checkbox(&mut c.minimize_to_tray, tr!("Minimizar a la bandeja del sistema", "Minimize to the system tray"));
-                ui.end_row();
+                // The taskbar button can be taken away only there.
+                if cfg!(windows) {
+                    ui.label(tr!("Bandeja del sistema", "System Tray"));
+                    ui.checkbox(&mut c.minimize_to_tray, tr!("Minimizar a la bandeja del sistema", "Minimize to the system tray"));
+                    ui.end_row();
+                }
                 ui.label(tr!("Notificaciones", "Notifications"));
                 ui.checkbox(&mut c.notifications, tr!("Mostrar notificaciones", "Show notifications"));
                 ui.end_row();
@@ -3199,11 +3227,22 @@ impl DiskMeter {
     /// `dir`: the recordings' folder while recording, None otherwise.
     fn update(&mut self, dir: Option<&Path>) {
         let Some(dir) = dir else { return *self = Self::default() };
+        if let Some(answer) = &self.asked {
+            match answer.try_recv() {
+                Ok(free) => self.free = free,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+            self.asked = None;
+        }
         if self.checked.is_some_and(|at| at.elapsed() < Duration::from_secs(5)) {
             return;
         }
-        self.free = crate::platform::sys::free_space(dir);
         self.checked = Some(Instant::now());
+        let (tx, rx) = mpsc::channel();
+        self.asked = Some(rx);
+        let dir = dir.to_owned();
+        thread::spawn(move || tx.send(crate::platform::sys::free_space(&dir)));
     }
 }
 
@@ -3329,6 +3368,11 @@ fn unused_name(dir: &Path, stem: &str, ext: &str, named: &mut HashSet<PathBuf>) 
 /// A typed recording path that is empty or relative would put recordings wherever Obs Lite was
 /// started from: the previous folder is kept instead.
 fn typed_output_dir(typed: PathBuf, previous: &Path) -> PathBuf {
+    // Windows makes "D:\Videos " as "D:\Videos", and then finds nothing to save in under that name.
+    let typed = match typed.to_str() {
+        Some(text) if cfg!(windows) => PathBuf::from(text.trim()),
+        _ => typed,
+    };
     if typed.is_absolute() { typed } else { previous.to_owned() }
 }
 
@@ -4348,6 +4392,7 @@ mod tests {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            source_lost_said: None,
             #[cfg(windows)]
             display_gone: None,
             #[cfg(windows)]
@@ -4414,6 +4459,33 @@ mod tests {
         assert_eq!(picked_region(previous, click, canvas, (1920, 960)), previous);
         let drag = Rect::from_min_max(pos2(150.0, 75.0), pos2(250.0, 125.0));
         assert_eq!(picked_region(previous, drag, canvas, (1920, 960)), Some(Region { x: 480, y: 240, width: 960, height: 480 }));
+    }
+
+    #[test]
+    fn a_region_starts_where_the_mouse_was_pressed() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.picking_region = true;
+        let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0));
+        let mut frame = |events| {
+            let input = egui::RawInput { screen_rect: Some(canvas), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                let response = ui.allocate_rect(canvas, Sense::click_and_drag());
+                let painter = ui.painter().clone();
+                app.pick_region(ui, &response, &painter, canvas, (1920, 1080));
+            });
+            output.textures_delta.clear();
+        };
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        let start = pos2(100.0, 100.0);
+        frame(vec![]);
+        frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+        for n in 1..=100 {
+            frame(vec![egui::Event::PointerMoved(start + vec2(3.0, 2.0) * n as f32)]);
+        }
+        frame(vec![button(start + vec2(300.0, 200.0), false)]);
+        // It began 6 points further, where egui tells a drag from a click.
+        assert_eq!(app.config.region, Some(Region { x: 200, y: 200, width: 600, height: 400 }));
     }
 
     #[test]
@@ -4596,6 +4668,13 @@ mod tests {
         let drag = CameraDrag { from: (100, 100, 576, 432), resize: true, moved: egui::Vec2::ZERO };
         let resized = camera::overlay_rect(area, (640, 480), drag.place(area, egui::vec2(192.0, 144.0)));
         assert_eq!(resized, (100, 100, 768, 576));
+        // Past the size that fits, it stays that size at the same place: it slid right, then jumped left.
+        let fits = camera::overlay_rect(area, (640, 480), drag.place(area, egui::vec2(900.0, 675.0)));
+        for more in [1000.0, 1500.0, 4000.0] {
+            let resized = camera::overlay_rect(area, (640, 480), drag.place(area, egui::vec2(more, more * 0.75)));
+            assert_eq!(resized, fits, "dragged {more} pixels");
+        }
+        assert!(fits.0.abs_diff(100) <= 2 && fits.3 >= 1030, "{fits:?}");
     }
 
     #[test]
@@ -4970,6 +5049,9 @@ mod tests {
         // must not end up recording another source the user never chose.
         app.refresh_source_list();
         assert!(app.selected.is_none(), "{:?} chosen without the user", app.selected);
+        // Choosing one does away with what was said of the last (this one says something of its own).
+        app.select_source(&egui::Context::default(), SourceId::Window(1));
+        assert_ne!(app.status.map(|s| s.text).as_deref(), Some("gone"));
     }
 
     #[test]
@@ -6219,6 +6301,32 @@ mod tests {
         assert_eq!(typed_output_dir(PathBuf::from("Videos"), &previous), previous);
         let typed = std::env::temp_dir().join("recordings");
         assert_eq!(typed_output_dir(typed.clone(), &previous), typed);
+        let spaced = PathBuf::from(format!("{} ", typed.display()));
+        assert_eq!(typed_output_dir(spaced.clone(), &previous), if cfg!(windows) { typed } else { spaced });
+    }
+
+    #[test]
+    fn the_free_space_is_asked_for_without_waiting() {
+        let mut disk = DiskMeter::default();
+        let dir = std::env::temp_dir();
+        let started = Instant::now();
+        disk.update(Some(&dir));
+        while disk.free.is_none() && started.elapsed() < Duration::from_secs(10) {
+            assert!(disk.asked.is_some(), "one question at a time");
+            thread::sleep(Duration::from_millis(5));
+            disk.update(Some(&dir));
+        }
+        assert!(disk.free.is_some());
+        // Not asked again for five seconds, and forgotten once nothing is recorded.
+        disk.update(Some(&dir));
+        assert!(disk.asked.is_none());
+        disk.update(None);
+        assert!(disk.free.is_none() && disk.checked.is_none());
+        // A drive that does not answer: the window goes on, with the last figure.
+        let (_never, answer) = mpsc::channel();
+        let mut disk = DiskMeter { checked: None, free: Some(7), asked: Some(answer) };
+        disk.update(Some(&dir));
+        assert_eq!((disk.free, disk.checked), (Some(7), None));
     }
 
     #[test]

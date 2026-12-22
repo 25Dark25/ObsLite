@@ -239,7 +239,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   optional second combination. Defaults: `Ctrl+Alt+R` and `Ctrl+Alt+P`.
 - **Hidden from capture**: like OBS's option, the Obs Lite window never appears in recordings or
   in its own preview.
-- **System tray icon**, with an option to minimize to the tray.
+- **System tray icon**, with an option (Windows) to minimize to the tray.
 - **Interface in English, Spanish, German, French, Italian, Polish, Brazilian Portuguese, Russian,
   Japanese and Chinese** (Simplified and Traditional). Brazilian Portuguese was translated by a
   user; all the others but English and Spanish are machine translations, so corrections are
@@ -283,8 +283,8 @@ The same interface and recordings, with what Linux desktops allow:
 - **Encoding** with GStreamer: VA-API (Intel/AMD) or NVENC if the GPU has them, otherwise x264.
   With VA-API the desktop's frames go to the encoder without leaving the GPU, the region and the
   webcam included.
-- **Not on Linux**: application audio, hiding Obs Lite from capture (Wayland cannot keep a window
-  out of a capture) and the update notice. So a capture of the whole screen shows Obs Lite, with
+- **Not on Linux**: application audio, minimizing to the tray, hiding Obs Lite from capture
+  (Wayland cannot keep a window out of a capture) and the update notice. So a capture of the whole screen shows Obs Lite, with
   its preview inside itself; capture a window instead, or minimize Obs Lite while recording.
 - **Privacy**: the Flatpak has no network access. It can use the display, the GPU, the sound
   server (desktop audio and the microphone; there is no portal for desktop audio) and the *Videos*
@@ -325,7 +325,7 @@ repaired after a crash.
   versions.
 - **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
   Security*); macOS then wants Obs Lite opened again.
-- **Not on macOS yet**: *Stretch to 16:9*, hiding Obs Lite from capture (a capture of the whole
+- **Not on macOS yet**: *Stretch to 16:9*, minimizing to the tray, hiding Obs Lite from capture (a capture of the whole
   display shows Obs Lite; capture a window instead, or minimize it), push-to-talk on a key alone
   and the update notice.
 
