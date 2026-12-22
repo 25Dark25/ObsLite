@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A display chosen as the source stays chosen when its capture breaks off while nothing is being
   recorded (the screen was rotated, the graphics driver restarted). The source was lost, and a
   hotkey pressed later in a game recorded nothing.
+- A display chosen as the source is chosen again at the next start after its resolution or
+  rotation changed. The first display was taken instead, and the region was forgotten.
 - *Start Recording* pressed just after a game closed its window to change between full screen and
   a window records the new one, or says that the source is gone, instead of saying it started and
   recording nothing.

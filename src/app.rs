@@ -748,6 +748,8 @@ impl App {
         let new = self.sources.iter().find(|s| matches!(s.id, SourceId::Window(_)) && !known.contains(&s.id) && Some(s.label.as_str()) == label);
         if let Some(new) = new {
             self.selected = Some(new.id);
+            // Said to a hotkey pressed between the two windows; no longer so.
+            self.status = self.status.take().filter(|s| s.text != source_gone());
             return true;
         }
         let gone = self.window_gone.as_mut().expect("set above");
@@ -761,7 +763,7 @@ impl App {
             // could not be saved, stays; an error from before does not.
             let shown = self.status.take().filter(|s| !s.error || Some(&s.text) != error.as_ref());
             self.source_lost(
-                tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
+                source_gone().into(),
             );
             if shown.is_some() {
                 self.status = shown;
@@ -985,7 +987,7 @@ impl App {
                     new
                 }
                 None => {
-                    self.set_status(tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button."), None, true);
+                    self.set_status(source_gone(), None, true);
                     return false;
                 }
             },
@@ -1458,9 +1460,7 @@ impl App {
                 // Its window was closed: a new one of the same name is looked for.
                 #[cfg(not(target_os = "linux"))]
                 None if matches!(self.selected, Some(SourceId::Window(_))) => self.restart_preview(ctx),
-                None => self.source_lost(
-                    tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.").into(),
-                ),
+                None => self.source_lost(source_gone().into()),
             }
         }
         if self.window_gone.as_ref().is_some_and(|w| Instant::now() >= w.next) && self.preview.is_none() {
@@ -3115,7 +3115,8 @@ fn channel_gain(volume: f32, muted: bool) -> f32 {
 /// one was meant is not known. Store apps (ApplicationFrameHost.exe) and folders (explorer.exe)
 /// share their executable with unrelated windows, so they need the same name.
 fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
-    sources.iter().find(|s| s.label == label).or_else(|| {
+    let display = |s: &&Source| matches!(s.id, SourceId::Monitor(_)) && display_name(&s.label) == display_name(label);
+    sources.iter().find(|s| s.label == label).or_else(|| sources.iter().find(display)).or_else(|| {
         let app = window_app(label).filter(|app| !["ApplicationFrameHost.exe", "explorer.exe"].iter().any(|h| app.eq_ignore_ascii_case(h)))?;
         let mut same = sources
             .iter()
@@ -3123,6 +3124,13 @@ fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
         let only = same.next()?;
         same.next().is_none().then_some(only)
     })
+}
+
+/// A display's name ("Display 1 (1920×1080) DELL") without its size, which another resolution or a
+/// rotation changes.
+fn display_name(label: &str) -> Option<(&str, &str)> {
+    let (number, rest) = label.split_once(" (")?;
+    Some((number, rest.split_once(')')?.1))
 }
 
 /// The executable at the end of a window's name ("title — app.exe"); the title may contain " — ".
@@ -3879,11 +3887,16 @@ fn repair_given_up(e: &std::io::Error, path: &Path) -> bool {
     }
 }
 
+fn source_gone() -> &'static str {
+    tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.")
+}
+
 /// Whether a preview that ended with an error is started again: a display is still there after
 /// the screen was rotated or the graphics driver restarted, which break off its capture. Only
-/// if that was not just tried: a display that cannot be captured is told.
+/// if that was not just tried: a display that cannot be captured is told. Not on macOS, whose own
+/// menu can stop the capture: that must hold.
 fn retry_display(selected: Option<SourceId>, last: Option<Instant>) -> bool {
-    matches!(selected, Some(SourceId::Monitor(_))) && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+    !cfg!(target_os = "macos") && matches!(selected, Some(SourceId::Monitor(_))) && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
 }
 
 /// An audio input that stopped with an error (its device was unplugged, say).
@@ -4528,6 +4541,9 @@ mod tests {
         // The same name first, also with other windows of the application.
         assert_eq!(found("Mail — Mozilla Firefox — firefox.exe"), Some(SourceId::Window(4)));
         assert_eq!(found("Display 1 (1920×1080)"), Some(SourceId::Monitor(1)));
+        // The same display, rotated since.
+        assert_eq!(found("Display 1 (1080×1920)"), Some(SourceId::Monitor(1)));
+        assert_eq!(found("Display 1 (1920×1080) DELL"), None);
         // Its title changed: the only window of the application.
         assert_eq!(found("#old | Server - Discord — discord.exe"), Some(SourceId::Window(2)));
         // Not which of several, nor a Store app or a folder (other applications): none.
@@ -4569,6 +4585,7 @@ mod tests {
     }
 
     #[cfg(not(target_os = "linux"))]
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_display_whose_capture_broke_off_is_tried_again_once() {
         let display = Some(SourceId::Monitor(1));
