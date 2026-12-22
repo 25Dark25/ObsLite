@@ -939,11 +939,16 @@ impl App {
         // The application may have started, restarted or exited since, and a device that failed
         // (unplugged) may be back.
         if let Some(exe) = &self.config.app_audio {
-            let running = capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)).map(|a| a.pid);
             let captured = self.app_audio.as_ref().and_then(|a| match a.kind {
                 InputKind::Application(pid) => Some(pid),
                 _ => None,
             });
+            // The one captured, while it runs: closed to the notification area or on another
+            // desktop it has no window to list but plays on, and without its channel its sound
+            // would go into desktop audio; and a second copy of the program is not taken for it.
+            let running = captured
+                .filter(|&pid| capture::app_running(pid, exe))
+                .or_else(|| capture::list_audio_apps().into_iter().find(|a| a.exe.eq_ignore_ascii_case(exe)).map(|a| a.pid));
             if app_audio_stale(captured, running, input_failed(&self.app_audio)) {
                 self.restart_app_audio();
             }
@@ -4398,6 +4403,29 @@ mod tests {
         assert_eq!(next_camera_due(t + ms(3), t, ms(200)), t + ms(203));
         // After a long while without pictures, from now, without catching up.
         assert_eq!(next_camera_due(t, t + ms(900), ms(200)), t + ms(1100));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_application_without_a_window_keeps_its_audio() {
+        // This process has no window to list, as an application closed to the notification area.
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        let exe = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        assert!(!capture::list_audio_apps().iter().any(|a| a.exe == exe));
+        app.config.app_audio = Some(exe);
+        app.config.system_audio = false;
+        let pid = std::process::id();
+        app.app_audio = Some(Input::idle(InputKind::Application(pid)));
+        // No such window: the session ends at once, but the inputs are looked at before.
+        app.selected = Some(SourceId::Window(0));
+        app.start_session(&ctx);
+        assert_eq!(app.app_audio.as_ref().map(|a| a.kind), Some(InputKind::Application(pid)), "its channel was dropped");
+        // Another program in that process id now: the application did exit.
+        app.config.app_audio = Some("exited.exe".into());
+        (app.rec, app.selected) = (RecState::Idle, Some(SourceId::Window(0)));
+        app.start_session(&ctx);
+        assert!(app.app_audio.is_none());
     }
 
     #[test]
