@@ -143,6 +143,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: while a game keeps the graphics card so busy that a picture takes more than about
   50 ms to be converted, the recording shows the last picture for longer. It could show an older
   or a half-drawn one for a moment.
+- A region 16 to 33 pixels wide or high is recorded 34 wide or high. It could not be recorded: with
+  a side of 32 or less Windows' own encoder refuses it, and graphics cards refuse the smallest. A
+  narrow region is no longer scaled down below that either: it keeps its size.
 
 ## [0.9.13] - 2026-12-19
 

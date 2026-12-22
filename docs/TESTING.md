@@ -51,6 +51,7 @@ cargo test --locked
 | `win::mf::a_list_lent_to_a_recording_comes_back_for_the_next` | Windows: the list of hardware encoders is lent to one recording at a time, comes back when that recording's encoder is gone, and does not after an encoder that failed. |
 | `win::mf::two_recordings_at_once_have_an_encoder_each` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder): two hardware encoders open at once, of 1280×720 and 1920×1080: the second encodes 30 frames and is shut down, and the first still encodes its 30. Before, the first failed with "Shutdown() has been called" (seen with Quick Sync). |
 | `win::mf::start_codes_become_lengths` | Windows: H.264 from the encoder, NAL units after 3- and 4-byte start codes and zeros at the end, becomes each NAL unit after its length, as MP4 keeps it; data that does not start with a start code is not taken apart. |
+| `win::mf::the_software_encoder_takes_the_smallest_region` | Windows, skipped without a GPU video processor: the smallest region that can be drawn, 34×34, opens in the software H.264 encoder. |
 | `win::mf::the_decoder_configuration_holds_the_parameter_sets` | Windows: the `avcC` written for the video holds the SPS and PPS of a keyframe, with the chroma format and bit depths for High profile and without them for Main; a frame without both gives none. |
 | `win::mf::the_sps_says_the_colours_are_bt709` | Windows: Quick Sync's SPS, which gives the signal type but no colour description, gets BT.709 primaries, transfer and matrix, with the rest kept bit for bit and its emulation prevention byte put back; the same for an SPS without the signal type and one without a VUI. An SPS that says it already, or is cut short, is left as it is; in a keyframe only the SPS changes, and other frames pass untouched. |
 | `win::mf::a_written_recording_plays_back_on_windows` | Windows, skipped without a GPU video processor: 90 frames from the software H.264 encoder and 3 s of AAC, written by our MP4 writer, are read back by Media Foundation's own reader, which decodes all 90 frames and 2.9 to 3.2 s of sound. |
@@ -210,7 +211,7 @@ cargo test --locked
 | `win::preview::the_built_in_shaders_are_the_source_compiled` | Windows only: the shader bytes built into the program are the shader's source compiled by the compiler that comes with Windows. |
 | `capture::preview_downscale_matches_the_straightforward_average` | The faster preview scaling gives exactly the same pixels as adding each source pixel one by one, at odd sizes and with padded rows, and for the largest blocks a Windows preview can have (16384×511 to 64×1, 511 rows by 256 columns), a tall source (300×16384 to 64×3495) and a usual screen (4096×2160 to 64×33), all white and varied. |
 | `capture::preview_downscale_divides_exactly_up_to_the_largest_blocks` | The multiplication that stands in for the preview's divisions gives exactly the divided value, without overflowing, for every block up to 2049 rows by 1024 columns (a source 65536 pixels wide, wider than graphics cards make pictures). |
-| `config::region_is_clipped_to_the_source_with_even_sides` | A region survives the source changing size and keeps even sides for H.264. |
+| `config::region_is_clipped_to_the_source_with_even_sides` | A region survives the source changing size and keeps even sides for H.264; one with a side of 16 to 33 pixels is made 34, inside the source, and a smaller one is not taken. |
 | `app::a_selection_on_the_preview_maps_to_source_pixels` | A rectangle dragged on the preview becomes the right region, and a click selects nothing. |
 | `audio::denoiser_keeps_the_stream_length_in_whole_frames` | Noise suppression neither loses nor invents samples. |
 | `audio::denoiser_keeps_silence_silent` | Noise suppression adds nothing to silence. |
@@ -2198,3 +2199,9 @@ over a window that draws at every refresh: 5 s self-tests at 60 and at 120 fps (
 Quick Sync: 0 of 189 and 0 of 424 slots were still held by the encoder, so 4 frames kept out of
 reuse are enough at 120 fps too. Not verified: with a game loading the graphics card, and NVIDIA
 and AMD encoders.
+
+2026-12-22, the smallest sizes H.264 encoders take, Windows 11 (build 26300), the same laptop, at
+60 fps: Windows' software encoder refuses any side of 32 pixels or less and takes 34; Quick Sync
+(Intel UHD Graphics) refuses 16×16, 300×16 and 16×300, and takes 300×30, 32×32 and larger. The
+widest Quick Sync takes is 4096 pixels: a 5120×1440 or 5120×2880 recording is encoded by the
+software encoder, at 64 and 35 fps at most on this i7-13620H (debug build).

@@ -1203,6 +1203,21 @@ mod tests {
         }
     }
 
+    /// The smallest region that can be drawn is recorded also without a hardware encoder.
+    #[test]
+    fn the_software_encoder_takes_the_smallest_region() {
+        let region = crate::config::Region { x: 0, y: 0, width: 34, height: 34 };
+        assert!(region.fit((1920, 1080)).is_some());
+        unsafe {
+            let media = Media::start().unwrap();
+            let Some((device, ..)) = gpu((64, 64)) else { return };
+            let activate = software_encoders().unwrap().into_iter().next().expect("no software H.264 encoder");
+            let made = H264::open(&device, &activate, false, (region.width, region.height), 60, 1_000_000).map(drop);
+            assert!(made.is_ok(), "{made:?}");
+            drop(media);
+        }
+    }
+
     /// The shaders give the picture the video processor gave, on a picture of every colour next to
     /// every other: the same but for rounding. Its pixels come in equal pairs side by side, where
     /// the shaders' average of each block and the left column an Intel card's processor takes
