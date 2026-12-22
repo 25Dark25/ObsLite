@@ -136,6 +136,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Window Capture on Windows 11 24H2 and later gets as many pictures a second as are recorded on
   screens whose refresh rate is not a multiple of it. At 60 fps on a 144 Hz screen it got 48, and
   the recording repeated the rest, so motion was not smooth (37 on a 75 Hz screen, 55 on 165 Hz).
+- Starting a recording or the replay buffer right after turning the replay buffer off (two hotkeys
+  in a row) no longer gives both the same hardware encoder on Windows. The one turned off could end
+  the new recording after its first moments. The same after an encoder that hung: the next recording
+  got it again.
 
 ## [0.9.13] - 2026-12-19
 

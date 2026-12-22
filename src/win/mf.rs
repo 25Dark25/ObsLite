@@ -342,8 +342,10 @@ pub struct H264 {
     avcc: OnceCell<Vec<u8>>,
     _manager: Option<IMFDXGIDeviceManager>,
     pub name: String,
-    /// Last: shuts the encoder down once everything above is released.
+    /// Shuts the encoder down once everything above is released.
     _activated: Activated,
+    /// Last: given back only once the encoder is shut down.
+    _lent: Lent,
 }
 
 /// An encoder activated from its `IMFActivate`, shut down when dropped. Releasing the
@@ -360,18 +362,19 @@ impl Drop for Activated {
 
 impl H264 {
     pub fn new(device: &ID3D11Device, size: (u32, u32), fps: u32, bitrate: u32) -> std::result::Result<Self, String> {
-        let hardware = unsafe { hardware_encoders(device) }.unwrap_or_default();
+        let mut lent = Lent(unsafe { hardware_encoders(device) }.ok());
+        let hardware = lent.0.as_ref().map(|listed| listed.encoders.clone()).unwrap_or_default();
         let software = unsafe { software_encoders() }.map_err(|e| e.to_string())?;
         let mut last_error = "no H.264 encoder".to_owned();
         let candidates = hardware.into_iter().map(|a| (a, true)).chain(software.into_iter().map(|a| (a, false)));
         for (activate, hardware) in candidates {
             match unsafe { Self::open(device, &activate, hardware, size, fps, bitrate) } {
-                Ok(encoder) => return Ok(encoder),
+                Ok(encoder) => return Ok(Self { _lent: lent, ..encoder }),
                 Err(e) => {
-                    // The list may be out of date (a new graphics driver): the next recording
-                    // lists them again.
+                    // The list may be out of date (a new graphics driver): not given back, so the
+                    // next recording lists them again.
                     if hardware {
-                        *LISTED.lock().unwrap() = None;
+                        lent.0 = None;
                     }
                     last_error = e.to_string();
                 }
@@ -472,6 +475,7 @@ impl H264 {
                 _manager: manager,
                 name,
                 _activated: activated,
+                _lent: Lent(None),
             })
         }
     }
@@ -867,20 +871,35 @@ struct Listed {
 // Media Foundation's activation objects are free-threaded.
 unsafe impl Send for Listed {}
 
+/// Empty while a recording has the list: until it is shut down, an encoder's activation object
+/// gives that same encoder again. One left over from a session still ending (the replay buffer just
+/// turned off), or hung, would be shared by the next one, and shut down under it.
 static LISTED: Mutex<Option<Listed>> = Mutex::new(None);
 
-/// Encoders of the GPU the device (and so every frame) lives on.
-unsafe fn hardware_encoders(device: &ID3D11Device) -> Result<Vec<IMFActivate>> {
-    let adapter = unsafe { device.cast::<IDXGIDevice>()?.GetAdapter()?.GetDesc()? }.AdapterLuid;
-    hardware_encoders_of(adapter)
+/// The list, lent to a recording for its encoder; given back when dropped.
+struct Lent(Option<Listed>);
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        if let Some(listed) = self.0.take() {
+            // The one it replaces, of a session that overlapped, goes once the lock is released.
+            let _replaced = LISTED.lock().unwrap().replace(listed);
+        }
+    }
 }
 
-fn hardware_encoders_of(adapter: LUID) -> Result<Vec<IMFActivate>> {
-    // Held while listing: a recording that starts meanwhile waits for this list.
+/// Takes the list of the GPU the device (and so every frame) lives on, or lists it.
+unsafe fn hardware_encoders(device: &ID3D11Device) -> Result<Listed> {
+    let adapter = unsafe { device.cast::<IDXGIDevice>()?.GetAdapter()?.GetDesc()? }.AdapterLuid;
+    // Waits for a list being made, and is waited for while it makes one.
     let mut listed = LISTED.lock().unwrap();
-    if let Some(listed) = listed.as_ref().filter(|l| l.adapter == adapter) {
-        return Ok(listed.encoders.clone());
+    match listed.take_if(|l| l.adapter == adapter) {
+        Some(listed) => Ok(listed),
+        None => list_hardware_encoders(adapter),
     }
+}
+
+fn list_hardware_encoders(adapter: LUID) -> Result<Listed> {
     let media = Media::start()?;
     let encoders = unsafe {
         let mut attributes = None;
@@ -896,8 +915,7 @@ fn hardware_encoders_of(adapter: LUID) -> Result<Vec<IMFActivate>> {
         MFTEnum2(MFT_CATEGORY_VIDEO_ENCODER, flags, Some(&input), Some(&output), &attributes, &mut array, &mut count)?;
         take_activates(array, count)
     };
-    *listed = Some(Listed { adapter, encoders: encoders.clone(), _media: media });
-    Ok(encoders)
+    Ok(Listed { adapter, encoders, _media: media })
 }
 
 /// Lists the hardware encoders of Windows' default graphics card, the one the screen is on unless
@@ -908,7 +926,11 @@ pub fn list_hardware_encoders_early() {
         super::sys::init_com();
         let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return };
         let Ok(desc) = factory.EnumAdapters1(0).and_then(|a| a.GetDesc1()) else { return };
-        let _ = hardware_encoders_of(desc.AdapterLuid);
+        // Held while listing: a recording that starts meanwhile waits for this list.
+        let mut listed = LISTED.lock().unwrap();
+        if listed.is_none() {
+            *listed = list_hardware_encoders(desc.AdapterLuid).ok();
+        }
     });
 }
 
@@ -1229,6 +1251,9 @@ mod tests {
         }
     }
 
+    /// Held by the tests that use the hardware encoder: one measures its memory, one its list.
+    static HARDWARE: Mutex<()> = Mutex::new(());
+
     /// Every recording makes a new D3D device (its capture session's) and a new hardware
     /// encoder on it: once a recording is over, the encoder must let the device go, and with it
     /// every texture made on it. Needs a GPU with a hardware H.264 encoder:
@@ -1237,6 +1262,7 @@ mod tests {
     #[ignore]
     fn hardware_encoders_give_their_memory_back() {
         const SIZE: (u32, u32) = (1920, 1080);
+        let _alone = HARDWARE.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             let media = Media::start().unwrap();
             // Measures; the devices below come and go.
@@ -1244,20 +1270,61 @@ mod tests {
             let mut used = Vec::new();
             for _ in 0..5 {
                 let (device, _, converter) = gpu(SIZE).unwrap();
-                let Some(activate) = hardware_encoders(&device).unwrap_or_default().into_iter().next() else {
+                let h264 = H264::new(&device, SIZE, 60, 12_000_000).unwrap();
+                if h264.events.is_none() {
                     eprintln!("skipped, no hardware H.264 encoder");
                     return;
-                };
-                let h264 = H264::open(&device, &activate, true, SIZE, 60, 12_000_000).unwrap();
+                }
                 let aac = Aac::new().unwrap();
                 assert_eq!(encode(&h264, &converter, 30, 60).len(), 30);
-                drop((h264, aac, converter, activate, device));
+                drop((h264, aac, converter, device));
                 used.push(gpu_memory(&probe));
             }
             let grown = used[4].saturating_sub(used[0]) as f64 / (1 << 20) as f64;
             assert!(grown < 10.0, "GPU memory grew {grown:.0} MB over four more recordings: {used:?}");
             drop(media);
         }
+    }
+
+    /// A recording started while the last encoder still winds down (the replay buffer just turned
+    /// off), or after one that hung, has an encoder of its own: given the same one, each took the
+    /// other's frames, and the first to end shut it down for both. Needs a GPU with a hardware
+    /// H.264 encoder: `cargo test --release -- --ignored`.
+    #[test]
+    #[ignore]
+    fn two_recordings_at_once_have_an_encoder_each() {
+        const SIZES: [(u32, u32); 2] = [(1280, 720), (1920, 1080)];
+        let _alone = HARDWARE.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let media = Media::start().unwrap();
+            let Some((device, _, small)) = gpu(SIZES[0]) else { return };
+            let Some((other, _, large)) = gpu(SIZES[1]) else { return };
+            let first = H264::new(&device, SIZES[0], 60, 6_000_000).unwrap();
+            let second = H264::new(&other, SIZES[1], 60, 12_000_000).unwrap();
+            assert_eq!(first.name, second.name, "one of them is the software encoder");
+            assert!(LISTED.lock().unwrap().is_none(), "lent to both");
+            assert_eq!(encode(&second, &large, 30, 60).len(), 30);
+            drop(second);
+            assert_eq!(encode(&first, &small, 30, 60).len(), 30, "ended with the other");
+            drop((first, media));
+            assert!(LISTED.lock().unwrap().is_some(), "not given back: the next recording lists them again");
+        }
+    }
+
+    #[test]
+    fn a_list_lent_to_a_recording_comes_back_for_the_next() {
+        // A graphics card that does not exist, whose list only this test uses.
+        let adapter = LUID { LowPart: 1, HighPart: -1 };
+        let media = Media::start().unwrap();
+        *LISTED.lock().unwrap() = Some(Listed { adapter, encoders: unsafe { software_encoders() }.unwrap(), _media: media });
+        let take = || LISTED.lock().unwrap().take_if(|l| l.adapter == adapter);
+        let lent = Lent(take());
+        assert!(lent.0.is_some());
+        assert!(take().is_none(), "lent twice");
+        drop(lent);
+        assert!(take().is_some(), "not given back");
+        drop(Lent(None));
+        assert!(take().is_none(), "one that failed came back");
     }
 
     #[test]
