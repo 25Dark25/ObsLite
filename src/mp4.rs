@@ -1,8 +1,9 @@
 //! Turns a fragmented MP4 into a regular one, in place. Recordings are written fragmented, so a
 //! file left by a crash or a power cut still plays up to its last fragment; on a normal stop it
 //! becomes a regular MP4, which every editor opens. The audio and video data stay where they are:
-//! a full index (`moov`) is written at the end, and the empty `moov` at the start and the
-//! fragments' own indexes (`moof`) become padding (`free`).
+//! a full index (`moov`) is written at the end, and one small write over the empty `moov` at the
+//! start turns all from there to the new index, the fragments with their own indexes (`moof`)
+//! included, into one box of data (`mdat`), where only what the full index points to is read.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -612,20 +613,16 @@ fn rebuild_trak(trak: Vec<Node>, track: &Track, duration: u64, in_movie: u64) ->
         .collect()
 }
 
-/// Marks the old indexes as padding: the initial `moov` first, and on the disk before the
-/// fragments' (a power cut can leave any of these small writes undone), so the full index at the
-/// end is the first `moov` from then on and repairing never takes another one for the initial.
-fn pad(file: &mut impl Storage, boxes: &[Header], init: Option<&Header>) -> io::Result<()> {
-    if let Some(init) = init {
-        file.seek(SeekFrom::Start(init.start + 4))?;
-        file.write_all(b"free")?;
-        file.sync()?;
-    }
-    for header in boxes.iter().filter(|h| &h.kind == b"moof") {
-        file.seek(SeekFrom::Start(header.start + 4))?;
-        file.write_all(b"free")?;
-    }
-    file.flush()
+/// Makes everything between two boxes one box of data (`mdat`), which starts where the box at
+/// `from` did and ends at the full index, at `index`. A single write within a disk sector: a power
+/// cut leaves the file either as it was, or converted.
+fn cover(file: &mut impl Storage, from: u64, index: u64) -> io::Result<()> {
+    // Size 1: the real one follows the type, in 64 bits.
+    let mut header = [0, 0, 0, 1, b'm', b'd', b'a', b't', 0, 0, 0, 0, 0, 0, 0, 0];
+    header[8..].copy_from_slice(&(index - from).to_be_bytes());
+    file.seek(SeekFrom::Start(from))?;
+    file.write_all(&header)?;
+    file.sync()
 }
 
 /// Converts in place, returning whether the file was fragmented. With `cut_short`, a file whose
@@ -671,17 +668,17 @@ fn convert(file: &mut impl Storage, cut_short: bool) -> io::Result<bool> {
     // The initial moov comes before the fragments; a moov after them is a full index.
     let first_moof = top.iter().position(|h| &h.kind == b"moof").expect("checked above");
     let init_header = top[..first_moof].iter().find(|h| &h.kind == b"moov");
-    // A conversion that was interrupted (obs-lite stopped, or the power went, while marking the
-    // padding) already wrote the full index after the fragments. Once the initial moov is
-    // padding, that index was on the disk before it (see `pad`): only the padding is left to do,
-    // rather than adding a second index made from the fragments not yet marked. Before that, a
-    // power cut may have left parts of it unwritten, so it is made again over it.
+    // A conversion that was interrupted (obs-lite stopped, or the power went) may have written the
+    // full index after the fragments, or parts of it: it is made again over it. Up to 0.9.13 the
+    // initial moov and then each fragment's index became padding, one by one. Without the initial
+    // one, the full index was on the disk before it: only the fragments left are hidden, rather
+    // than adding a second index made from them.
     let indexed = top[first_moof..].iter().find(|h| &h.kind == b"moov" && h.read_body(file).is_ok_and(|b| parse(&b).is_ok()));
-    if indexed.is_some() && init_header.is_none() {
+    if let (Some(index), None) = (indexed, init_header) {
         if end < len {
             file.truncate(end)?;
         }
-        pad(file, &top, None)?;
+        cover(file, top[first_moof].start, index.start)?;
         return Ok(true);
     }
     let init_header = init_header.ok_or_else(|| invalid("no moov"))?;
@@ -731,7 +728,7 @@ fn convert(file: &mut impl Storage, cut_short: bool) -> io::Result<bool> {
     }
     let index = full_index(init, &tracks)?;
 
-    // The old indexes become padding last, so the file plays at every step.
+    // The old indexes are hidden last, so the file plays at every step.
     file.seek(SeekFrom::Start(at))?;
     file.write_all(&index)?;
     let new_end = at + index.len() as u64;
@@ -739,7 +736,7 @@ fn convert(file: &mut impl Storage, cut_short: bool) -> io::Result<bool> {
         file.truncate(new_end)?;
     }
     file.sync()?;
-    pad(file, &top, Some(init_header))?;
+    cover(file, init_header.start, at)?;
     Ok(true)
 }
 
@@ -977,7 +974,7 @@ pub(crate) mod tests {
                 return Err(io::Error::other("stopped"));
             }
             self.writes_left -= 1;
-            self.log.push(if buf == b"free" { "pad" } else { "index" });
+            self.log.push(if buf.len() == 16 && &buf[4..8] == b"mdat" { "cover" } else { "index" });
             self.file.write(buf)
         }
 
@@ -1195,11 +1192,7 @@ pub(crate) mod tests {
     #[test]
     fn a_fragment_index_before_other_fragments_is_not_written_over() {
         let (file, video, audio) = fragmented_with(init_moov(), &bx(b"mfra", &[0; 24]));
-        let mut file = converted(file, false).unwrap();
-        // Left where it is, as padding would be.
-        let (at, _) = top_level(&file).into_iter().find(|(_, k)| k == b"mfra").unwrap();
-        file[at as usize + 4..at as usize + 8].copy_from_slice(b"free");
-        assert_regular(&file, &video, &audio);
+        assert_regular(&converted(file, false).unwrap(), &video, &audio);
     }
 
     #[test]
@@ -1212,22 +1205,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_new_index_is_on_disk_before_the_old_ones_become_padding() {
+    fn the_new_index_is_on_disk_before_one_write_hides_the_old_ones() {
         let (original, _, _) = fragmented();
         let mut file = Logged { file: Cursor::new(original), log: Vec::new(), writes_left: usize::MAX };
         convert(&mut file, false).unwrap();
-        let first_pad = file.log.iter().position(|&op| op == "pad").unwrap();
-        assert_eq!(file.log[first_pad - 1], "sync", "log: {:?}", file.log);
-        assert_eq!(file.log[0], "index");
+        // The last sync before the file is said to be saved: a power cut then loses nothing.
+        assert_eq!(file.log, ["index", "sync", "cover", "sync"]);
+        let kinds: Vec<[u8; 4]> = top_level(file.file.get_ref()).into_iter().map(|(_, k)| k).collect();
+        assert_eq!(kinds, [*b"ftyp", *b"mdat", *b"moov"], "nothing of the fragments is left for a player to read");
     }
 
     #[test]
     fn a_conversion_stopped_halfway_is_finished_with_one_index() {
         let (original, video, audio) = fragmented();
-        // Stopped after the new index and the first padding mark.
-        let mut file = Logged { file: Cursor::new(original), log: Vec::new(), writes_left: 2 };
+        // Stopped after the new index, before the write that hides the old ones.
+        let mut file = Logged { file: Cursor::new(original), log: Vec::new(), writes_left: 1 };
         assert!(convert(&mut file, false).is_err());
-        assert_eq!(file.log.iter().filter(|&&op| op == "pad").count(), 1);
         // Repaired at the next start.
         assert_regular(&converted(file.file.into_inner(), true).unwrap(), &video, &audio);
     }
@@ -1252,7 +1245,7 @@ pub(crate) mod tests {
     #[test]
     fn a_repair_stopped_halfway_leaves_out_the_cut_fragment_again() {
         // The recording was cut inside its last fragment's data and the repair wrote the index
-        // over what was left of it, but stopped before the initial index was padding.
+        // over what was left of it, but stopped before the initial index was hidden.
         let (mut original, _, _) = fragmented_with(init_moov(), &[]);
         original.truncate(original.len() - 42);
         let whole = converted(original.clone(), true).unwrap();
@@ -1296,29 +1289,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_power_cut_while_padding_does_not_cost_the_index() {
-        // The system wrote the initial moov's padding but not every fragment's (a power cut
-        // before the disk caught up): the only full index is the one at the end.
-        let (original, video, audio) = fragmented();
-        let moofs: Vec<u64> = top_level(&original).into_iter().filter(|(_, k)| k == b"moof").map(|(at, _)| at).collect();
-        let mut file = converted(original, false).unwrap();
-        for &at in &moofs[1..] {
-            file[at as usize + 4..at as usize + 8].copy_from_slice(b"moof");
+    fn a_conversion_an_older_version_left_halfway_is_finished() {
+        // Up to 0.9.13 the initial index and each fragment's became padding one by one: here the
+        // initial one and the first fragment's did (a power cut before the disk caught up), so the
+        // only full index is the one at the end.
+        let (mut file, video, audio) = fragmented();
+        let boxes = top_level(&file);
+        let at = |kind: &[u8; 4]| boxes.iter().find(|(_, k)| k == kind).unwrap().0 as usize;
+        let (init, first, index) = (at(b"moov"), at(b"moof"), at(b"mfra"));
+        let full = converted(file.clone(), false).unwrap()[index..].to_vec();
+        file.truncate(index);
+        file.extend(full);
+        for at in [init, first] {
+            file[at + 4..at + 8].copy_from_slice(b"free");
         }
         assert_regular(&converted(file, true).unwrap(), &video, &audio);
-    }
-
-    #[test]
-    fn the_initial_index_is_padded_first_so_the_full_one_comes_first() {
-        // Stopped after the new index and one padding mark: the full index at the end must be the
-        // first moov left, or players would take the empty one.
-        let (original, _, _) = fragmented();
-        let mut file = Logged { file: Cursor::new(original), log: Vec::new(), writes_left: 2 };
-        assert!(convert(&mut file, false).is_err());
-        let file = file.file.into_inner();
-        let kinds: Vec<[u8; 4]> = top_level(&file).into_iter().map(|(_, k)| k).collect();
-        assert_eq!(kinds.iter().filter(|k| *k == b"moov").count(), 1, "boxes: {kinds:?}");
-        assert_eq!(kinds.last(), Some(b"moov"), "boxes: {kinds:?}");
     }
 
     #[test]

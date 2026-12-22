@@ -55,6 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now makes the index again from the recording itself, without the half second that was cut short
   at its end. The repair also works on network drives
   that do not support file locks, where it failed before.
+- A power cut a few seconds after a recording was said to be saved can no longer leave a file
+  that some players refuse and that nothing repairs: the last step of making it a regular MP4 is
+  now one small write, already on the disk when the status bar says so. It was one write for every
+  half second recorded, left for the system to write down later.
 - On macOS, changing the language no longer makes the next start forget the chosen display and its
   region.
 - On macOS, a recording saved to a network share that cannot do a full sync (F_FULLFSYNC) is no
