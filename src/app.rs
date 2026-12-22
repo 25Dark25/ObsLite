@@ -20,7 +20,7 @@ use eframe::egui::{
 use crate::audio::{self, Device, Input, InputKind, METER_FLOOR, METER_FRAME, Mixer};
 use crate::camera::{self, Camera, CameraConfig, CameraDevice, CameraFrame, PixelRect, Place};
 use crate::capture::{self, RecordConfig, Session, SessionOptions, Source, SourceId};
-use crate::platform::encoder::{Encoder, PendingFile};
+use crate::platform::encoder::{Encoder, Outputs, PendingFile};
 use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
@@ -219,6 +219,13 @@ impl CameraDrag {
     }
 }
 
+/// The last replay buffer, which stopped by itself (see `App::kept_replay`).
+struct KeptReplay {
+    outputs: Arc<Mutex<Outputs>>,
+    /// Where it was last asked to be saved.
+    path: Option<PathBuf>,
+}
+
 /// The selected window was closed (see `App::follow_window`).
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 struct WindowGone {
@@ -277,6 +284,9 @@ pub struct App {
     camera_ended_shown: bool,
     /// The same for the audio inputs, in the mixer's order (see `audio_ended`).
     audio_ended_shown: [bool; 3],
+    /// The replay buffer that a capture or an encoder ending by itself stopped, until it is saved or
+    /// another one starts: a game that crashes is just when it is wanted.
+    kept_replay: Option<KeptReplay>,
     /// Why the capture ended by itself, for when the recording it cut short is saved.
     capture_error: Option<String>,
     meters: [f32; 3],
@@ -385,6 +395,7 @@ impl App {
             settings_error: None,
             camera_ended_shown: false,
             audio_ended_shown: [false; 3],
+            kept_replay: None,
             capture_error: None,
             config,
             sources: Vec::new(),
@@ -527,6 +538,11 @@ impl App {
 
     fn is_replaying(&self) -> bool {
         matches!(self.rec, RecState::Active { replay: true, .. })
+    }
+
+    /// Whether there is a replay buffer to save, running or kept.
+    fn can_save_replay(&self) -> bool {
+        self.is_replaying() || self.kept_replay.is_some()
     }
 
     fn is_session_active(&self) -> bool {
@@ -943,6 +959,7 @@ impl App {
         let RecState::Active { session, replay, .. } = &mut self.rec else { return };
         session.shared.outputs.lock().unwrap().set_replay(Some(self.config.replay_seconds));
         *replay = true;
+        self.kept_replay = None;
     }
 
     /// Why files cannot go to the recordings folder, if they cannot.
@@ -958,18 +975,22 @@ impl App {
 
     /// Saves the replay buffer as a new file, in the background.
     fn save_replay(&mut self, ctx: &egui::Context) {
-        let Some(session) = self.active_session().filter(|_| self.is_replaying()) else {
+        let running = self.active_session().filter(|_| self.is_replaying()).map(|session| &session.shared.outputs);
+        let Some(outputs) = running.or(self.kept_replay.as_ref().map(|kept| &kept.outputs)) else {
             return self.set_status(tr!("Inicia el búfer de repetición para poder guardar repeticiones.", "Start the replay buffer to save replays."), None, true);
         };
         if let Some(problem) = self.output_dir_problem() {
             return self.set_status(problem, None, true);
         }
-        let replay = session.shared.outputs.lock().unwrap().replay();
+        let replay = outputs.lock().unwrap().replay();
         let replay = match replay {
             Ok(replay) => replay,
             Err(e) => return self.set_status(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e), None, true),
         };
         let path = new_output(&self.config.output_dir, Some(tr!("Repetición", "Replay")), "mp4", &mut self.named);
+        if let Some(kept) = &mut self.kept_replay {
+            kept.path = Some(path.clone());
+        }
         self.spawn_job(ctx, move || match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| replay.save(path)) {
             Ok(path) => saved(tr!("Repetición guardada en '{}'", "Replay saved to '{}'", crate::platform::sys::display_path(&path).display()), path),
             Err(e) => failed(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e)),
@@ -1137,15 +1158,24 @@ impl App {
 
     /// Ends capture and encoding, writing out the recording if there is one.
     fn stop_session(&mut self, ctx: &egui::Context, why: StopReason) {
-        let RecState::Active { session, mixer, recording, .. } = std::mem::replace(&mut self.rec, RecState::Idle) else {
+        let RecState::Active { session, mixer, recording, replay } = std::mem::replace(&mut self.rec, RecState::Idle) else {
             return;
         };
         drop(mixer);
         if let Some(camera) = &self.camera {
             *camera.shared.sink.lock().unwrap() = None;
         }
+        // What the encoder still has goes there too, as it is finished below.
+        let outputs = session.shared.outputs.clone();
         let (encoder, stop_error) = session.stop();
-        let reason = stop_message(&why, stop_error.as_deref(), recording.is_some());
+        let mut reason = stop_message(&why, stop_error.as_deref(), recording.is_some());
+        if replay && !matches!(why, StopReason::User) && outputs.lock().unwrap().replay().is_ok() {
+            self.kept_replay = Some(KeptReplay { outputs, path: None });
+            if recording.is_none() {
+                let still = tr!("Aún puedes guardar la repetición.", "You can still save the replay.");
+                reason = reason.map(|reason| format!("{reason} {still}"));
+            }
+        }
         // Sharing stopped from the desktop: a preview started now would ask the desktop for it again,
         // or be given it back without asking.
         #[cfg(target_os = "linux")]
@@ -1462,6 +1492,7 @@ impl App {
             can_pause: self.is_live(),
             paused: self.is_paused(),
             replay: self.is_replaying(),
+            can_save_replay: self.can_save_replay(),
             saving: matches!(self.rec, RecState::Saving(_)),
             language: i18n::current(),
         };
@@ -1503,6 +1534,7 @@ impl App {
         for status in statuses {
             if let Some(path) = &status.file {
                 self.recording_finished(path);
+                self.kept_replay.take_if(|kept| kept.path.as_ref() == Some(path));
             }
             self.announce(status);
         }
@@ -2322,20 +2354,24 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             let hint = hotkey_hint(&self.config.hotkeys.replay, &self.config.hotkeys.second.replay);
             let saving = matches!(self.rec, RecState::Saving(_));
+            let can_save = self.can_save_replay();
+            let width = if can_save { full - height - 4.0 } else { full };
             if self.is_replaying() {
                 let stop = Button::new(RichText::new(tr!("Detener búfer de repetición", "Stop Replay Buffer")).color(Color32::WHITE)).fill(PRIMARY);
-                if ui.add_sized([full - height - 4.0, height], stop).on_hover_text(hint).clicked() {
+                if ui.add_sized([width, height], stop).on_hover_text(hint).clicked() {
                     self.handle(&ctx, Action::ToggleReplay);
-                }
-                let tip = format!("{} {}", tr!("Guardar repetición", "Save Replay"), hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay));
-                if icon_button(ui, Icon::Save, height, true, false).on_hover_text(tip).clicked() {
-                    self.handle(&ctx, Action::SaveReplay);
                 }
             } else {
                 let start = Button::new(tr!("Iniciar búfer de repetición", "Start Replay Buffer"));
                 let tip = tr!("Guarda en memoria los últimos {} s, para guardarlos cuando quieras. {}", "Keeps the last {} s in memory, to save whenever you want. {}", self.config.replay_seconds, hint);
-                if ui.add_enabled_ui(!saving, |ui| ui.add_sized([full, height], start)).inner.on_hover_text(tip).clicked() {
+                if ui.add_enabled_ui(!saving, |ui| ui.add_sized([width, height], start)).inner.on_hover_text(tip).clicked() {
                     self.handle(&ctx, Action::ToggleReplay);
+                }
+            }
+            if can_save {
+                let tip = format!("{} {}", tr!("Guardar repetición", "Save Replay"), hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay));
+                if icon_button(ui, Icon::Save, height, true, false).on_hover_text(tip).clicked() {
+                    self.handle(&ctx, Action::SaveReplay);
                 }
             }
         });
@@ -4089,6 +4125,7 @@ mod tests {
             settings_error: None,
             camera_ended_shown: false,
             audio_ended_shown: [false; 3],
+            kept_replay: None,
             capture_error: None,
             meters: [0.0; 3],
             meter_db: [[-60.0; 2]; 3],
@@ -4565,6 +4602,55 @@ mod tests {
         app.mic = Some(Input::idle(InputKind::Microphone));
         assert_eq!(told(&mut app).as_deref(), Some("Vuelve el sonido de Mic/Aux."));
         assert_eq!(told(&mut app), None, "once");
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_replay_buffer_that_stopped_by_itself_can_still_be_saved() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.config.output_dir = std::env::temp_dir().join(format!("obs-lite-kept-replay-{}", std::process::id()));
+        // A session with nothing to capture (no such window), with half a second in its replay buffer.
+        let session = |app: &mut App| {
+            let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+            let session = Session::start(opts, None).unwrap();
+            let mut outputs = session.shared.outputs.lock().unwrap();
+            outputs.set_replay(Some(10));
+            for i in 0..15 {
+                let packet = crate::media::Packet { data: vec![0; 8].into(), time: i * 333_333, duration: 333_333, key: i == 0, track: 0 };
+                outputs.video(packet, || Ok(crate::fmp4::Format::Video { width: 64, height: 64, avcc: vec![1; 16] }));
+            }
+            drop(outputs);
+            app.rec = RecState::Active { session, mixer: None, recording: None, replay: true };
+        };
+        // Stopped by the user: it is not wanted.
+        session(&mut app);
+        app.stop_replay(&ctx);
+        assert!(!app.can_save_replay());
+        // The game crashed.
+        session(&mut app);
+        app.stop_session(&ctx, StopReason::Ended);
+        assert!(!app.is_replaying() && app.can_save_replay());
+        let status = app.status.take().expect("told").text;
+        assert!(status.ends_with("Aún puedes guardar la repetición."), "{status}");
+        // It cannot be saved there: it is not lost.
+        let dir = std::mem::replace(&mut app.config.output_dir, std::env::current_exe().unwrap());
+        let save = |app: &mut App| {
+            app.save_replay(&ctx);
+            let start = Instant::now();
+            while app.status.is_none() && start.elapsed() < Duration::from_secs(5) {
+                app.poll(&ctx);
+                thread::sleep(Duration::from_millis(5));
+            }
+            app.status.take().expect("a status")
+        };
+        assert!(save(&mut app).error && app.can_save_replay());
+        app.config.output_dir = dir;
+        let status = save(&mut app);
+        assert!(!status.error && status.file.is_some_and(|file| file.is_file()), "{}", status.text);
+        assert!(!app.can_save_replay(), "its memory is not given back");
+        std::fs::remove_dir_all(&app.config.output_dir).unwrap();
     }
 
     #[test]

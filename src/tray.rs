@@ -35,6 +35,8 @@ pub struct TrayState {
     pub can_pause: bool,
     pub paused: bool,
     pub replay: bool,
+    /// There is a replay to save: also one kept after its buffer stopped by itself.
+    pub can_save_replay: bool,
     /// A recording is being written out: nothing starts until it is.
     pub saving: bool,
     pub language: crate::i18n::Language,
@@ -121,7 +123,7 @@ impl Tray {
         self.replay.set_text(replay);
         self.replay.set_enabled(!state.saving);
         self.save_replay.set_text(tr!("Guardar repetición", "Save Replay"));
-        self.save_replay.set_enabled(state.replay);
+        self.save_replay.set_enabled(state.can_save_replay);
         self.screenshot.set_text(tr!("Hacer captura de pantalla", "Take Screenshot"));
         self.screenshot.set_enabled(!state.saving);
         self.show.set_text(tr!("Mostrar Obs Lite", "Show Obs Lite"));

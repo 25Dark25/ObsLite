@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another AAC encoder: about 9 MB more memory each on Windows, and no CPU difference measured.
   The replay buffer keeps every track too. Thanks to @jaspengomez for asking (#308).
 
+### Changed
+
+- When the replay buffer stops by itself (the game crashed or closed its window, the encoder
+  failed), what it had is kept, and *Save Replay* still saves it: until it is saved, the replay
+  buffer is started again or Obs Lite closes. The last seconds before a crash were lost.
+
 ### Fixed
 
 - *Start Recording* and *Start Replay Buffer* pressed (by hotkey or in the tray menu) while the
