@@ -22,19 +22,19 @@ use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId,
 use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumChildWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetMessageW, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, PostThreadMessageW,
+    EDD_GET_DEVICE_INTERFACE_NAME, GetWindowRect, IsIconic, IsWindow, IsWindowVisible, KillTimer, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, PostThreadMessageW,
     GetWindowThreadProcessId, SetTimer, TranslateMessage, WM_QUIT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT,
 };
 use windows_capture::d3d11::create_d3d_device;
 use windows_future::AsyncActionCompletedHandler;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, RGN_ERROR, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, DISPLAY_DEVICEW, EnumDisplayDevicesW, MONITORINFOEXW,  HMONITOR, RGN_ERROR, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
     D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
 };
-use windows::core::{BOOL, Interface};
+use windows::core::{BOOL, Interface, PCWSTR};
 use windows_capture::window::Window;
 
 use super::duplication::{Duplication, OnFrame, Screen, device_for};
@@ -52,6 +52,22 @@ type Size = (u32, u32);
 
 /// Lists capturable monitors and top-level windows (excluding our own).
 pub fn list_sources() -> Vec<Source> {
+    let mut out = list_displays();
+    let own_pid = std::process::id();
+    for w in Window::enumerate().unwrap_or_default() {
+        let Ok(title) = w.title() else { continue };
+        if title.trim().is_empty() || w.process_id().ok() == Some(own_pid) || cloaked(&w) {
+            continue;
+        }
+        // app.rs finds a saved window again by the executable after the last " — ".
+        let process = w.process_id().ok().and_then(process_exe).unwrap_or_default();
+        out.push(Source { id: SourceId::Window(w.as_raw_hwnd() as isize), label: format!("{title} — {process}") });
+    }
+    out
+}
+
+/// Lists capturable monitors.
+pub fn list_displays() -> Vec<Source> {
     let mut out = Vec::new();
     for (i, m) in Monitor::enumerate().unwrap_or_default().into_iter().enumerate() {
         let (w, h) = (m.width().unwrap_or(0), m.height().unwrap_or(0));
@@ -67,17 +83,28 @@ pub fn list_sources() -> Vec<Source> {
     if let Some(i) = out.iter().position(|s| Some(s.id) == primary) {
         out[..=i].rotate_right(1);
     }
-    let own_pid = std::process::id();
-    for w in Window::enumerate().unwrap_or_default() {
-        let Ok(title) = w.title() else { continue };
-        if title.trim().is_empty() || w.process_id().ok() == Some(own_pid) || cloaked(&w) {
-            continue;
-        }
-        // app.rs finds a saved window again by the executable after the last " — ".
-        let process = w.process_id().ok().and_then(process_exe).unwrap_or_default();
-        out.push(Source { id: SourceId::Window(w.as_raw_hwnd() as isize), label: format!("{title} — {process}") });
-    }
     out
+}
+
+/// What tells the monitor from any other while it is connected and when it is back, when Windows
+/// gives it another handle and maybe another number: two of the same model have the same name.
+pub fn display_id(monitor: isize) -> Option<String> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    let mut device = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    unsafe {
+        GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut info.monitorInfo).ok().ok()?;
+        EnumDisplayDevicesW(PCWSTR(info.szDevice.as_ptr()), 0, &mut device, EDD_GET_DEVICE_INTERFACE_NAME).ok().ok()?;
+    }
+    let id = device.DeviceID;
+    let len = id.iter().position(|&c| c == 0).unwrap_or(id.len());
+    (len > 0).then(|| String::from_utf16_lossy(&id[..len]))
+}
+
+/// Whether the monitor is still connected.
+pub fn display_connected(monitor: isize) -> bool {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut info) }.as_bool()
 }
 
 /// Whether the window is still open.

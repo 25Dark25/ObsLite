@@ -24,7 +24,7 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR, DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR, DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME, IDXGIFactory1,
     DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIOutput, IDXGIOutput1, IDXGIOutput5, IDXGIOutputDuplication, IDXGISurface1,
 };
-use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject, GetMonitorInfoW, HMONITOR, MONITORINFO};
+use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject, HMONITOR};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, CreateIconIndirect, DI_NORMAL, DestroyIcon, DrawIconEx, GetCursorInfo, GetIconInfo, HCURSOR, HICON,
@@ -32,6 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::Interface;
 
+use super::capture::display_connected;
 use super::encoder::Com;
 use crate::i18n::tr;
 use super::preview::Converter;
@@ -159,12 +160,6 @@ impl Output {
         }
     }
 
-    /// Whether the screen is still connected.
-    fn connected(&self) -> bool {
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        unsafe { GetMonitorInfoW(self.monitor, &mut info) }.as_bool()
-    }
-
     /// On `device` if one is given (it must be on that card), else on a new one.
     fn open(monitor: HMONITOR, device: Option<&ID3D11Device>) -> windows::core::Result<(Self, IDXGIOutputDuplication)> {
         unsafe {
@@ -274,7 +269,7 @@ fn run(
         // (a UAC prompt) is shown: duplicated again once Windows allows it.
         let Some(dup) = duplication.as_ref() else {
             // Unplugged: the capture ends, as a closed window's does.
-            if !output.connected() || !keep() {
+            if !display_connected(output.monitor.0 as isize) || !keep() {
                 return Ok(());
             }
             match output.duplicate_again() {

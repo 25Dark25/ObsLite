@@ -146,6 +146,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A region 16 to 33 pixels wide or high is recorded 34 wide or high. It could not be recorded: with
   a side of 32 or less Windows' own encoder refuses it, and graphics cards refuse the smallest. A
   narrow region is no longer scaled down below that either: it keeps its size.
+- Windows: a display chosen as the source that is disconnected for a while (a DisplayPort monitor
+  switched off or asleep, a dock, a KVM switch) is the source again once it is back, with its
+  region. The source was lost for good, and a hotkey pressed later in a game recorded nothing.
+- With the interface in Chinese, a display was chosen instead of the saved window when that window
+  was not open at the start, and saved in its place; and a display turned or set to another
+  resolution was not found again.
 
 ## [0.9.13] - 2026-12-19
 

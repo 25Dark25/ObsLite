@@ -226,6 +226,19 @@ struct KeptReplay {
     path: Option<PathBuf>,
 }
 
+/// A selected display that was disconnected.
+#[cfg(windows)]
+struct DisplayGone {
+    /// Its `display_id`.
+    id: String,
+    /// It was the saved source.
+    saved: bool,
+    /// When it is looked for next.
+    next: Instant,
+    /// What the status bar said of it, no longer so once it is back.
+    said: String,
+}
+
 /// The selected window was closed (see `App::follow_window`).
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 struct WindowGone {
@@ -304,6 +317,12 @@ pub struct App {
     texture_seq: Option<u64>,
     /// The selected window was closed: a new one of the same name is looked for.
     window_gone: Option<WindowGone>,
+    /// The selected display was disconnected: it is looked for until it is back.
+    #[cfg(windows)]
+    display_gone: Option<DisplayGone>,
+    /// The selected display's `display_id`.
+    #[cfg(windows)]
+    display_id: Option<String>,
     /// The process of the window last selected, to know its new one by.
     #[cfg(not(target_os = "linux"))]
     window_owner: Option<u32>,
@@ -422,6 +441,10 @@ impl App {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(windows)]
+            display_gone: None,
+            #[cfg(windows)]
+            display_id: None,
             #[cfg(not(target_os = "linux"))]
             window_owner: None,
             #[cfg(target_os = "macos")]
@@ -655,6 +678,10 @@ impl App {
 
     fn select_source(&mut self, ctx: &egui::Context, id: SourceId) {
         self.selected = Some(id);
+        #[cfg(windows)]
+        {
+            (self.display_gone, self.display_id) = (None, None);
+        }
         #[cfg(not(target_os = "linux"))]
         {
             self.window_owner = None;
@@ -829,6 +856,12 @@ impl App {
         if let SourceId::Window(w) = source {
             self.window_owner = capture::window_owner(w);
         }
+        #[cfg(windows)]
+        if let SourceId::Monitor(m) = source
+            && let Some(id) = crate::platform::capture::display_id(m)
+        {
+            self.display_id = Some(id);
+        }
         let opts = SessionOptions {
             source,
             fps: self.config.preview_fps,
@@ -890,11 +923,58 @@ impl App {
     /// The selected source cannot be captured (e.g. its window was closed): stop showing
     /// it as the source and drop its last frame from the preview.
     fn source_lost(&mut self, message: String) {
+        #[cfg(windows)]
+        if matches!(self.selected, Some(SourceId::Monitor(m)) if !crate::platform::capture::display_connected(m)) {
+            // One that stands in for the saved source stays that.
+            let saved = self.on_saved_source();
+            self.display_gone = self.display_id.clone().map(|id| DisplayGone { id, saved, next: Instant::now(), said: message.clone() });
+        }
         self.preview = None;
         self.selected = None;
         self.texture = None;
         self.texture_seq = None;
         self.set_status(message, None, true);
+    }
+
+    /// Selects the display that was disconnected if it is back. A monitor on DisplayPort goes also
+    /// when it is switched off or sleeps, and one on a dock or a KVM switch with it: a hotkey
+    /// pressed later in a game recorded nothing.
+    #[cfg(windows)]
+    fn find_display(&mut self) -> bool {
+        use crate::platform::capture::{display_id, list_displays};
+        let Some(gone) = &self.display_gone else { return false };
+        let is_it = |s: &Source| matches!(s.id, SourceId::Monitor(m) if display_id(m).as_ref() == Some(&gone.id));
+        let Some(Source { id, label }) = list_displays().into_iter().find(is_it) else { return false };
+        // Its number or its size may be others now.
+        if gone.saved && self.config.source_label.is_some() {
+            self.config.source_label = Some(label);
+        }
+        self.status.take_if(|s| s.text == gone.said);
+        self.display_gone = None;
+        self.refresh_source_list();
+        self.selected = Some(id);
+        true
+    }
+
+    /// Looks for the display that was disconnected every few seconds, and shows it once it is back.
+    #[cfg(windows)]
+    fn follow_display(&mut self, ctx: &egui::Context) {
+        const EVERY: Duration = Duration::from_secs(5);
+        let now = Instant::now();
+        let Some(gone) = self.display_gone.as_mut().filter(|gone| now >= gone.next) else { return };
+        gone.next = now + EVERY;
+        let (id, saved) = (gone.id.clone(), gone.saved);
+        if self.find_display() {
+            self.restart_preview(ctx);
+            // Back, but not to be captured yet.
+            if self.selected.is_none() {
+                let said = self.status.as_ref().map(|s| s.text.clone()).unwrap_or_default();
+                self.display_gone = Some(DisplayGone { id, saved, next: now + EVERY, said });
+            }
+        }
+        if self.display_gone.is_some() {
+            ctx.request_repaint_after(EVERY);
+        }
     }
 
     fn handle(&mut self, ctx: &egui::Context, action: Action) {
@@ -938,7 +1018,12 @@ impl App {
         let before = (self.is_recording(), self.is_replaying());
         // Out of the way, so that an error found there after is this hotkey's.
         let shown = self.status.take();
+        #[cfg(windows)]
+        let gone = self.display_gone.as_ref().map(|gone| gone.said.clone());
         self.handle(ctx, action);
+        // The display it said was gone is back.
+        #[cfg(windows)]
+        let shown = shown.filter(|s| self.display_gone.is_some() || Some(&s.text) != gone.as_ref());
         let after = (self.is_recording(), self.is_replaying());
         let error = self.status.as_ref().filter(|s| s.error).map(|s| (s.text.clone(), false));
         // Starting a recording clears the message on purpose.
@@ -1064,6 +1149,8 @@ impl App {
             RecState::Saving(_) => return false,
             RecState::Idle => {}
         }
+        #[cfg(windows)]
+        self.find_display();
         let Some(source) = self.selected else {
             self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
             return false;
@@ -1628,6 +1715,8 @@ impl App {
         if self.window_gone.as_ref().is_some_and(|w| Instant::now() >= w.next) && self.preview.is_none() {
             self.restart_preview(ctx);
         }
+        #[cfg(windows)]
+        self.follow_display(ctx);
         self.camera_ended();
         self.audio_ended();
         self.cpu.update();
@@ -3295,7 +3384,8 @@ fn channel_gain(volume: f32, muted: bool) -> f32 {
 /// one was meant is not known. Store apps (ApplicationFrameHost.exe) and folders (explorer.exe)
 /// share their executable with unrelated windows, so they need the same name.
 fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
-    let display = |s: &&Source| matches!(s.id, SourceId::Monitor(_)) && display_name(&s.label) == display_name(label);
+    let name = display_name(label);
+    let display = |s: &&Source| matches!(s.id, SourceId::Monitor(_)) && name.is_some() && display_name(&s.label) == name;
     sources.iter().find(|s| s.label == label).or_else(|| sources.iter().find(display)).or_else(|| {
         let app = window_app(label).filter(|app| !["ApplicationFrameHost.exe", "explorer.exe"].iter().any(|h| app.eq_ignore_ascii_case(h)))?;
         let mut same = sources
@@ -3309,8 +3399,9 @@ fn saved_source<'a>(sources: &'a [Source], label: &str) -> Option<&'a Source> {
 /// A display's name ("Display 1 (1920×1080) DELL") without its size, which another resolution or a
 /// rotation changes.
 fn display_name(label: &str) -> Option<(&str, &str)> {
-    let (number, rest) = label.split_once(" (")?;
-    Some((number, rest.split_once(')')?.1))
+    // Chinese has brackets of its own, without the space.
+    let (number, rest) = label.split_once(" (").or_else(|| label.split_once('（'))?;
+    Some((number, rest.split_once([')', '）'])?.1.trim_start()))
 }
 
 /// The executable at the end of a window's name ("title — app.exe"); the title may contain " — ".
@@ -4213,6 +4304,10 @@ mod tests {
             texture: None,
             texture_seq: None,
             window_gone: None,
+            #[cfg(windows)]
+            display_gone: None,
+            #[cfg(windows)]
+            display_id: None,
             #[cfg(not(target_os = "linux"))]
             window_owner: None,
             #[cfg(target_os = "macos")]
@@ -4969,6 +5064,52 @@ mod tests {
         assert!(!retry_display(display, Some(Instant::now())), "over and over");
         assert!(retry_display(display, Instant::now().checked_sub(Duration::from_secs(6))), "the screen turned back later");
         assert!(!retry_display(Some(SourceId::Window(1)), None) && !retry_display(None, None));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_display_back_with_another_handle_is_the_source_again() {
+        use crate::platform::capture::{display_id, list_displays};
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        let Some(screen) = list_displays().into_iter().next() else { return eprintln!("skipped, no screen") };
+        let SourceId::Monitor(handle) = screen.id else { unreachable!() };
+        let Some(id) = display_id(handle) else { return eprintln!("skipped, a screen with no monitor") };
+        let region = Some(Region { x: 10, y: 10, width: 100, height: 100 });
+        // By a handle from before it was disconnected; another one of the same name is connected.
+        let old = Source { id: SourceId::Monitor(1), label: screen.label.clone() };
+        app.sources = vec![old.clone()];
+        (app.selected, app.config.region, app.config.source_label) = (Some(old.id), region, Some(old.label.clone()));
+        app.display_id = Some("another of the same name".into());
+        app.source_lost("gone".into());
+        assert!(!app.find_display() && app.selected.is_none(), "another display was taken for it");
+        assert!(app.display_gone.is_some(), "it is no longer looked for");
+        app.display_gone.as_mut().unwrap().id = id.clone();
+        assert!(app.find_display());
+        assert_eq!((app.selected, app.config.region), (Some(screen.id), region));
+        assert!(app.display_gone.is_none() && app.status.is_none(), "still said to be gone");
+        // One that is there but cannot be captured is not looked for.
+        app.source_lost("refused".into());
+        assert!(app.display_gone.is_none());
+        // One that stood in for the saved source, or was never chosen, comes back as that.
+        for saved in [Some("Game — game.exe".to_owned()), None] {
+            app.sources = vec![old.clone()];
+            (app.selected, app.display_id, app.config.source_label) = (Some(old.id), Some(id.clone()), saved.clone());
+            app.source_lost("gone".into());
+            assert!(app.find_display());
+            assert_eq!((app.selected, &app.config.source_label), (Some(screen.id), &saved));
+        }
+    }
+
+    #[test]
+    fn a_saved_display_is_found_by_its_name_in_every_language() {
+        let source = |id, label: &str| Source { id: SourceId::Monitor(id), label: label.into() };
+        for labels in [["Display 1 (1920×1080) DELL", "Display 2 (2560×1440) LG", "Display 2 (1440×2560) LG"], ["显示器 1（1920×1080）DELL", "显示器 2（2560×1440）LG", "显示器 2（1440×2560）LG"]] {
+            let sources = [source(1, labels[0]), source(2, labels[1])];
+            let found = |label: &str| saved_source(&sources, label).map(|s| s.id);
+            assert_eq!(found(labels[2]), Some(SourceId::Monitor(2)), "turned: {}", labels[2]);
+            assert_eq!(found("Game — game.exe"), None, "a display was taken for a window in {}", labels[0]);
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
