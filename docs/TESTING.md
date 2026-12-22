@@ -246,6 +246,8 @@ cargo test --locked
 | `linux::sys::the_distributions_name_is_read_from_os_release` | Linux only: the bug report's system starts with `PRETTY_NAME` from os-release, with or without quotes; an empty or missing one gives none. |
 | `linux::sys::a_granted_folder_shows_without_a_trailing_slash` | Linux only: that real path is shown as `/home/…/Descargas`, not `/home/…/Descargas/`. |
 | `linux::capture::rows_are_read_where_the_desktop_says_they_are` | Linux only: frames in memory are read with the row offset and stride the desktop gives with the buffer, and a buffer too small for its picture is not read. |
+| `linux::capture::frames_are_taken_as_they_come_whatever_the_gap_between_the_first_two` | Linux only: pictures from a source that states no rate, the second half a second after the first, are all taken (videorate kept two a second), with the last one there at once; of a faster source no more than the session uses are taken, and always the last. |
+| `linux::capture::frames_are_taken_on_the_beat` | Linux only: a frame taken a little late does not delay the next one, and after a still picture the beat starts again. |
 | `linux::tests::a_call_that_does_not_answer_is_waited_for_a_moment_only` | Linux only: a portal call made from the window is waited for a moment at most. |
 | `tray::idle_icon_is_grey_with_the_same_alpha` | The idle tray icon. |
 | `tray::replay_icon_keeps_color_with_half_alpha` | The tray icon while only the replay buffer runs: same colours, half the opacity. |

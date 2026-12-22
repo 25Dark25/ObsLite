@@ -19,6 +19,7 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
 
+use super::camera::Gate;
 use crate::audio::{CHANNELS, SAMPLE_RATE};
 use crate::camera::{self, PixelRect, Place};
 use crate::i18n::tr;
@@ -207,6 +208,7 @@ impl Encoder {
                 // The CPU path draws the recorded part (`area`); the GPU path crops to the
                 // same, not to the widened frame.
                 crop_on_the_way(&video, s.origin, s.area)?;
+                keep_a_few(&video)?;
                 (format!("{name}, frames on the GPU"), video)
             }
             None => {
@@ -995,7 +997,7 @@ fn gpu_pipeline(s: &EncoderSettings, fps: u32, h264: &str) -> String {
     format!(
         "appsrc name=frames {src} ! tee name=t \
          t. ! vapostproc name=crop add-borders={borders} {recorded} ! appsink name=surfaces {sink} \
-         t. ! videorate drop-only=true max-rate={SOURCE_COPIES} ! vapostproc \
+         t. ! vapostproc name=whole \
             ! video/x-raw(memory:VAMemory),format=BGRA ! appsink name=sources {sink} \
          appsrc name=src is-live=true format=time block=false caps=\"{surfaces},framerate={fps}/1\" \
          ! {h264} ! h264parse ! video/x-h264,stream-format=avc,alignment=au ! appsink name=sink {sink}"
@@ -1029,6 +1031,19 @@ fn crop_on_the_way(pipeline: &gst::Pipeline, origin: (u32, u32), area: (u32, u32
             Crop::Nothing => return gst::PadProbeReturn::Drop,
         }
         gst::PadProbeReturn::Ok
+    });
+    Ok(())
+}
+
+/// Lets through `whole` in `pipeline` only `SOURCE_COPIES` frames a second. Not with videorate: it
+/// ends the whole app (an assertion) on frames that do not say how long they last, as those of
+/// GNOME, KDE Plasma and Sway do not.
+fn keep_a_few(pipeline: &gst::Pipeline) -> Result<(), String> {
+    let pad = by_name::<gst::Element>(pipeline, "whole")?.static_pad("sink").ok_or("no whole pad")?;
+    let gate = Gate::default();
+    gate.set_gap(Duration::from_secs(1) / SOURCE_COPIES);
+    pad.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+        if gate.pass(Instant::now()) { gst::PadProbeReturn::Ok } else { gst::PadProbeReturn::Drop }
     });
     Ok(())
 }

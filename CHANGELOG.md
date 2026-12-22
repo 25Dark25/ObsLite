@@ -163,6 +163,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Obs Lite starts on the N and KN editions of Windows, which come without Media Foundation: Windows
   said that MFPlat.DLL was not found. Recording there says that the Media Feature Pack has to be
   installed, and where.
+- Linux, on Wayland (GNOME, KDE Plasma, Sway): the recording gets every new picture of the screen.
+  Its rate was fixed by the time between the first two pictures: when nothing moved as it started,
+  down to one picture a second for the whole recording. A change just before the screen goes still
+  is no longer recorded up to a second late.
+- Linux with a graphics card that encodes (VA-API), on the same desktops: the recording no longer
+  ends in an error or in garbage after its first pictures.
 
 ## [0.9.13] - 2026-12-19
 
