@@ -3058,7 +3058,7 @@ impl eframe::App for App {
             {
                 session.shared.window.store(self.native_window.unwrap_or(0), Ordering::Relaxed);
                 if !no_preview && !covered && (self.texture.is_some() || self.active_session().is_some()) {
-                    session.refresh_preview_if_needed();
+                    session.refresh_preview_if_needed(preview_interval(self.config.preview_fps));
                 }
             }
         }

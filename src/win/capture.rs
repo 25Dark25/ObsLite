@@ -193,6 +193,10 @@ pub struct Shared {
     pub window: AtomicIsize,
     /// A frame was saved while the preview was hidden.
     preview_stale: AtomicBool,
+    /// When the last frame came that was left out of the preview, as its next picture was not due
+    /// yet, in milliseconds since `created` (0: none since the last picture).
+    preview_behind: AtomicU64,
+    created: Instant,
     pub frames: AtomicU64,
     /// Drives video and audio timestamps. A pause leaves it running: only the file leaves it out.
     pub clock: Arc<Clock>,
@@ -217,6 +221,8 @@ impl Shared {
             preview_hidden: AtomicBool::new(false),
             window: AtomicIsize::new(0),
             preview_stale: AtomicBool::new(false),
+            preview_behind: AtomicU64::new(0),
+            created: Instant::now(),
             frames: AtomicU64::new(0),
             clock: Arc::new(Clock::new()),
             encoder_ready: Arc::new(AtomicBool::new(false)),
@@ -227,6 +233,11 @@ impl Shared {
             last_frame: Mutex::new(None),
             repaint,
         }
+    }
+
+    /// Time since the session was made, in milliseconds.
+    fn millis(&self) -> u64 {
+        self.created.elapsed().as_millis() as u64
     }
 }
 
@@ -728,6 +739,8 @@ impl Sink {
             if kept && self.flags.preview_interval.is_some() {
                 shared.preview_stale.store(true, Ordering::Release);
             }
+        } else if kept && self.flags.preview_interval.is_some() {
+            shared.preview_behind.store(shared.millis().max(1), Ordering::Release);
         }
         Ok(())
     }
@@ -757,6 +770,7 @@ impl Sink {
             let mut preview = shared.preview.lock().unwrap();
             let changed = crate::capture::set_preview(&mut preview, rgba, size);
             shared.preview_stale.store(false, Ordering::Release);
+            shared.preview_behind.store(0, Ordering::Release);
             drop(preview);
             if changed && let Some(ctx) = &shared.repaint {
                 crate::capture::repaint_for_picture(ctx);
@@ -947,9 +961,18 @@ impl Session {
         read_back(last).map_err(|e| e.to_string())
     }
 
-    /// A still source may never send another frame to replace a preview it updated while hidden.
-    pub fn refresh_preview_if_needed(&self) {
+    /// A still source may never send another frame to replace a preview it updated while hidden, or
+    /// before the next picture was due (one every `interval`): the end of a change was left out.
+    pub fn refresh_preview_if_needed(&self, interval: Duration) {
         let shared = &self.shared;
+        // While frames keep coming, the next picture due shows them.
+        let behind = shared.preview_behind.load(Ordering::Acquire);
+        if behind != 0
+            && Duration::from_millis(shared.millis().saturating_sub(behind)) > interval
+            && shared.preview_behind.compare_exchange(behind, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok()
+        {
+            shared.preview_stale.store(true, Ordering::Release);
+        }
         if !shared.preview_stale.load(Ordering::Acquire) || REFRESHING_PREVIEW.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -1197,13 +1220,24 @@ mod tests {
         sink.frame(&device, &context, &make_texture([0, 255, 0, 255]), false).unwrap();
         assert_eq!(color().as_deref(), Some([0, 0, 255, 255].as_slice()));
         shared.preview_hidden.store(false, Ordering::Release);
-        session.refresh_preview_if_needed();
-
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while REFRESHING_PREVIEW.load(Ordering::Acquire) && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(5));
-        }
+        let refresh = |interval| {
+            session.refresh_preview_if_needed(interval);
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while REFRESHING_PREVIEW.load(Ordering::Acquire) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        refresh(Duration::from_millis(67));
         assert_eq!(color().as_deref(), Some([0, 255, 0, 255].as_slice()));
+
+        // A frame before the next picture is due, and then none: the preview kept the one before.
+        sink.next_preview = Some(Instant::now() + Duration::from_secs(60));
+        sink.frame(&device, &context, &make_texture([0, 0, 255, 255]), false).unwrap();
+        refresh(Duration::from_secs(60));
+        assert_eq!(color().as_deref(), Some([0, 255, 0, 255].as_slice()), "read back while more may come");
+        thread::sleep(Duration::from_millis(5));
+        refresh(Duration::ZERO);
+        assert_eq!(color().as_deref(), Some([255, 0, 0, 255].as_slice()));
     }
 
     #[test]
