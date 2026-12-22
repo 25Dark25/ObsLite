@@ -958,11 +958,13 @@ impl App {
     /// Starts capturing and encoding for a recording or the replay buffer, unless already
     /// doing so. Returns whether the session is running.
     fn start_session(&mut self, ctx: &egui::Context) -> bool {
-        // What is not working is told again: a session already running goes on without it, and so
-        // does a recording started in it.
-        (self.camera_ended_shown, self.audio_ended_shown) = (false, [false; 3]);
         match self.rec {
-            RecState::Active { .. } => return true,
+            RecState::Active { .. } => {
+                // What is not working is told again: the session goes on without it, and so does
+                // a recording started in it.
+                (self.camera_ended_shown, self.audio_ended_shown) = (false, [false; 3]);
+                return true;
+            }
             RecState::Saving(_) => return false,
             RecState::Idle => {}
         }
@@ -970,6 +972,7 @@ impl App {
             self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
             return false;
         };
+        self.audio_ended_shown = [false; 3];
         // One capture session at a time: the recording session also feeds the preview. Its
         // pictures are counted from 0 again, so the one on screen is not taken for its first.
         self.preview = None;
