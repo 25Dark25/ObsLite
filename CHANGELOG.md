@@ -214,6 +214,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   webcam that sends only JPEG did not work.
 - Linux: recordings made with NVENC and a GStreamer older than 1.26 showed wrong colours in some
   players. The Flatpak brings a newer one and was not affected.
+- Choosing a hotkey with Ctrl+Q in *Settings* closed Obs Lite and lost the changes not yet saved,
+  and with Ctrl+0, Ctrl+- or Ctrl+= the size of the window's contents changed.
 
 ## [0.9.13] - 2026-12-19
 
