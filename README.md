@@ -223,7 +223,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in Settings › Output) in memory, already
   encoded, and *Save Replay* writes them to a new MP4 (`Replay 2026-10-18 17-43-13.mp4`, or
   `Repetición …` in Spanish). It can run on its own or together with a recording; a recording
-  started while it runs begins at once, on a forced keyframe. Memory: what the quality preset
+  started while it runs begins at once, on a forced keyframe. When it stops by itself (the captured
+  window was closed), what it held can still be saved. Memory: what the quality preset
   encodes in that time, about 30 MB for 20 s at 1080p60 medium.
 - **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
 - **Region recording**: drag a rectangle on the preview to record only that part (cropped on the GPU).
