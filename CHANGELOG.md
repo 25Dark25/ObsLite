@@ -177,6 +177,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Linux, on Sway: a rotated screen is recorded upright.
 - Linux, on Wayland: choosing the screen or window works again after its saved choice was damaged
   (by a power cut, say). Until the source was added again, every start ended in an error.
+- Linux, on KDE Plasma: Push-to-Talk works every time it is held. Mic/Aux was heard the first time
+  only. On Hyprland, a second press in the same second was lost, and Push-to-Talk was always turned
+  off.
+- Linux: global hotkeys work again after the desktop's portal restarts (an update, a crash), and
+  the status bar says when the desktop takes them away. They stopped without a word, with Mic/Aux
+  silent if Push-to-Talk was set.
 
 ## [0.9.13] - 2026-12-19
 

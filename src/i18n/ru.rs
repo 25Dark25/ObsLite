@@ -239,6 +239,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("this screen's colours are not supported", "цвета этого экрана не поддерживаются"),
     ("could not read the screen: {}", "не удалось прочитать экран: {}"),
     ("this desktop does not offer them to apps", "это окружение не предоставляет их приложениям"),
+    ("the desktop took them away", "окружение их отключило"),
     ("the replay buffer is still empty", "буфер повтора ещё пуст"),
     ("no frame was encoded", "не закодировано ни одного кадра"),
     ("{} (what was recorded until then is in '{}')", "{} (записанное до этого момента находится в «{}»)"),

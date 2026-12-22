@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use ashpd::desktop::screencast::{
     CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, SourceType, StartCastOptions,
 };
-use ashpd::desktop::{CreateSessionOptions, PersistMode, Session};
+use ashpd::desktop::{CreateSessionOptions, PersistMode, Session, SessionPortal};
 use ashpd::zbus::{self, MatchRule, MessageStream, message};
 use ashpd::zvariant::{self, OwnedObjectPath};
 use futures_util::{FutureExt, StreamExt};
@@ -98,7 +98,7 @@ pub fn start(cursor: bool) -> Result<Cast, String> {
 }
 
 /// The `Closed` signal of `session`, on the connection the portal sends it to.
-async fn closed_signal(connection: &zbus::Connection, session: &Session<Screencast>) -> Result<MessageStream, ashpd::Error> {
+pub(super) async fn closed_signal<T: SessionPortal>(connection: &zbus::Connection, session: &Session<T>) -> Result<MessageStream, ashpd::Error> {
     // ashpd does not give out the session's path, only its D-Bus encoding.
     let context = zvariant::serialized::Context::new_dbus(zvariant::LE, 0);
     let path: OwnedObjectPath = zvariant::to_bytes(context, session)?.deserialize()?.0;

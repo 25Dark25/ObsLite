@@ -355,6 +355,9 @@ pub struct App {
     bound_actions: Arc<Mutex<Vec<Action>>>,
     /// A push-to-talk hotkey is registered: Mic/Aux is heard only while it is held.
     push_to_talk: bool,
+    /// Push-to-talk was turned off because the desktop said it has no key. A press of it says
+    /// otherwise (Hyprland never tells which key a shortcut has) and turns it on again.
+    talk_keyless: bool,
     /// Each push-to-talk hotkey (first and second combination) is held.
     talking: [bool; 2],
     /// The indexes, among the bound hotkeys, of the push-to-talk ones that were registered.
@@ -466,6 +469,7 @@ impl App {
             hotkeys_bound: false,
             bound_actions,
             push_to_talk: false,
+            talk_keyless: false,
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: crate::platform::sys::window_handle(cc),
@@ -1013,6 +1017,10 @@ impl App {
                 self.apply_mic_gain();
             }
             Action::Talk(n, down) => {
+                if down && self.talk_keyless {
+                    self.set_push_to_talk(true);
+                    self.status.take_if(|s| s.text == talk_without_a_key());
+                }
                 self.talking[n] = down;
                 self.apply_mic_gain();
             }
@@ -1540,7 +1548,8 @@ impl App {
         if self.push_to_talk && !talks.is_empty() && talks.iter().all(|talk| unassigned.contains(talk)) {
             // The desktop gave them no key: nothing could ever let Mic/Aux through.
             self.set_push_to_talk(false);
-            self.set_status(tr!("Pulsar para hablar no tiene tecla en el escritorio: Mic/Aux se oye siempre", "Push-to-Talk has no key on the desktop: Mic/Aux is always heard"), None, true);
+            self.talk_keyless = true;
+            self.set_status(talk_without_a_key(), None, true);
         }
         if let Some(check) = &self.update_check {
             let result = match check.result.try_recv() {
@@ -1903,6 +1912,7 @@ impl App {
     /// after the hotkeys changed is never told.
     fn set_push_to_talk(&mut self, on: bool) {
         self.push_to_talk = on;
+        self.talk_keyless = false;
         self.talking = [false; 2];
         self.apply_mic_gain();
     }
@@ -4181,6 +4191,11 @@ fn new_window(sources: &[Source], known: &[SourceId], label: Option<&str>, owner
         .map(|s| s.id)
 }
 
+/// What the status bar says while push-to-talk is off for want of a key (see `App::talk_keyless`).
+fn talk_without_a_key() -> &'static str {
+    tr!("Pulsar para hablar no tiene tecla en el escritorio: Mic/Aux se oye siempre", "Push-to-Talk has no key on the desktop: Mic/Aux is always heard")
+}
+
 fn source_gone() -> &'static str {
     tr!("La fuente ya no está disponible. Añade otra con el botón +.", "The source is no longer available. Add another one with the + button.")
 }
@@ -4343,6 +4358,7 @@ mod tests {
             hotkeys_bound: false,
             bound_actions: Arc::default(),
             push_to_talk: false,
+            talk_keyless: false,
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: None,
@@ -4630,6 +4646,15 @@ mod tests {
         assert_eq!(mic_gain(&app), 0.25, "push-to-talk off while its hotkey is not registered");
         app.set_push_to_talk(true);
         assert_eq!(mic_gain(&app), 0.0, "on again, not held");
+        // Off because the desktop said it has no key, which its first press proves wrong.
+        app.set_push_to_talk(false);
+        app.talk_keyless = true;
+        app.set_status(talk_without_a_key(), None, true);
+        app.handle(&ctx, Action::Talk(0, true));
+        assert_eq!(mic_gain(&app), 0.25, "held");
+        assert!(app.status.is_none());
+        app.handle(&ctx, Action::Talk(0, false));
+        assert_eq!(mic_gain(&app), 0.0, "let go");
     }
 
     #[test]

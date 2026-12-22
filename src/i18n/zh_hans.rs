@@ -218,6 +218,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("this screen's colours are not supported", "不支持此屏幕的颜色格式"),
     ("could not read the screen: {}", "无法读取屏幕：{}"),
     ("this desktop does not offer them to apps", "此桌面环境不向应用提供"),
+    ("the desktop took them away", "桌面环境已将其停用"),
     ("the replay buffer is still empty", "回放缓存仍为空"),
     ("no frame was encoded", "没有编码任何帧"),
     ("{} (what was recorded until then is in '{}')", "{}（此前录制的内容在“{}”）"),
