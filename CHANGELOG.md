@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quarter of a second, heard as crackling: each input now waits until it has a little sound in
   hand (10 ms) before it is mixed. Nor does it lose a piece of up to 10 ms, heard as a click, one
   or two seconds after it starts.
+- On Windows, when the default audio device is unplugged or changes format during a recording, the
+  new one is opened at once instead of after a second of silence.
 - A microphone or output chosen in Settings and unplugged while Obs Lite runs no longer leaves
   the next recording without that sound: the default device is used until it is back. A chosen
   device plugged in while Obs Lite runs is used from the next recording, without opening

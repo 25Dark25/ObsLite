@@ -458,7 +458,10 @@ fn mix_block(inputs: &[Arc<InputShared>], samples: usize, out: &mut Vec<f32>, so
             source.clear();
             source.resize(samples, 0.0);
         }
-        for (j, s) in buf.drain(..take).enumerate() {
+        // A block longer than an input can hold follows a stall of the mixer (a disk that did not
+        // answer): what is left is the newest sound, which goes at the block's end, in its time.
+        let at = if samples > MAX_BUFFERED { samples - take } else { 0 };
+        for (j, s) in (at..).zip(buf.drain(..take)) {
             out[j] += s * gain;
             if let Some(source) = &mut source {
                 source[j] = s * gain;
@@ -667,6 +670,18 @@ mod tests {
         }
         let left = input.buffer.lock().unwrap().len();
         assert!(left <= CUSHION, "{left} samples still waiting: the delay stayed");
+    }
+
+    #[test]
+    fn after_a_stall_of_the_mixer_the_sound_kept_goes_where_it_was_made() {
+        // The mixer was stopped for 2 s, and the input kept the last half second.
+        let kept = vec![0.5; MAX_BUFFERED];
+        let samples = SAMPLE_RATE as usize * CHANNELS * 2;
+        let (mut out, mut sources) = (Vec::new(), [Vec::new()]);
+        mix_block(&[input_with(&kept, 1.0)], samples, &mut out, &mut sources, &mut [Backlog::default()]);
+        let expected = [vec![0.0; samples - MAX_BUFFERED], kept].concat();
+        assert!(out == expected, "in the mix");
+        assert!(sources[0] == expected, "on its own track");
     }
 
     /// Blocks as the mixer takes them, from 10 ms sleeps that last `tick_us`, of an input that
