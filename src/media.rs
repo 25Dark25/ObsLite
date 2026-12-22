@@ -144,6 +144,10 @@ pub struct Outputs<M: Muxer> {
     resumed_at: i64,
     file_start: i64,
     file_end: i64,
+    /// File time of the last audio written, and what it was when the file last went on: audio is
+    /// written as it comes, so it may be ahead of the video the pause was counted from.
+    audio_end: i64,
+    audio_from: i64,
     /// What has been written to the file so far: the encoded data, without the MP4 boxes.
     file_bytes: u64,
 }
@@ -167,6 +171,8 @@ impl<M: Muxer> Default for Outputs<M> {
             resumed_at: 0,
             file_start: 0,
             file_end: 0,
+            audio_end: i64::MIN,
+            audio_from: i64::MIN,
             file_bytes: 0,
         }
     }
@@ -179,7 +185,7 @@ impl<M: Muxer> Outputs<M> {
         // A failed encoder makes no frame for it.
         self.error = self.encoder_error.clone();
         (self.paused, self.resuming, self.skipped, self.paused_from, self.resumed_at) = (false, false, 0, 0, 0);
-        self.file_bytes = 0;
+        (self.audio_end, self.audio_from, self.file_bytes) = (i64::MIN, i64::MIN, 0);
     }
 
     /// Pauses or resumes the recording (not the replay buffer).
@@ -294,7 +300,7 @@ impl<M: Muxer> Outputs<M> {
         if self.resuming && packet.key && self.file.is_some() {
             // The pause is taken out: the file goes on from where it stopped.
             self.skipped += packet.time - self.file_end;
-            (self.resuming, self.resumed_at) = (false, packet.time);
+            (self.resuming, self.resumed_at, self.audio_from) = (false, packet.time, self.audio_end);
             for audio in std::mem::take(&mut self.pending_audio) {
                 self.write_file(false, &audio);
             }
@@ -349,13 +355,21 @@ impl<M: Muxer> Outputs<M> {
     }
 
     /// Writes `packet` to the file, if there is one, with the time pauses took out removed.
-    /// Audio from the last pause (coming late) is dropped: it would overlap what came after it.
+    /// Audio from the last pause (coming late) is dropped: it would overlap what came after it. So
+    /// is audio after the pause that the file already has sound for: the muxer would place it, and
+    /// every later one, after that sound, late for the video.
     fn write_file(&mut self, video: bool, packet: &Packet) {
         let Some(file) = &self.file else { return };
         if !video && (self.paused_from..self.resumed_at).contains(&packet.time) {
             return;
         }
         let time = packet.time - self.skipped;
+        if !video {
+            if time <= self.audio_from {
+                return;
+            }
+            self.audio_end = self.audio_end.max(time);
+        }
         let result = if self.skipped == 0 { file.write(video, packet) } else { file.write(video, &Packet { time, ..packet.clone() }) };
         match result {
             Ok(()) => self.file_bytes += packet.data.len() as u64,
@@ -920,6 +934,35 @@ mod tests {
         outputs.audio(vec![packet(5 * step, true), packet(10 * step, true)]);
         let audio: Vec<i64> = written.lock().unwrap().iter().filter(|(v, _)| !*v).map(|(_, t)| *t).collect();
         assert_eq!(audio, [step, 2 * step], "before the pause, and where the file goes on");
+    }
+
+    #[test]
+    fn a_pause_while_the_encoder_is_behind_does_not_delay_the_sound() {
+        // The encoder is 8 frames behind at the pause, so the file already holds sound from after
+        // its last frame; at the resume it has caught up, and the file goes on at that frame.
+        let step = TICKS_PER_SECOND / 30;
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let mut outputs = Outputs::<FakeMuxer>::default();
+        outputs.start_file(PathBuf::from("rec.mp4"));
+        let audio = |outputs: &mut Outputs<FakeMuxer>, n: i64| outputs.audio(vec![packet(n * step, true)]);
+        let video = |outputs: &mut Outputs<FakeMuxer>, n: i64, key| outputs.video(Packet { duration: step, ..packet(n * step, key) }, || Ok(written.clone()));
+        for n in 0..30 {
+            audio(&mut outputs, n);
+            if n >= 8 {
+                video(&mut outputs, n - 8, n == 8);
+            }
+        }
+        // The file's video ends at frame 22 and its sound at 30.
+        outputs.set_file_paused(true);
+        outputs.set_file_paused(false);
+        for n in 60..90 {
+            audio(&mut outputs, n);
+            video(&mut outputs, n, n == 60);
+        }
+        let times: Vec<i64> = written.lock().unwrap().iter().filter(|(v, _)| !*v).map(|(_, t)| *t / step).collect();
+        // Each once and in order: a muxer places a sound that overlaps the one before after it,
+        // and every later one with it.
+        assert_eq!(times, (0..52).collect::<Vec<_>>());
     }
 
     #[test]
