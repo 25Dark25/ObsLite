@@ -236,6 +236,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("this screen's colours are not supported", "この画面の色形式には対応していません"),
     ("could not read the screen: {}", "画面を読み取れませんでした: {}"),
     ("this desktop does not offer them to apps", "このデスクトップはアプリに提供していません"),
+    ("the desktop took them away", "デスクトップによって無効にされました"),
     ("the replay buffer is still empty", "リプレイバッファーはまだ空です"),
     ("no frame was encoded", "フレームが 1 つもエンコードされませんでした"),
     ("{} (what was recorded until then is in '{}')", "{} (それまでに録画した分は「{}」にあります)"),
