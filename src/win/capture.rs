@@ -261,7 +261,6 @@ struct WindowCapture {
 struct WindowOptions {
     fps: u32,
     cursor: bool,
-    interval: MinimumUpdateIntervalSettings,
 }
 
 impl WindowCapture {
@@ -325,8 +324,7 @@ fn capture_window(window: HWND, options: &WindowOptions, sink: Sink, stop: &Atom
     };
     let controller = unsafe { CreateDispatcherQueueController(queue) }.map_err(|e| e.to_string())?;
     // On the graphics card of the window's screen, which can duplicate it (a laptop with two).
-    let monitor = unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) };
-    let (device, context) = match device_for(monitor.0 as isize) {
+    let (device, context) = match device_for(monitor_of(window)) {
         Ok(d) => d,
         Err(_) => create_d3d_device().map_err(|e| e.to_string())?,
     };
@@ -385,7 +383,9 @@ fn capture_window(window: HWND, options: &WindowOptions, sink: Sink, stop: &Atom
             break Ok(());
         }
         let failed = Arc::new(parking_lot::Mutex::new(None));
-        let capture = match capture_with_border(window, options, &device, &context, &handler, thread_id, &failed) {
+        let monitor = monitor_of(window);
+        let interval = update_interval(options.fps, monitor);
+        let capture = match capture_with_border(window, options, interval, &device, &context, &handler, &failed) {
             Ok(c) => c,
             // Closing: it ends as when it closes during the capture.
             Err(_) if !window_open(window.0 as isize) || unsafe { !IsWindowVisible(window).as_bool() } => {
@@ -397,7 +397,11 @@ fn capture_window(window: HWND, options: &WindowOptions, sink: Sink, stop: &Atom
         if let Some(s) = started.take() {
             let _ = s.send(thread_id);
         }
-        let fills = pump(|| fills_screen(window).is_some_and(|m| may_duplicate(no_duplication, m)));
+        let fills = pump(|| {
+            fills_screen(window).is_some_and(|m| may_duplicate(no_duplication, m))
+                // Moved to a screen with another refresh rate: started again with its interval.
+                || (monitor_of(window) != monitor && update_interval(options.fps, monitor_of(window)) != interval)
+        });
         // Set when Windows stopped the capture (the window closed) or a picture could not be used.
         let ended = capture.halt_handle().load(Ordering::Relaxed);
         capture.stop_capture();
@@ -416,6 +420,11 @@ fn capture_window(window: HWND, options: &WindowOptions, sink: Sink, stop: &Atom
     result
 }
 
+/// The monitor a window is on, or the nearest.
+fn monitor_of(window: HWND) -> isize {
+    unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) }.0 as isize
+}
+
 /// Whether a duplication of `monitor` may be tried.
 fn may_duplicate(no_duplication: NoDuplication, monitor: isize) -> bool {
     match no_duplication {
@@ -429,10 +438,10 @@ fn may_duplicate(no_duplication: NoDuplication, monitor: isize) -> bool {
 fn capture_with_border(
     window: HWND,
     options: &WindowOptions,
+    interval: MinimumUpdateIntervalSettings,
     device: &ID3D11Device,
     context: &ID3D11DeviceContext,
     handler: &Arc<parking_lot::Mutex<Handler>>,
-    thread_id: u32,
     failed: &Arc<parking_lot::Mutex<Option<BoxError>>>,
 ) -> Result<GraphicsCaptureApi, String> {
     let cursor = if options.cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::WithoutCursor };
@@ -446,10 +455,10 @@ fn capture_with_border(
             cursor,
             border,
             SecondaryWindowSettings::Default,
-            options.interval,
+            interval,
             DirtyRegionSettings::Default,
             ColorFormat::Bgra8,
-            thread_id,
+            unsafe { GetCurrentThreadId() },
             failed.clone(),
         )
         .map_err(|e| e.to_string())?;
@@ -461,7 +470,7 @@ fn capture_with_border(
 
 /// Handles the thread's messages until it is told to quit (false: the window closed, a picture
 /// could not be used, or the capture is stopped) or, looking on the timer, `fills` says yes twice
-/// in a row (true): not while a window grows from the taskbar to full screen.
+/// in a row (true): not while a window grows from the taskbar to full screen, or is being moved.
 fn pump(fills: impl Fn() -> bool) -> bool {
     let mut message = MSG::default();
     let mut looks = 0;
@@ -875,7 +884,7 @@ impl Session {
             }
         }
         if let SourceId::Window(window) = opts.source {
-            let options = WindowOptions { fps: opts.fps, cursor: opts.cursor, interval: update_interval(opts.fps) };
+            let options = WindowOptions { fps: opts.fps, cursor: opts.cursor };
             let capture = WindowCapture::start(window, options, flags(&opts, &shared))?;
             return Ok(Self { control: Some(Control::Window(capture)), shared });
         }
@@ -1037,7 +1046,7 @@ fn start_with_border(
         cursor,
         border,
         SecondaryWindowSettings::Default,
-        update_interval(opts.fps),
+        update_interval(opts.fps, monitor),
         DirtyRegionSettings::Default,
         ColorFormat::Bgra8,
         flags(opts, shared),
@@ -1045,14 +1054,26 @@ fn start_with_border(
     .map_err(|e| e.to_string())
 }
 
-/// Asking for fewer frames saves work, but only Windows 11 24H2 and later can: elsewhere the
-/// capture would not start at all.
-fn update_interval(fps: u32) -> MinimumUpdateIntervalSettings {
+/// Asking for fewer frames than `monitor` shows saves work, but only Windows 11 24H2 and later can:
+/// elsewhere the capture would not start at all.
+fn update_interval(fps: u32, monitor: isize) -> MinimumUpdateIntervalSettings {
     if min_interval_supported() {
-        MinimumUpdateIntervalSettings::Custom(Duration::from_secs_f64(1.0 / fps.max(1) as f64))
+        MinimumUpdateIntervalSettings::Custom(frame_interval(fps, Monitor::from_raw_hmonitor(monitor as *mut _).refresh_rate().ok()))
     } else {
         MinimumUpdateIntervalSettings::Default
     }
+}
+
+/// The least time between two frames, for at least `fps` a second. They only come as the screen
+/// refreshes, `refresh` times a second (some rates are told rounded down: 119 for 119.88): asked
+/// for exactly 1/fps, a 144 Hz screen gave every third one, 48 a second instead of 60. So it is
+/// half a refresh short of the last one that is enough.
+fn frame_interval(fps: u32, refresh: Option<u32>) -> Duration {
+    let fps = fps.max(1);
+    // Windows says 0 or 1 for a rate it does not know.
+    let refresh = refresh.filter(|&r| r > 1).unwrap_or(fps);
+    let every = ((refresh + 1) / fps).max(1);
+    Duration::from_secs_f64((f64::from(every) - 0.5) / f64::from(refresh))
 }
 
 /// A child window, as (class, process id, executable).
@@ -1193,6 +1214,26 @@ mod tests {
         assert_eq!(session.snapshot().unwrap(), (1, 1, vec![0, 255, 0, 255]));
         let duplicated = LastFrame { device: device.clone(), context: context.clone(), texture: picture, size: (1, 1), copy: false };
         assert_eq!(read_back(&duplicated).unwrap(), (1, 1, vec![0, 0, 255, 255]), "the duplication's picture is unchanged");
+    }
+
+    #[test]
+    fn a_window_gives_at_least_the_frames_asked_for() {
+        // How many a second come when they are let through on a refresh at least `interval` after the last.
+        let given = |fps: u32, refresh: f64, interval: Duration| {
+            let every = (interval.as_secs_f64() * refresh).ceil().max(1.0);
+            let given = refresh / every;
+            assert!(given >= f64::from(fps).min(refresh) - 0.1, "{given} at {fps} fps on {refresh} Hz");
+            given
+        };
+        for refresh in [59.94, 60.0, 75.0, 100.0, 119.88, 120.0, 143.98, 144.0, 165.0, 240.0, 360.0] {
+            for fps in [5, 30, 60, 120] {
+                let given = given(fps, refresh, frame_interval(fps, Some(refresh as u32)));
+                assert!(given < 2.0 * f64::from(fps), "far more than asked for: {given} at {fps} fps on {refresh} Hz");
+            }
+        }
+        // A rate Windows does not know.
+        given(60, 75.0, frame_interval(60, None));
+        given(60, 75.0, frame_interval(60, Some(1)));
     }
 
     #[test]
