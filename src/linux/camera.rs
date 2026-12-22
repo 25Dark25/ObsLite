@@ -120,8 +120,10 @@ pub const OPENING_ASKS_USER: bool = true;
 /// picture to `shared`.
 pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
     gst::init().map_err(|e| e.to_string())?;
-    let fd = open()?.ok_or_else(|| tr!("cámara no encontrada", "camera not found").to_owned())?;
+    let fd = open()?;
+    // Allowed, also when it is not plugged in: it is looked for again.
     shared.set_opened();
+    let fd = fd.ok_or_else(|| tr!("cámara no encontrada", "camera not found").to_owned())?;
     // Removed while the user was being asked: nothing to start.
     if shared.stopped() {
         return Ok(());
