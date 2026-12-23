@@ -24,6 +24,9 @@ new_key() {
 }
 # Publishes version $1, a new commit of what was built, signed with key $2.
 publish() {
+  # An empty repository, as sign-repo.sh makes it.
+  mkdir -p "$work/$1/objects" "$work/$1/extensions" "$work/$1/state" "$work/$1/tmp" "$work/$1/refs/heads" "$work/$1/refs/mirror" "$work/$1/refs/remotes"
+  printf '[core]\nrepo_version=1\nmode=archive-z2\n' > "$work/$1/config"
   flatpak build-commit-from --src-repo="$built" --force --timestamp=NOW "$work/$1" "app/$app/x86_64/master"
   flatpak build-bundle "$work/$1" "$work/obs-lite-$1-linux-x86_64.flatpak" "$app"
   "$here/sign-repo.sh" "$work/obs-lite-$1-linux-x86_64.flatpak" "$2" "$url" "$work/out"
