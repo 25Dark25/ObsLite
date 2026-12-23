@@ -7,15 +7,24 @@ Lightweight screen recorder for Windows and Linux (macOS experimental), a small 
 Studio for recording: on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled
 browser. The interface follows OBS Studio, so OBS users find everything where they expect it.
 
+On Windows, recording 1080p60 with audio takes about 200 MB of memory and 1.5 % of the CPU
+([how it was measured](#resource-use)).
+
 **Website and downloads: <https://25dark25.github.io/ObsLite/>** (in the same 11 languages as the
 app)
 
 > **Obs Lite is an independent project.** It is not affiliated with, endorsed by or sponsored by
-> the OBS Project or OBS Studio. "OBS" and "OBS Studio" are trademarks of their respective owners.
+> the OBS Project or OBS Studio, and contains no OBS code. "OBS" and "OBS Studio" are trademarks of
+> their respective owners.
 
-**Contents:** [Obs Lite vs OBS Studio](#obs-lite-vs-obs-studio) ·
+<img src="docs/images/main-window.png" alt="Obs Lite recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer" width="838">
+
+<img src="docs/images/record.webp" alt="Start Recording, a few seconds of recording, Stop Recording and the saved file" width="838">
+
+**Contents:** [Quick start](#quick-start) ·
 [Requirements](#requirements) ·
-[Quick start](#quick-start) ·
+[Resource use](#resource-use) ·
+[Obs Lite vs OBS Studio](#obs-lite-vs-obs-studio) ·
 [Interface](#interface) ·
 [Features](#features) ·
 [Linux](#linux) ·
@@ -24,44 +33,79 @@ app)
 [Known limitations](#known-limitations) ·
 [Verifying a release](#verifying-a-release) ·
 [Code signing policy](#code-signing-policy) ·
-[Development](#development) ·
 [Privacy](#privacy) ·
 [Security](#security) ·
+[Development](#development) ·
 [License](#license)
 
-<img src="docs/images/main-window.png" alt="Obs Lite recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer" width="838">
+## Quick start
 
-<img src="docs/images/record.webp" alt="Start Recording, a few seconds of recording, Stop Recording and the saved file" width="838">
+1. Download Obs Lite from [Releases](https://github.com/25Dark25/ObsLite/releases) (see
+   [Requirements](#requirements)):
+   - **Windows, installer**: `obs-lite-X.Y.Z-windows-x64.msi`. It needs no administrator rights,
+     installs to `%LOCALAPPDATA%\Programs\obs-lite` and adds *Obs Lite* to the Start menu and, if
+     you tick the box, to the desktop. A newer `.msi` upgrades it in place; uninstall it from
+     *Settings › Apps*.
+   - **Windows, portable**: `obs-lite-X.Y.Z-portable-windows-x64.zip`. Unzip it anywhere and run
+     `obs-lite.exe`. To keep its settings in that folder too, see [Configuration](#configuration).
+   - **Linux**: `obs-lite-X.Y.Z-linux-x86_64.flatpak`. Install it with
+     `flatpak install --user obs-lite-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
+     Flathub the first time). A newer bundle installs over it.
+   - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
+     the steps in [obslite-arch](https://github.com/jaweed3/obslite-arch): they add its signing
+     key and its repository to `pacman`. To record it also needs an H.264 encoder, from
+     `gst-plugins-bad` (VA-API, NVENC) or `gst-plugins-ugly` (x264).
+   - **macOS**: experimental, one command builds and installs it; see [macOS](#macos-experimental).
+2. On Windows, SmartScreen may warn the first time, as the files have no Windows code signature yet.
+   They are signed with OpenPGP instead: [check your download](#verifying-a-release), then choose
+   *More info* and *Run anyway*.
+3. Press *Start Recording*, or `Ctrl+Alt+R`. By default it records the main display and desktop
+   audio at 60 fps to your *Videos* folder. The microphone is off at first; turn it on in *Settings
+   › Audio*. On Linux, most desktops first ask which screen or window to share.
 
-| Windows | Idle (preview + audio) | Recording 1080p60 + audio |
+## Requirements
+
+> **Status: stable (1.0.0).** Tested on one Windows 11 laptop and three Linux desktops;
+> [docs/TESTING.md](docs/TESTING.md) says what was and was not verified. It has not had any security
+> audit or independent code review. Most of the code was written with an AI coding assistant (Claude
+> Code) and then built and tested as described there.
+
+- **Windows** 10 version 2004 or later, or Windows 11. The N and KN editions need the Media Feature
+  Pack to record (*Settings › Optional features*). A user reports hours of recording on Windows 10
+  22H2 without problems.
+- **Linux**: Flatpak and PipeWire, and either a desktop with the screen-sharing portal (GNOME, KDE
+  Plasma and most Wayland desktops) or an X11 session, such as Cinnamon, MATE or Xfce on Linux Mint.
+  Tested: GNOME 50 on Wayland (Ubuntu 26.04, in a virtual machine) with the x264 software encoder,
+  COSMIC (Pop!_OS 24.04) with Intel VA-API, and Linux Mint 22.3 Cinnamon on X11 in a virtual
+  machine.
+- **macOS** 14 or later: experimental, built from source only; see [macOS](#macos-experimental) for
+  what was and was not tested.
+- **A GPU with a working driver** (NVIDIA, Intel or AMD). Its hardware H.264 encoder is used;
+  without one, a software encoder takes over (more CPU). Tested on Windows: Intel Quick Sync, and
+  the software encoder.
+
+## Resource use
+
+| | Idle (preview + audio) | Recording 1080p60 + audio |
 |---|---|---|
-| Private memory | ~80 MB | ~200 MB |
-| CPU (16 threads) | ~0.3 % | ~1.5 % |
+| Windows: memory | ~80 MB | ~200 MB |
+| Windows: CPU | ~0.3 % | ~1.5 % |
+| Linux: memory | ~115 MB | ~225 MB |
+| Linux: CPU | ~0.2 % | ~0.7 % |
 
 <details>
 <summary>How it was measured</summary>
 
-Measured on Windows 11 on a laptop with an RTX 4060 GPU, encoding on its Intel integrated GPU
-(Quick Sync), without a webcam, idle on a still screen and recording with the window open; your
-numbers will vary. About 15 MB of the recording figure is the converted frames the encoder is
-reading; if it briefly falls behind, up to about 22 MB more is set aside so that it does not drop
-frames.
+On a laptop with an Intel Core i7-13620H (16 threads) and an RTX 4060 GPU, encoding on its Intel
+integrated GPU, without a webcam; your numbers will vary. The CPU is a share of all 16 threads.
 
-</details>
-
-| Linux | Idle (preview + audio) | Recording 1080p60 + audio |
-|---|---|---|
-| Memory (PSS) | ~115 MB | ~225 MB |
-| CPU (16 threads) | ~0.2 % | ~0.7 % |
-
-<details>
-<summary>How it was measured</summary>
-
-Measured with the Flatpak on Pop!_OS 24.04 (COSMIC, Wayland) on the same laptop, recording the
-whole screen with VA-API on its Intel GPU, without a webcam; memory is the proportional set size of
-every process in the Flatpak's sandbox. With VA-API (Intel, AMD) each frame stays on the GPU, as on
-Windows. With NVENC or a software encoder it is still copied and converted on the CPU, which costs
-more.
+- **Windows 11**: private memory, idle on a still screen and recording with Quick Sync with the
+  window open. About 15 MB of the recording figure is the converted frames the encoder is reading;
+  if it briefly falls behind, up to about 22 MB more is set aside so that it does not drop frames.
+- **Linux**: the Flatpak on Pop!_OS 24.04 (COSMIC, Wayland), recording the whole screen with VA-API;
+  memory is the proportional set size (PSS) of every process in the Flatpak's sandbox. With VA-API
+  (Intel, AMD) each frame stays on the GPU, as on Windows. With NVENC or a software encoder it is
+  still copied and converted on the CPU, which costs more.
 
 </details>
 
@@ -72,8 +116,8 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | | Obs Lite | OBS Studio |
 |---|---|---|
 | Windows installer: download / on disk | 3.3 MB / 8.3 MB | 185 MB / 588 MB |
-| Windows, idle: memory / CPU (one core) | 89 MB / 3.2 % | 238 MB / 15.7 % |
-| Windows, recording 1080p60: memory / CPU (one core) | 198 MB / 19 % | 477 MB / 18 % |
+| Windows, idle: memory / CPU | 89 MB / 0.2 % | 238 MB / 1.0 % |
+| Windows, recording 1080p60: memory / CPU | 198 MB / 1.2 % | 477 MB / 1.1 % |
 | Record the screen or a window, with desktop audio and microphone | ✓ | ✓ |
 | Replay buffer | ✓ | ✓ |
 | Recording kept after a crash | ✓ (fragmented MP4, repaired at the next start) | ✓ (MKV, or hybrid MP4) |
@@ -88,186 +132,131 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Interface languages | 11 | many |
 
 Obs Lite uses less than half the memory and much less CPU idle; recording, about the same CPU.
-These figures come from a separate test, with a window changing colour on the screen, and give the
-CPU as a share of one core (100 % is one core fully busy); the tables at the top give it as a share
-of all 16 threads. That is why the two sets of figures differ.
+These figures come from a separate test, with a window changing colour on the screen, so they differ
+a little from the ones in [Resource use](#resource-use).
 
 <details>
 <summary>How it was measured</summary>
 
-Measured on 2026-12-14 on the Windows laptop above (Intel Core i7-13620H), Obs Lite 0.9.11 and
-OBS Studio 33.0.3, 3 runs each, alternating: the private memory and CPU time of all of each app's
-processes over 15 s, with the window open and a window changing colour on the screen, desktop
-audio on, idle with the preview and then recording the whole 1920×1080 screen at 60 fps, 12 Mbit/s,
-a keyframe every 2 s and no B-frames. OBS Studio renders on the RTX 4060 and records with NVENC,
-its default on this laptop (its Quick Sync encoder does not start here: `MFX_ERR_NOT_FOUND`); Obs
-Lite records with Quick Sync on the Intel GPU that drives the screen. The sizes are the installers
-and the files each puts on disk (for OBS Studio, its portable zip unpacked).
+Measured on 2026-12-14 on the same Windows laptop, Obs Lite 0.9.11 and OBS Studio 33.0.3, 3 runs
+each, alternating: the private memory and CPU time of all of each app's processes over 15 s, with
+the window open and a window changing colour on the screen, desktop audio on, idle with the preview
+and then recording the whole 1920×1080 screen at 60 fps, 12 Mbit/s, a keyframe every 2 s and no
+B-frames. OBS Studio renders on the RTX 4060 and records with NVENC, its default on this laptop (its
+Quick Sync encoder does not start here: `MFX_ERR_NOT_FOUND`); Obs Lite records with Quick Sync on
+the Intel GPU that drives the screen. The sizes are the installers and the files each puts on disk
+(for OBS Studio, its portable zip unpacked). The CPU is a share of all 16 threads; as a share of one
+core, as the website gives it, it is 3.2 % (Obs Lite) and 15.7 % (OBS Studio) idle, and 19 % and 18
+% recording.
 
 </details>
 
-> **Status: stable (1.0.0).** Obs Lite has been tested on Windows on a single machine
-> (Windows 11, laptop with Intel and NVIDIA GPUs) and, on Linux, in virtual machines (Ubuntu
-> 26.04, GNOME; Linux Mint 22.3, Cinnamon) and on a laptop (Pop!_OS 24.04, COSMIC, Intel and
-> NVIDIA GPUs); see [docs/TESTING.md](docs/TESTING.md) for what was and was not verified. It
-> has not had any security audit or independent code review. Most of the code was written with an
-> AI coding assistant (Claude Code) and then built and tested as described there.
-> It is not affiliated with the OBS Project and contains no OBS code.
-
-## Requirements
-
-- Windows 10 version 2004 or later, or Windows 11. A user reports hours of recording on Windows 10
-  22H2 without problems. There, Window Capture shows a yellow border around the captured window on
-  screen (not in the recording), which apps can't remove; not while the window fills its screen (a
-  game in full screen), nor with Display Capture. The N and KN editions of Windows need the Media
-  Feature Pack to record (Settings › Optional features).
-- A GPU with a working driver (NVIDIA, Intel or AMD). Its hardware H.264 encoder is used; without
-  one, the Windows software encoder takes over (more CPU). Tested: Intel Quick Sync, and the
-  software encoder.
-- Linux: Flatpak and PipeWire, and either a desktop with the screen-sharing portal (GNOME, KDE
-  Plasma and most Wayland desktops) or an X11 session, such as Cinnamon, MATE or Xfce on Linux
-  Mint. Tested: GNOME 50 on Wayland with the x264 software encoder, COSMIC (Pop!_OS 24.04) with
-  Intel VA-API, and Linux Mint 22.3 Cinnamon on X11 in a virtual machine.
-- macOS: experimental, built from source only (see [Development](#development)), with no signed
-  app. Tested only on macOS 27 on Apple silicon; see [macOS](#macos-experimental) for what was
-  and was not tested.
-
-## Quick start
-
-1. Download from [Releases](https://github.com/25Dark25/ObsLite/releases) and
-   [verify](#verifying-a-release) either:
-   - `obs-lite-X.Y.Z-windows-x64.msi`, the installer: it needs no administrator rights, installs
-     to `%LOCALAPPDATA%\Programs\obs-lite`, adds *Obs Lite* to the Start menu and, if you tick the
-     box, to the desktop, and opens it when you click *Finish* (untick *Open Obs Lite* to not).
-     A newer `.msi` upgrades it in place; uninstall it from *Settings › Apps*.
-   - `obs-lite-X.Y.Z-portable-windows-x64.zip`, the portable version: unzip it anywhere and run
-     `obs-lite.exe`. There is nothing to install. To keep its settings in that folder too, see
-     [Configuration](#configuration).
-   - `obs-lite-X.Y.Z-linux-x86_64.flatpak`, for Linux. Install it with
-     `flatpak install --user obs-lite-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
-     Flathub the first time) and start *Obs Lite* from the applications menu. A newer bundle
-     installs over it.
-   - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
-     the steps in [obslite-arch](https://github.com/jaweed3/obslite-arch): they add its signing
-     key and its repository to `pacman`. To record it also needs an H.264 encoder, from
-     `gst-plugins-bad` (VA-API, NVENC) or `gst-plugins-ugly` (x264).
-2. Press *Start Recording* (*Iniciar Grabación* in Spanish), or `Ctrl+Alt+R`. By default it
-   records the main display and desktop audio at 60 fps to your *Videos* folder.
-   On Linux, the desktop first asks which screen or window to share.
-
 ## Interface
 
-Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
-(in the system's language, on Linux its locale; change it in Settings › General):
+Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in the system's language
+(change it in *Settings › General*):
 
-- **Preview** on top and, below it, the **Sources**, **Audio Mixer** and **Controls** docks.
-  Right-click the preview to take a screenshot, or untick *Enable Preview* to stop drawing it:
-  with something moving on the screen, Obs Lite then uses about a third less CPU while the
-  window is open.
-- **Sources**:
-  - *+ Add Source* (also a button on the empty preview): *Display Capture*, *Window Capture*,
-    *Application Audio Capture* (the sound of one application, with its own mixer channel) or
-    *Video Capture Device* (a webcam shown on the recording).
-  - Drag the webcam on the preview to move it, or its corner to resize it, also while recording;
-    it stays there.
-  - Click a source (or right-click it) for its options: capture the cursor, *Stretch to 16:9* to
-    fill the 16:9 frame with a narrower source, and *Select Region…* to record only part of a
-    display or window (with a region selected, Stretch does nothing); remove the application
-    audio or the webcam.
-- **Audio Mixer**: desktop audio and *Mic/Aux*, each with a stereo meter that holds its peaks, a
-  volume slider with its level in dB (100 % in the middle, up to +12 dB for a quiet source; it
-  moves only when dragged by its handle, and a double click goes back to 100 %), and a mute
-  button (mute also works while recording). If the
-  channels together go over the maximum, a limiter lowers the volume at those moments instead of
-  letting it distort, and the mixer says so. The microphone is off at first: *Turn on*, next to
-  *Mic/Aux*, records it too.
+- **Preview** on top. Right-click it to take a screenshot, or untick *Enable Preview* to stop
+  drawing it: with something moving on the screen, Obs Lite then uses about a third less CPU while
+  the window is open.
+- **Sources**: *+ Add Source* adds a display, a window, the sound of one application or a webcam.
+  Click a source (or right-click it) for its options: capture the cursor, *Stretch to 16:9* to fill
+  the 16:9 frame with a narrower source, *Select Region…* (with a region selected, Stretch does
+  nothing), or remove the application audio or the webcam.
+- **Audio Mixer**: each channel has a stereo meter that holds its peaks, a mute button (also while
+  recording) and a volume slider in dB: 100 % in the middle, up to +12 dB for a quiet source. The
+  slider moves only when dragged by its handle, and a double click goes back to 100 %. The
+  microphone is off at first: *Turn on*, next to *Mic/Aux*, records it too.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*. Closing
   Obs Lite while it records asks first; the recording is then stopped and saved.
-- **Settings**: *General* (language, notifications, copying screenshots to the clipboard and, on
-  Windows, minimize to tray, hide Obs Lite from capture and update check at start-up), *Output*
-  (recording path and quality, separate audio tracks, maximum replay time), *Audio* (devices,
-  microphone noise suppression), *Video* (scaled output resolution, FPS and preview FPS) and
-  *Hotkeys* (click a field and press the combination). *OK* applies, *Cancel* discards.
+- **Settings**:
+  - *General*: language, notifications, copying screenshots to the clipboard and, on Windows,
+    minimize to tray, hide Obs Lite from capture and update check at start-up.
+  - *Output*: recording path and quality, separate audio tracks, maximum replay time.
+  - *Audio*: devices, microphone noise suppression.
+  - *Video*: scaled output resolution, FPS and preview FPS.
+  - *Hotkeys*: click a field and press the combination.
 - **Status bar**: messages (a saved file with a *Show in folder* link), CPU usage, dropped frames
-  and the recording indicator with elapsed time, which the window title shows too while recording.
-  Next to it, the recording's size and the free space on its disk, in yellow below 5 GB.
-- **Help** menu: *Check for updates…* (Windows), *Report a bug* and the version.
-- **File**: *Take Screenshot*, *Show Recordings* and *Export Settings*, which saves a copy of the
-  settings wherever you choose (see [Configuration](#configuration)).
+  and the elapsed time, which the window title shows too. While recording, also the recording's size
+  and the free space on its disk, in yellow below 5 GB.
+- **File** menu: *Take Screenshot*, *Show Recordings* and *Export Settings* (see
+  [Configuration](#configuration)). **Help** menu: *Check for updates…* (Windows), *Report a bug*
+  and the version.
 - **System tray icon**: grey when idle, in colour while recording, half transparent while only the
-  replay buffer runs. Its menu starts/stops and pauses recording, starts/stops the replay buffer,
-  saves a replay, takes a screenshot, shows the window or exits; a left click shows the window.
+  replay buffer runs. Its menu has the recording, replay and screenshot actions; a left click shows
+  the window.
 
 ## Features
 
-- **Display or window capture**, with or without the cursor, through the same Windows APIs as
-  OBS Studio: a display is duplicated (DXGI Desktop Duplication), which also records a game in
-  exclusive full screen; windows go through Windows Graphics Capture, and a window that fills its
-  screen alone (a game in full screen) is recorded by duplicating that screen.
-- **Desktop audio + microphone** mixed together, with volume, mute, meters and device selection.
-- **Separate audio tracks** for editing (Settings › Output, off by default): each source on its
-  own track at its volume (Desktop Audio, Mic/Aux, then the application), and the mix as the last
-  track. Players play the mix: Windows' players take the last track, and most others the one
-  marked as the default, which is the mix. Each extra track is another AAC encoder (192 kbps).
-- **Application audio**: the sound of a single application (and its child processes), e.g. a game
-  without Discord, as its own mixer channel; desktop audio then leaves that application out, so it
-  is heard once. Needs Windows 10 version 2004 or later.
-- **H.264 + AAC** to MP4, which plays everywhere: the GPU's hardware encoder (NVENC / Quick Sync /
-  AMF through Media Foundation), or the Windows software encoder if the GPU has none. A keyframe
-  every 2 s; BT.709 colours, signalled in the file.
-- **Recordings survive a crash**: the MP4 is written in fragments, so if Obs Lite or the PC stops
-  mid-recording (a crash, a power cut) the file keeps all but the last fraction of a second, and
-  the next time Obs Lite starts it turns that file into a regular MP4. A normal stop leaves a
-  regular MP4.
+### Picture
+
+- **Display or window capture**, with or without the cursor. On Windows it uses the same APIs as OBS
+  Studio: a display is duplicated (DXGI Desktop Duplication), which also records a game in exclusive
+  full screen; windows go through Windows Graphics Capture, and a window that fills its screen alone
+  (a game in full screen) is recorded by duplicating that screen.
+- **Region recording**: drag a rectangle on the preview to record only that part.
+- **Webcam overlay** (picture-in-picture): drag it on the preview to move it, or its corner to
+  resize it, also while recording. It stays there for the next start.
+- **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
 - **Constant frame rate** (30, 60 or 120 fps), suitable for video editors. When the screen does not
   change the last frame is repeated; when the machine falls behind, slots are skipped and reported
   as dropped frames. 120 is for screens of 120 Hz or more; sizes that H.264 cannot take at 120,
   such as 4K, are recorded at 60.
-- **Pause and resume** without gaps: paused time never reaches the file, in video or audio.
-- **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in Settings › Output) in memory,
-  already encoded, and *Save Replay* writes them to a new MP4 (`Replay 2026-10-18 17-43-13.mp4`, or
-  `Repetición …` in Spanish). It can run on its own or together with a recording; a recording
-  started while it runs begins at once, on a forced keyframe. When it stops by itself (the captured
-  window was closed), what it held can still be saved. Memory: what the quality preset encodes in
-  that time, about 30 MB for 20 s at 1080p60 medium.
-- **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
-- **Region recording**: drag a rectangle on the preview to record only that part (cropped on the
-  GPU).
-- **Webcam overlay** (picture-in-picture) anywhere and at any size, placed by dragging it on the
-  preview, also while recording, and kept for the next start.
 - **Screenshots** as full-resolution PNG, with the region and webcam applied, also copied to the
   clipboard, to paste them anywhere.
+- **Sharp preview**, legible also for text, at 5 fps (up to 30 in *Settings › Video*, which uses
+  more CPU). The webcam in the preview follows the same rate. Recordings are not affected.
+
+### Sound
+
+- **Desktop audio and microphone**, mixed together. If they go over the maximum, a limiter lowers
+  the volume at those moments instead of letting it distort, and the mixer says so.
+- **Application audio** (Windows 10 version 2004 or later): the sound of a single application (and
+  its child processes), e.g. a game without Discord, as its own mixer channel. Desktop audio then
+  leaves that application out, so it is heard once.
+- **Separate audio tracks** for editing (*Settings › Output*, off by default): each source on its
+  own track at its volume (Desktop Audio, Mic/Aux, then the application), and the mix as the last
+  track, which is what players play. Each extra track is another AAC encoder (192 kbps).
 - **Microphone noise suppression** with RNNoise, like OBS's filter.
-- **Configurable global hotkeys** for start/stop, pause/resume, the replay buffer, saving a replay,
-  screenshot, muting Mic/Aux and push-to-talk (Mic/Aux heard only while the hotkey is held; on
-  Windows it can be Ctrl, Alt, Shift or Caps Lock alone), from any application, each with an
-  optional second combination. Defaults: `Ctrl+Alt+R` and `Ctrl+Alt+P`.
+
+### Recording
+
+- **H.264 + AAC in MP4**, which plays everywhere, with the GPU's hardware encoder (NVENC, Quick Sync
+  or AMF on Windows), or a software encoder if the GPU has none. A keyframe every 2 s; BT.709
+  colours, signalled in the file.
+- **Recordings survive a crash**: if Obs Lite or the PC stops mid-recording (a crash, a power cut),
+  the file keeps all but the last fraction of a second, and the next time Obs Lite starts it turns
+  that file into a regular MP4.
+- **Pause and resume** without gaps: paused time never reaches the file, in video or audio.
+- **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in *Settings › Output*) in memory, and
+  *Save Replay* writes them to a new MP4. It can run on its own or together with a recording; one
+  started while it runs begins at once. When it
+  stops by itself (the captured window was closed), what it held can still be saved. It takes about
+  30 MB of memory for 20 s at 1080p60 in medium quality.
+
+### Around it
+
+- **Global hotkeys** for start/stop (`Ctrl+Alt+R`), pause/resume (`Ctrl+Alt+P`), the replay buffer,
+  saving a replay, screenshot, muting Mic/Aux and push-to-talk (Mic/Aux heard only while the hotkey
+  is held; on Windows it can be Ctrl, Alt, Shift or Caps Lock alone). They work from any
+  application, and each can have a second combination.
 - **Hidden from capture** (Windows): like OBS's option, the Obs Lite window never appears in
   recordings or in its own preview.
-- **System tray icon**, with an option (Windows) to minimize to the tray.
-- **Interface in English, Spanish, German, French, Italian, Polish, Brazilian Portuguese, Russian,
-  Japanese and Chinese** (Simplified and Traditional). Brazilian Portuguese was translated by a
-  user; all the others but English and Spanish are machine translations, so corrections are
-  welcome: each language is one file in [src/i18n/](src/i18n/). Japanese and Chinese use the
-  system's font for those characters (on Linux, found with fontconfig); without one, Obs Lite shows
-  in English and says why. On Windows the whole interface uses the system's font, Segoe UI.
+- **11 languages**: English, Spanish, German, French, Italian, Polish, Brazilian Portuguese,
+  Russian, Japanese and Chinese (Simplified and Traditional). Brazilian Portuguese was translated by
+  a user; all the others but English and Spanish are machine translations, so corrections are
+  welcome: each is one file in [src/i18n/](src/i18n/). Without a system font for Japanese or
+  Chinese, Obs Lite shows in English and says why.
 - **Update notice** (Windows): at start-up it asks GitHub for the latest release and, if there is a
-  newer one, says so in a dialog and in the status bar. Nothing is downloaded unless asked; Settings
-  › General turns the start-up check off.
-  - The dialog links to the [website](https://25dark25.github.io/ObsLite/), which offers the same
-    kind of file: the installer if Obs Lite was installed with it, otherwise the portable zip.
-  - A copy installed with the installer also offers *Update now*, with *Web* next to it for the
-    website: it downloads the new installer, checks it against its SHA-256 published by GitHub,
-    closes, installs it with only a progress bar and opens again. Not while recording or while
-    the replay buffer runs.
-  - *Don't remind me* stops the dialog until the next release; the status-bar link opens it again.
-  - *Help › Check for updates…* checks again, even with the start-up check off, and
-    reports a failed check or that the app is up to date. It also shows a release you skipped.
-- Sharp preview at 5 fps (up to 30 in Settings › Video, which uses more CPU; recordings are not
-  affected): frames are scaled down to the size the preview is drawn at, averaging every pixel,
-  so text stays legible. The webcam in the preview follows the same rate; it is recorded at its
-  own.
+  newer one, says so. Nothing is downloaded unless asked; *Settings › General* turns it off.
+  - *Update now*, in a copy installed with the installer, downloads the new installer, checks it
+    against its SHA-256 published by GitHub, closes, installs it and opens again. Not while
+    recording or while the replay buffer runs.
+  - The portable version links to the [website](https://25dark25.github.io/ObsLite/), to download
+    the new zip.
+  - *Don't remind me* stops the dialog until the next release; *Help › Check for updates…* checks
+    again at any time.
 
 ## Linux
 
@@ -338,12 +327,17 @@ repaired after a crash.
 
 ## Configuration
 
-Everything is set from the interface (*Settings* and the docks) and saved in
-`%APPDATA%\obs-lite\settings.json` (on Linux,
-`~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json` for the Flatpak, and
-`~/.config/obs-lite/settings.json` for a build installed some other way, such as the Arch package;
-on macOS, `~/Library/Application Support/obs-lite/settings.json`). Delete that file to go back to
-the defaults: main display, cursor captured, desktop audio on, microphone off, 60 fps, native
+Everything is set from the interface (*Settings* and the docks) and saved in `settings.json`. Delete
+that file to go back to the defaults.
+
+| | Folder of `settings.json` |
+|---|---|
+| Windows | `%APPDATA%\obs-lite` |
+| Linux, Flatpak | `~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite` |
+| Linux, other builds (such as the Arch package) | `~/.config/obs-lite` |
+| macOS | `~/Library/Application Support/obs-lite` |
+
+The defaults: main display, cursor captured, desktop audio on, microphone off, 60 fps, native
 resolution, medium quality, output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`,
 Obs Lite hidden from capture, notifications off, screenshots copied to the clipboard, preview on,
 update check on, 20 s replay buffer.
@@ -364,8 +358,9 @@ recording or the replay buffer, or that could not do what it was pressed for (wi
 also shows a small notice at the top of the screen for two seconds, kept out of every capture (a
 notification there would end up in a recording of the screen).
 
-Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and screenshots likewise
-(`Screenshot 2026-10-16 13-45-02.png`, or `Captura …` in Spanish).
+Recordings are named after their start time (`2026-10-16 13-45-02.mp4`), and replays and screenshots
+likewise (`Replay 2026-10-16 13-45-02.mp4`, `Screenshot 2026-10-16 13-45-02.png`), in the language
+of the interface.
 
 ## Known limitations
 
@@ -392,6 +387,9 @@ Recordings are named after their start time (`2026-10-16 13-45-02.mp4`) and scre
 
 ### Windows
 
+- On Windows 10, Window Capture shows a yellow border around the captured window on screen (not in
+  the recording), which apps can't remove; not while the window fills its screen (a game in full
+  screen), nor with Display Capture.
 - While the Windows session is locked, Windows delivers no new frames.
 - A PC without a GPU driver (for example a virtual machine without graphics acceleration) cannot
   record: colour conversion needs the GPU's video processor.
@@ -491,119 +489,6 @@ Privacy policy: see [Privacy](#privacy). Obs Lite collects no data and has no te
 automatic network request is the update check at start-up (Windows only), on by default, which asks
 GitHub for the latest version and can be turned off in *Settings › General*.
 
-## Development
-
-Before a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Requires Rust 1.95 or later and the MSVC Build Tools with the Windows SDK (used to embed the icon).
-
-```powershell
-cargo build --release
-.\target\release\obs-lite.exe
-```
-
-On Linux, the Flatpak is built from the repository root with `flatpak-builder` and the Flathub
-remote (the build has no network, so the crates are vendored first):
-
-```sh
-cargo vendor --locked vendor > /dev/null
-flatpak-builder --user --install-deps-from=flathub --force-clean --install \
-  build-flatpak packaging/flatpak/io.github._25Dark25.ObsLite.yml
-```
-
-A build outside Flatpak needs the GStreamer development files, and a desktop entry named
-`io.github._25Dark25.ObsLite.desktop` in `~/.local/share/applications` for global hotkeys (the
-desktop identifies apps by it; `packaging/flatpak` has one). Ubuntu/Debian package names:
-
-```sh
-sudo apt install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev   # to build
-sudo apt install gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-  gstreamer1.0-plugins-ugly gstreamer1.0-libav     # to record: VA-API, NVENC, x264, AAC, MP4
-cargo build --release
-```
-
-It uses the first H.264 encoder that is installed and encodes a test picture: VA-API (Intel/AMD),
-NVENC, x264, then OpenH264.
-
-On macOS only Rust and the Xcode Command Line Tools (`xcode-select --install`) are needed (the
-[macOS section](#macos-experimental) has one command that installs them and builds the app).
-`packaging/macos/bundle.sh` builds `target/release/Obs Lite.app`, signed ad hoc so that macOS
-remembers its permissions (`--universal` builds one for Apple silicon and Intel, though the
-Intel half is not tested; it needs `rustup target add x86_64-apple-darwin`):
-
-```sh
-cargo build --release
-packaging/macos/bundle.sh
-open "target/release/Obs Lite.app"
-```
-
-A bare `target/release/obs-lite` also runs: its Info.plist (the permission texts) is embedded in
-the executable, and macOS then asks for the permissions on behalf of the terminal it runs from.
-
-`--selftest` records the primary display plus desktop audio through the same pipeline as the app:
-
-```powershell
-.\target\release\obs-lite.exe --selftest 6 test.mp4            # 6 s at 1080p60
-.\target\release\obs-lite.exe --selftest 6 test.mp4 pause 720  # pauses the middle third, 720p output
-.\target\release\obs-lite.exe --selftest 6 test.mp4 replay     # also saves the last 3 s as test-replay.mp4
-```
-
-It prints captured, encoded and dropped frame counts. The installer is built from a release build
-with [WiX](https://wixtoolset.org/) 6.0.2 (`installer/build.ps1`).
-
-The website in `site/` is published to GitHub Pages by `.github/workflows/pages.yml`, on each push
-to `site/` and each published release; `sh site/build.sh OUT_DIR` builds it locally (it needs `gh`,
-to fill in the latest release's version, sizes and hashes, and `perl`). `site/index.html` is one
-template for every language and `site/i18n/<language>.json` holds its texts: each language must have
-every text, or the build stops. The build writes one page per language (`/es/`, `/de/`…) with its
-`hreflang` links, the FAQ as structured data, and `sitemap.xml`. The main page opens in the language
-chosen before in the menu or, failing that, the first of the browser's languages the site has;
-search engines, which crawl in English, see every page through the `hreflang` links. After each
-deploy the workflow sends the pages in `sitemap.xml` to [IndexNow](https://www.indexnow.org/) (Bing,
-Yandex and others), so those search engines recrawl them without waiting.
-
-### How it works
-
-```
-screen (Duplication) / window (WGC) ─┐
-webcam (Media Foundation) ───────────┴─► GPU canvas (region crop + webcam overlay)
-                                                │
-recording clock ───────────────────► video thread converts the canvas every 1/fps
-                                     to NV12 (GPU shaders, or the video processor when scaling)
-                                     into a queue
-WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
-                                                │
-      H.264 encoder (hardware, or software) + AAC encoder ─► packets ─┬─► MP4 writer
-                                                    replay buffer (in memory) ◄─┘ ─► MP4 on save
-```
-
-- `src/app.rs`: user interface (egui) and recording lifecycle.
-- `src/media.rs`: recording clock, encoded packets, recording file and replay buffer.
-- `src/fmp4.rs`, `src/mp4.rs`: writing the fragmented MP4 (Windows and macOS), and turning it into a
-  regular one, also after a crash.
-- `src/capture.rs`, `src/camera.rs`, `src/audio.rs`: sources, preview and picture helpers, webcam
-  overlay, audio inputs, noise suppression and mixer.
-- `src/linux/`: the Linux side: ScreenCast portal (`portal.rs`), PipeWire capture (`capture.rs`),
-  X11 screens (`x11.rs`), frames that stay on the GPU (`gpu.rs`), GStreamer encoding and MP4
-  (`encoder.rs`), audio (`audio.rs`), webcam through the Camera portal (`camera.rs`), hotkeys
-  through the GlobalShortcuts portal (`hotkeys.rs`), system calls (`sys.rs`).
-- `src/mac/`: the macOS side: ScreenCaptureKit (`sck.rs`) for screens and windows (`capture.rs`)
-  and desktop audio, microphones (`audio.rs`), VideoToolbox and AudioToolbox encoding
-  (`encoder.rs`), webcam (`camera.rs`), hotkeys (`hotkeys.rs`) and system calls (`sys.rs`).
-- `src/win/`: the Windows side: capture sessions (`capture.rs`), display duplication
-  (`duplication.rs`), canvas, frame queue and encoder (`encoder.rs`), conversion to NV12
-  (`nv12.rs`), small preview pictures (`preview.rs`), Media Foundation (`mf.rs`), WASAPI
-  (`audio.rs`), webcam (`camera.rs`), hotkeys (`hotkeys.rs`) and system calls (`sys.rs`).
-- `src/hotkeys.rs`: hotkeys as text in the settings; registering them is platform code.
-- `src/config.rs`: settings and their defaults.
-- `src/tray.rs`: system tray icon and its menu.
-- `src/update.rs`: update check and *Update now* (Windows).
-- `src/report.rs`: the *Report a bug* link.
-- `src/i18n.rs`, `src/i18n/`: interface texts; English and Spanish are next to the code that shows
-  them.
-- `packaging/flatpak/`: the Flatpak manifest, desktop entry and AppStream metadata.
-- `build.rs`: draws the icon and embeds it in the executable.
-
 ## Privacy
 
 Obs Lite collects no data: no telemetry, no crash reports, no analytics, no accounts. Nothing it
@@ -628,6 +513,19 @@ Lite makes no network requests, and the Flatpak has no network access at all.
 ## Security
 
 Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+
+## Development
+
+It needs Rust 1.95 or later and, on Windows, the MSVC Build Tools with the Windows SDK:
+
+```powershell
+cargo build --release
+.\target\release\obs-lite.exe
+```
+
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) has the rest: building on Linux and macOS, the self-test,
+the installer, the website and how the code is organised. Before a pull request, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

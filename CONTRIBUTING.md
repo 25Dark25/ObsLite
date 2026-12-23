@@ -27,7 +27,7 @@ make) is done by the maintainer when merging.
 
 - One topic per pull request. Say what changes and why, how you tested it, what you could not
   test (for example the other operating system), and in a sentence what users will notice.
-- Build and test as described in the README's [Development](README.md#development) section, and
+- Build and test as described in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and
   run before pushing:
 
   ```sh
