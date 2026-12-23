@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A graphics card whose video encoder starts and then fails at its first frames no longer ruins the
   recording: Windows' software encoder takes over, as it already did when the graphics card's could
   not start.
+- Linux: the tray icon has a name in the desktop's tray settings, and says it is the same icon at every
+  start, so a choice to show or hide it can be kept. Thanks to @louisdibiasi (#440).
+- A `settings.json` that is a link to a file elsewhere (settings kept with dotfiles) stays a link when
+  the settings are saved. Thanks to @louisdibiasi (#441).
 
 ## [1.1.0] - 2026-12-23
 

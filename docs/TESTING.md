@@ -147,6 +147,7 @@ cargo test --locked
 | `config::settings_saved_with_a_utf8_bom_still_load` | A `settings.json` saved with a UTF-8 BOM (e.g. by Windows PowerShell) still loads. |
 | `config::an_unreadable_settings_file_is_kept_aside` | A `settings.json` that no longer reads as settings (a hand edit gone wrong) is renamed `settings.json.bad` and the defaults are used, instead of the defaults being saved over it. |
 | `config::a_failed_backup_does_not_replace_damaged_settings_with_defaults` | If the damaged settings cannot be renamed to their backup, the error is reported and saves leave the original bytes alone, even after the obstruction goes away; the next start can back them up and save normally. |
+| `config::saving_through_a_linked_settings_file_keeps_the_link` | Linux and macOS: settings saved through a relative symbolic link change the file it points to, and the link stays one. |
 | `config::a_save_waits_until_damaged_settings_can_be_kept_aside` | Settings damaged after start-up cannot be overwritten if their backup fails; once the obstruction goes away, saving retries successfully and preserves the damaged file in the backup. |
 | `config::a_settings_file_that_cannot_be_opened_is_not_replaced_by_the_defaults` | A `settings.json` that cannot be read at start-up (held by another program that lets others only replace it on Windows, no read permission on Linux) gives the defaults, and saving them fails instead of writing them over the file once it can be opened again. |
 | `config::a_save_while_the_file_cannot_be_read_keeps_the_recording_to_repair` | A save while `settings.json` cannot be read fails instead of writing the file without the recording to repair it holds; once readable again, the retry saves the change and keeps that recording. |
@@ -265,6 +266,7 @@ cargo test --locked
 | `linux::capture::frames_are_taken_on_the_beat` | Linux only: a frame taken a little late does not delay the next one, and after a still picture the beat starts again. |
 | `linux::tests::a_call_that_does_not_answer_is_waited_for_a_moment_only` | Linux only: a portal call made from the window is waited for a moment at most. |
 | `tray::idle_icon_is_grey_with_the_same_alpha` | The idle tray icon. |
+| `tray::the_desktop_knows_the_icon_as_the_same_one_every_start` | Linux only, skipped without a tray: read over the session bus, the tray icon's id is always `obs-lite`, its title *Obs Lite*, and idle, the hover text does not say the name twice. |
 | `tray::replay_icon_keeps_color_with_half_alpha` | The tray icon while only the replay buffer runs: same colours, half the opacity. |
 | `update::versions_compare_numerically` | Only a strictly newer plain version counts as an update, part by part as numbers (0.10.0 and 1.0.0 are newer than 0.9.9). |
 | `update::release_is_read_from_the_github_response` | The version is read from the tag in GitHub's response; an error response gives nothing. |
