@@ -72,6 +72,8 @@ const GREEN_DIM: Color32 = Color32::from_rgb(0x17, 0x64, 0x1E);
 const TITLE_FONT: &str = "title";
 /// Widest the update dialog gets, in points; its texts wrap within it.
 const MAX_DIALOG_WIDTH: f32 = 440.0;
+/// How wide Settings is, less its margins.
+const SETTINGS_WIDTH: f32 = 684.0;
 
 /// What was chosen in the + menu of the Sources dock.
 enum AddChoice {
@@ -194,9 +196,8 @@ struct Status {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum SettingsPage {
     General,
-    Output,
+    Recording,
     Audio,
-    Video,
     Hotkeys,
 }
 
@@ -2837,7 +2838,7 @@ impl App {
         {
             let pct = lagged as f64 * 100.0 / (encoded + lagged).max(1) as f64;
             ui.label(RichText::new(tr!("Fotogramas perdidos {} ({:.1}%)", "Dropped frames {} ({:.1}%)", lagged, pct)).small().color(YELLOW))
-                .on_hover_text(tr!("El equipo no da abasto: prueba a bajar la resolución o los FPS en Ajustes › Vídeo", "This computer can't keep up: try a lower resolution or FPS in Settings › Video"));
+                .on_hover_text(tr!("El equipo no da abasto: prueba a bajar la resolución o los FPS en Ajustes › Grabación", "This computer can't keep up: try a lower resolution or FPS in Settings › Recording"));
         }
     }
 
@@ -2851,57 +2852,56 @@ impl App {
         self.sync_hotkeys();
         let Some(dialog) = &mut self.settings else { return };
         let recording = matches!(self.rec, RecState::Active { .. });
+        // The size of what is recorded, for how much a minute of it takes.
+        let source = self.preview.as_ref().and_then(Session::source_size);
         // Read before the dialog runs: Escape there ends the wait for a hotkey, and must not then
         // also close the dialog.
         let capturing = dialog.capturing.is_some();
         let mut decision = None;
         let response = egui::Modal::new(egui::Id::unique("settings"))
-            .frame(egui::Frame::new().fill(GREY7).stroke(Stroke::new(1.0, GREY4)).corner_radius(6).inner_margin(12))
+            .frame(dialog_frame())
             .show(ctx, |ui| {
-                ui.set_width(660.0);
+                ui.set_width(SETTINGS_WIDTH);
                 ui.label(title_text(ui, tr!("Ajustes", "Settings"), 17.0));
-                ui.add_space(8.0);
-                // Fixed body size: a modal has unbounded height, so nothing may grow to fill it.
-                let body = 300.0;
+                ui.add_space(10.0);
+                // Fixed body size: a modal has unbounded height, so nothing may grow to fill it. What
+                // does not fit (second hotkeys, a small window) scrolls.
+                let body = (ctx.content_rect().height() - 170.0).clamp(200.0, 424.0);
                 ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(vec2(130.0, body), Layout::top_down(Align::Min), |ui| {
-                        for (page, name) in [
-                            (SettingsPage::General, tr!("General", "General")),
-                            (SettingsPage::Output, tr!("Salida", "Output")),
-                            (SettingsPage::Audio, tr!("Audio", "Audio")),
-                            (SettingsPage::Video, tr!("Vídeo", "Video")),
-                            (SettingsPage::Hotkeys, tr!("Atajos", "Hotkeys")),
+                    ui.spacing_mut().item_spacing.x = 16.0;
+                    ui.allocate_ui_with_layout(vec2(144.0, body), Layout::top_down(Align::Min), |ui| {
+                        ui.set_min_size(vec2(144.0, body));
+                        for (page, icon, name) in [
+                            (SettingsPage::General, Icon::Sliders, tr!("General", "General")),
+                            (SettingsPage::Recording, Icon::Record, tr!("Grabación", "Recording")),
+                            (SettingsPage::Audio, Icon::Speaker, tr!("Audio", "Audio")),
+                            (SettingsPage::Hotkeys, Icon::Keyboard, tr!("Atajos", "Hotkeys")),
                         ] {
-                            let selected = dialog.page == page;
-                            let button = Button::new(name)
-                                .fill(if selected { PRIMARY } else { Color32::TRANSPARENT })
-                                .min_size(vec2(130.0, 28.0));
-                            if ui.add(button).clicked() {
+                            if page_button(ui, icon, name, dialog.page == page).clicked() {
                                 // A hotkey wait only makes sense on its own page.
                                 (dialog.page, dialog.capturing) = (page, None);
                             }
                         }
                     });
-                    let (line, _) = ui.allocate_exact_size(vec2(9.0, body), Sense::hover());
-                    ui.painter().vline(line.center().x, line.y_range(), Stroke::new(1.0, GREY4));
                     ui.allocate_ui_with_layout(vec2(ui.available_width(), body), Layout::top_down(Align::Min), |ui| {
-                        ui.set_min_height(body);
-                        if recording {
-                            ui.label(RichText::new(tr!("Detén la grabación y el búfer de repetición para cambiar estos ajustes.", "Stop recording and the replay buffer to change these settings.")).color(YELLOW));
-                            ui.add_space(6.0);
-                        }
-                        ui.add_enabled_ui(!recording, |ui| {
-                            settings_page(ui, dialog, &self.system_devices, &self.mic_devices, frame);
+                        egui::ScrollArea::vertical().id_salt(dialog.page as u8).auto_shrink([false, false]).max_height(body).show(ui, |ui| {
+                            if recording {
+                                ui.label(RichText::new(tr!("Detén la grabación y el búfer de repetición para cambiar estos ajustes.", "Stop recording and the replay buffer to change these settings.")).color(YELLOW));
+                                ui.add_space(8.0);
+                            }
+                            ui.add_enabled_ui(!recording, |ui| {
+                                settings_page(ui, dialog, &self.system_devices, &self.mic_devices, source, frame);
+                            });
                         });
                     });
                 });
-                ui.add_space(10.0);
+                ui.add_space(14.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(Button::new(tr!("Cancelar", "Cancel")).min_size(vec2(90.0, 26.0))).clicked() {
+                    if ui.add(Button::new(tr!("Cancelar", "Cancel")).min_size(vec2(92.0, 30.0))).clicked() {
                         decision = Some(false);
                     }
                     let ok = Button::new(RichText::new(tr!("Aceptar", "OK")).color(Color32::WHITE)).fill(PRIMARY);
-                    if ui.add(ok.min_size(vec2(90.0, 26.0))).clicked() {
+                    if ui.add(ok.min_size(vec2(92.0, 30.0))).clicked() {
                         decision = Some(true);
                     }
                     // The version, the same in every language, in the row's free space on the left,
@@ -2957,7 +2957,7 @@ impl App {
             return;
         }
         let response = egui::Modal::new(egui::Id::unique("exit"))
-            .frame(egui::Frame::new().fill(GREY7).stroke(Stroke::new(1.0, GREY4)).corner_radius(6).inner_margin(16))
+            .frame(dialog_frame())
             .show(ctx, |ui| {
                 ui.set_max_width(MAX_DIALOG_WIDTH);
                 ui.label(title_text(ui, tr!("¿Salir mientras se graba?", "Exit while recording?"), 17.0));
@@ -2965,12 +2965,12 @@ impl App {
                 ui.label(tr!("La grabación se detendrá y se guardará.", "The recording will be stopped and saved."));
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    if ui.add(Button::new(tr!("Salir", "Exit")).min_size(vec2(90.0, 26.0))).clicked() {
+                    if ui.add(Button::new(tr!("Salir", "Exit")).min_size(vec2(92.0, 30.0))).clicked() {
                         self.exit_confirmed = true;
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     let stay = Button::new(RichText::new(tr!("Seguir grabando", "Keep Recording")).color(Color32::WHITE)).fill(PRIMARY);
-                    if ui.add(stay.min_size(vec2(90.0, 26.0))).clicked() {
+                    if ui.add(stay.min_size(vec2(92.0, 30.0))).clicked() {
                         ui.close();
                     }
                 });
@@ -2989,7 +2989,7 @@ impl App {
         let mut skip = false;
         let mut start = None;
         let response = egui::Modal::new(egui::Id::unique("update"))
-            .frame(egui::Frame::new().fill(GREY7).stroke(Stroke::new(1.0, GREY4)).corner_radius(6).inner_margin(16))
+            .frame(dialog_frame())
             .show(ctx, |ui| {
                 // Long texts (an error from Windows) wrap instead of widening the dialog.
                 ui.set_max_width(MAX_DIALOG_WIDTH);
@@ -3016,18 +3016,18 @@ impl App {
                 // The buttons, the widest row, set the dialog's width (it differs by language).
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(!downloading, |ui| {
-                        if ui.add(Button::new(tr!("No recordar", "Don't remind me")).min_size(vec2(0.0, 26.0))).clicked() {
+                        if ui.add(Button::new(tr!("No recordar", "Don't remind me")).min_size(vec2(0.0, 30.0))).clicked() {
                             skip = true;
                             ui.close();
                         }
-                        if ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(90.0, 26.0))).clicked() {
+                        if ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0))).clicked() {
                             ui.close();
                         }
                     });
                     match installer.filter(|_| !matches!(self.updating, Updating::Failed(_))) {
                         Some(installer) => {
                             let text = if downloading { tr!("Descargando…", "Downloading…") } else { tr!("Actualizar ahora", "Update now") };
-                            let button = Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY).min_size(vec2(90.0, 26.0));
+                            let button = Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY).min_size(vec2(92.0, 30.0));
                             let mut response = ui.add_enabled(!downloading && !busy, button);
                             if busy {
                                 response = response.on_disabled_hover_text(tr!(
@@ -3039,7 +3039,7 @@ impl App {
                                 start = Some(installer.clone());
                             }
                             // For whoever prefers to download it themselves.
-                            let web = ui.add_enabled(!downloading, Button::new(tr!("Web", "Web")).min_size(vec2(0.0, 26.0)));
+                            let web = ui.add_enabled(!downloading, Button::new(tr!("Web", "Web")).min_size(vec2(0.0, 30.0)));
                             if web.on_hover_text(update::download_page()).clicked() {
                                 open_url(update::download_page());
                                 ui.close();
@@ -3047,7 +3047,7 @@ impl App {
                         }
                         None => {
                             let download = Button::new(RichText::new(tr!("Descargar", "Download")).color(Color32::WHITE)).fill(PRIMARY);
-                            if ui.add(download.min_size(vec2(90.0, 26.0))).on_hover_text(update::download_page()).clicked() {
+                            if ui.add(download.min_size(vec2(92.0, 30.0))).on_hover_text(update::download_page()).clicked() {
                                 open_url(update::download_page());
                                 ui.close();
                             }
@@ -3089,130 +3089,116 @@ fn file_dialog(frame: &eframe::Frame) -> rfd::FileDialog {
     if cfg!(windows) { dialog.set_parent(frame) } else { dialog }
 }
 
-fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Device], mic: &[Device], frame: &eframe::Frame) {
+fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Device], mic: &[Device], source: Option<(u32, u32)>, frame: &eframe::Frame) {
     let SettingsDialog { draft: c, page, capturing } = dialog;
-    let grid = |id: &str| egui::Grid::new(id).num_columns(2).spacing([16.0, 10.0]);
+    ui.spacing_mut().interact_size.y = 28.0;
     match page {
         SettingsPage::General => {
-            group_title(ui, tr!("General", "General"));
-            grid("general").show(ui, |ui| {
-                ui.label(tr!("Idioma", "Language"));
-                let options: Vec<_> = std::iter::once(None).chain(Language::ALL.map(Some)).collect();
-                // Japanese and Chinese names are boxes unless a font for them is loaded.
-                let body = egui::TextStyle::Body.resolve(ui.style());
-                let names = Language::ALL.map(|l| {
-                    if ui.ctx().fonts_mut(|f| f.has_glyphs(&body, l.name())) { l.name() } else { l.english_name() }
+            card(ui, tr!("General", "General"), |ui| {
+                setting(ui, tr!("Idioma", "Language"), "", |ui| {
+                    let options: Vec<_> = std::iter::once(None).chain(Language::ALL.map(Some)).collect();
+                    // Japanese and Chinese names are boxes unless a font for them is loaded.
+                    let body = egui::TextStyle::Body.resolve(ui.style());
+                    let names = Language::ALL.map(|l| {
+                        if ui.ctx().fonts_mut(|f| f.has_glyphs(&body, l.name())) { l.name() } else { l.english_name() }
+                    });
+                    let name = |l: Option<Language>| match l {
+                        None => tr!("Automático (idioma del sistema)", "Automatic (system language)").to_owned(),
+                        Some(l) => names[Language::ALL.iter().position(|&a| a == l).unwrap_or_default()].to_owned(),
+                    };
+                    combo(ui, "language", &mut c.language, &options, name, 250.0);
                 });
-                let name = |l: Option<Language>| match l {
-                    None => tr!("Automático (idioma del sistema)", "Automatic (system language)").to_owned(),
-                    Some(l) => names[Language::ALL.iter().position(|&a| a == l).unwrap_or_default()].to_owned(),
-                };
-                combo(ui, "language", &mut c.language, &options, name, 260.0);
-                ui.end_row();
                 // The taskbar button can be taken away only there.
                 if cfg!(windows) {
-                    ui.label(tr!("Bandeja del sistema", "System Tray"));
-                    ui.checkbox(&mut c.minimize_to_tray, tr!("Minimizar a la bandeja del sistema", "Minimize to the system tray"));
-                    ui.end_row();
+                    setting_switch(ui, tr!("Minimizar a la bandeja del sistema", "Minimize to the system tray"), "", &mut c.minimize_to_tray);
                 }
-                ui.label(tr!("Notificaciones", "Notifications"));
-                ui.checkbox(&mut c.notifications, tr!("Mostrar notificaciones", "Show notifications"));
-                ui.end_row();
-                if capture::can_copy_pictures() {
-                    ui.label(tr!("Capturas de pantalla", "Screenshots"));
-                    ui.checkbox(&mut c.copy_screenshots, tr!("Copiarlas también al portapapeles", "Also copy them to the clipboard"));
-                    ui.end_row();
-                }
-                // Neither applies on Linux: the Flatpak has no network access, and Wayland
-                // cannot keep a window out of screen captures.
+                setting_switch(ui, tr!("Mostrar notificaciones", "Show notifications"), "", &mut c.notifications);
+                // Not on Linux: the Flatpak has no network access.
                 if cfg!(windows) {
-                    ui.label(tr!("Actualizaciones", "Updates"));
-                    ui.checkbox(&mut c.check_updates, tr!("Buscar versiones nuevas al iniciar", "Check for new versions at startup"));
-                    ui.end_row();
-                    ui.label(tr!("Captura", "Capture"));
-                    ui.checkbox(&mut c.hide_from_capture, tr!("Ocultar Obs Lite de la captura de pantalla", "Hide Obs Lite from screen capture"));
-                    ui.end_row();
+                    setting_switch(ui, tr!("Buscar versiones nuevas al iniciar", "Check for new versions at startup"), "", &mut c.check_updates);
                 }
             });
+            card(ui, tr!("Capturas y vista previa", "Screenshots and Preview"), |ui| {
+                if capture::can_copy_pictures() {
+                    let copy = tr!("Copiar las capturas de pantalla al portapapeles", "Copy screenshots to the clipboard");
+                    setting_switch(ui, copy, tr!("Además de guardarlas", "Besides saving them"), &mut c.copy_screenshots);
+                }
+                // Wayland cannot keep a window out of screen captures.
+                if cfg!(windows) {
+                    setting_switch(ui, tr!("Ocultar Obs Lite de la captura de pantalla", "Hide Obs Lite from screen capture"), "", &mut c.hide_from_capture);
+                }
+                let cost = tr!("Más FPS gastan más CPU. La grabación no cambia.", "More FPS use more CPU. The recording does not change.");
+                setting(ui, tr!("FPS de la vista previa", "Preview FPS"), cost, |ui| {
+                    combo(ui, "preview_fps", &mut c.preview_fps, &[5, 10, 15, 30], |f| f.to_string(), 90.0);
+                });
+            });
         }
-        SettingsPage::Output => {
-            group_title(ui, tr!("Grabación", "Recording"));
-            grid("output").show(ui, |ui| {
-                ui.label(tr!("Ruta de grabación", "Recording Path"));
-                ui.horizontal(|ui| {
+        SettingsPage::Recording => {
+            let rate = source.map(|source| Rate::new(c, source));
+            card(ui, tr!("Grabación", "Recording"), |ui| {
+                setting(ui, tr!("Ruta de grabación", "Recording Path"), "", |ui| {
                     let shown = crate::platform::sys::display_path(&c.output_dir);
                     let mut path = shown.display().to_string();
                     // A folder granted through the folder picker (in the Linux sandbox) shows
                     // where it really is, which cannot be typed back in: only Browse changes it.
                     let editable = shown == c.output_dir;
-                    let browse = tr!("Examinar", "Browse");
-                    let width = fit(ui, 290.0, button_width(ui, browse));
-                    let field = egui::TextEdit::singleline(&mut path).desired_width(width).interactive(editable);
-                    if ui.add(field).changed() {
-                        c.output_dir = PathBuf::from(path);
-                    }
-                    if ui.button(browse).clicked()
+                    if ui.button(tr!("Examinar", "Browse")).clicked()
                         && let Some(dir) = file_dialog(frame).set_directory(&c.output_dir).pick_folder()
                     {
                         c.output_dir = dir;
                     }
+                    let field = egui::TextEdit::singleline(&mut path).desired_width(fit(ui, 230.0, 100.0)).margin(Margin::symmetric(8, 5)).interactive(editable);
+                    if ui.add(field).on_hover_text(shown.display().to_string()).changed() {
+                        c.output_dir = PathBuf::from(path);
+                    }
                 });
-                ui.end_row();
-                ui.label(tr!("Calidad de grabación", "Recording Quality"));
-                combo(ui, "quality", &mut c.quality, &Quality::ALL, |q| q.label().into(), 360.0);
-                ui.end_row();
-                ui.label(tr!("Formato de grabación", "Recording Format"));
-                ui.label("MP4");
-                ui.end_row();
-                ui.label(tr!("Codificador", "Encoder"));
-                ui.label(tr!("H.264 por hardware (por software si la GPU no tiene)", "Hardware H.264 (software if the GPU has none)"));
-                ui.end_row();
-                ui.label(tr!("Pistas de audio", "Audio Tracks"));
-                ui.checkbox(&mut c.separate_audio_tracks, tr!("Cada fuente en su pista, además de la mezcla", "Each source on its own track, plus the mix"))
-                    .on_hover_text(tr!(
-                        "Para editar después: el audio del escritorio, el micrófono y la aplicación, los que estén en uso, cada una con su volumen, y la mezcla como última pista, que es la que suena en los reproductores.",
-                        "For editing later: desktop audio, the microphone and the application, those in use, each at its volume, and the mix as the last track, which is what players play."
-                    ));
-                ui.end_row();
+                setting(ui, tr!("Resolución", "Resolution"), "", |ui| {
+                    combo(ui, "res", &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 90.0);
+                });
+                setting(ui, "FPS", "", |ui| {
+                    combo(ui, "fps", &mut c.fps, &[30, 60, 120], |f| f.to_string(), 90.0);
+                });
+                let size = tr!("Lo que ocupa cada minuto si se mueve mucho", "What each minute takes with a lot of motion");
+                setting(ui, tr!("Calidad", "Quality"), if rate.is_some() { size } else { "" }, |ui| {
+                    let label = |q: Quality| match &rate {
+                        Some(rate) => format!("{}  ·  {}/min", q.label(), size_text(rate.bytes(q, 60))),
+                        None => q.label().to_owned(),
+                    };
+                    combo(ui, "quality", &mut c.quality, &Quality::ALL, label, 210.0);
+                });
+                setting(ui, tr!("Formato de grabación", "Recording Format"), tr!("H.264 por hardware (por software si la GPU no tiene)", "Hardware H.264 (software if the GPU has none)"), |ui| {
+                    ui.label(RichText::new("MP4").color(TEXT_SOFT));
+                });
+                let tracks = tr!("Cada fuente en su pista, además de la mezcla", "Each source on its own track, plus the mix");
+                setting_switch(ui, tr!("Pistas de audio separadas", "Separate Audio Tracks"), tracks, &mut c.separate_audio_tracks).on_hover_text(tr!(
+                    "Para editar después: el audio del escritorio, el micrófono y la aplicación, los que estén en uso, cada una con su volumen, y la mezcla como última pista, que es la que suena en los reproductores.",
+                    "For editing later: desktop audio, the microphone and the application, those in use, each at its volume, and the mix as the last track, which is what players play."
+                ));
             });
-            ui.add_space(8.0);
-            group_title(ui, tr!("Búfer de repetición", "Replay Buffer"));
-            grid("replay").show(ui, |ui| {
-                ui.label(tr!("Tiempo máximo de repetición", "Maximum Replay Time"));
-                ui.add(egui::DragValue::new(&mut c.replay_seconds).range(5..=600).suffix(" s"));
-                ui.end_row();
+            card(ui, tr!("Búfer de repetición", "Replay Buffer"), |ui| {
+                let memory = rate.map(|rate| tr!("Usa hasta unos {} de memoria", "Uses up to about {} of memory", size_text(rate.bytes(c.quality, c.replay_seconds.into()))));
+                setting(ui, tr!("Tiempo máximo de repetición", "Maximum Replay Time"), &memory.unwrap_or_default(), |ui| {
+                    // Right to left: a click on either end steps it, and it can also be typed or dragged.
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let range = 5..=600;
+                    if ui.add(Button::new("+").min_size(vec2(28.0, 28.0))).clicked() {
+                        c.replay_seconds = (c.replay_seconds / 5 * 5 + 5).min(*range.end());
+                    }
+                    ui.add_sized([70.0, 28.0], egui::DragValue::new(&mut c.replay_seconds).range(range.clone()).suffix(" s"));
+                    if ui.add(Button::new("−").min_size(vec2(28.0, 28.0))).clicked() {
+                        c.replay_seconds = (c.replay_seconds.div_ceil(5) * 5).saturating_sub(5).max(*range.start());
+                    }
+                });
             });
         }
         SettingsPage::Audio => {
-            group_title(ui, tr!("Dispositivos de audio globales", "Global Audio Devices"));
-            grid("audio").show(ui, |ui| {
-                ui.label(tr!("Audio del escritorio", "Desktop Audio"));
-                device_combo(ui, "sysdev", &mut c.system_audio, &mut c.system_device, system);
-                ui.end_row();
-                ui.label(microphone());
-                device_combo(ui, "micdev", &mut c.mic, &mut c.mic_device, mic);
-                ui.end_row();
-                ui.label("");
-                ui.checkbox(&mut c.mic_denoise, tr!("Supresión de ruido del micrófono (RNNoise)", "Microphone noise suppression (RNNoise)"));
-                ui.end_row();
-            });
-        }
-        SettingsPage::Video => {
-            group_title(ui, tr!("Vídeo", "Video"));
-            grid("video").show(ui, |ui| {
-                ui.label(tr!("Resolución de salida (Escalada)", "Output (Scaled) Resolution"));
-                combo(ui, "res", &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 200.0);
-                ui.end_row();
-                ui.label(tr!("Valores comunes de FPS", "Common FPS Values"));
-                combo(ui, "fps", &mut c.fps, &[30, 60, 120], |f| f.to_string(), 200.0);
-                ui.end_row();
-                ui.label(tr!("FPS de la vista previa", "Preview FPS"));
-                combo(ui, "preview_fps", &mut c.preview_fps, &[5, 10, 15, 30], |f| f.to_string(), 200.0);
-                ui.end_row();
+            card(ui, tr!("Dispositivos de audio", "Audio Devices"), |ui| {
+                setting(ui, tr!("Audio del escritorio", "Desktop Audio"), "", |ui| device_combo(ui, "sysdev", &mut c.system_audio, &mut c.system_device, system));
+                setting(ui, microphone(), "", |ui| device_combo(ui, "micdev", &mut c.mic, &mut c.mic_device, mic));
+                setting_switch(ui, tr!("Supresión de ruido del micrófono (RNNoise)", "Microphone noise suppression (RNNoise)"), "", &mut c.mic_denoise);
             });
         }
         SettingsPage::Hotkeys => {
-            group_title(ui, tr!("Atajos globales", "Global Hotkeys"));
             let mut slots = c.hotkeys.slots_mut();
             // A second combination moves up when the first is cleared, or taken by another action.
             for (i, [first, second]) in slots.iter_mut().enumerate() {
@@ -3220,7 +3206,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     **first = second.take();
                 }
             }
-            grid("hotkeys").show(ui, |ui| {
+            card(ui, tr!("Atajos globales", "Global Hotkeys"), |ui| {
                 let (mut firsts, mut seconds) = (Vec::new(), Vec::new());
                 let mut set = None;
                 // Rows 0 to 6 are the first combinations, 7 to 13 the second ones.
@@ -3230,21 +3216,23 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     let alone = matches!(action, Action::Talk(..));
                     let more = i + HOTKEY_ACTIONS;
                     let shown = second.is_some() || *capturing == Some(more);
-                    ui.label(name);
-                    let (now_set, add) = hotkey_field(ui, i, first, capturing, alone, first.is_some() && !shown);
-                    if now_set {
-                        set = Some(i);
-                    }
+                    let mut add = false;
+                    setting(ui, name, "", |ui| {
+                        let now_set;
+                        (now_set, add) = hotkey_field(ui, i, first, capturing, alone, first.is_some() && !shown);
+                        if now_set {
+                            set = Some(i);
+                        }
+                    });
                     if add {
                         wait_for_key(ui, capturing, more);
                     }
-                    ui.end_row();
                     if shown || add {
-                        ui.label("");
-                        if hotkey_field(ui, more, second, capturing, alone, false).0 {
-                            set = Some(more);
-                        }
-                        ui.end_row();
+                        setting(ui, "", "", |ui| {
+                            if hotkey_field(ui, more, second, capturing, alone, false).0 {
+                                set = Some(more);
+                            }
+                        });
                     }
                     firsts.push(first);
                     seconds.push(second);
@@ -3254,7 +3242,6 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     take_from_others(&mut slots, row);
                 }
             });
-            ui.add_space(6.0);
             ui.label(RichText::new(tr!("Funcionan aunque Obs Lite esté minimizado o en segundo plano.", "They work even when Obs Lite is minimized or in the background.")).small().color(TEXT_MUTED));
             #[cfg(target_os = "linux")]
             ui.label(
@@ -3833,9 +3820,120 @@ fn clickable_text(ui: &mut egui::Ui, label: egui::Label) -> egui::Response {
     ui.add(label.selectable(false).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn group_title(ui: &mut egui::Ui, title: &str) {
-    ui.label(title_text(ui, title, 14.0));
-    ui.add_space(4.0);
+/// The frame of the window's dialogs.
+fn dialog_frame() -> egui::Frame {
+    egui::Frame::new().fill(GREY7).stroke(Stroke::new(1.0, GREY4)).corner_radius(10).inner_margin(18)
+}
+
+/// One of the pages of Settings, on their list.
+fn page_button(ui: &mut egui::Ui, icon: Icon, name: &str, selected: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
+    let painter = ui.painter();
+    let fill = if selected { PRIMARY } else if response.hovered() { DOCK } else { Color32::TRANSPARENT };
+    painter.rect_filled(rect, CORNER, fill);
+    focus_ring(painter, rect, &response);
+    paint_icon(painter, icon, pos2(rect.left() + 19.0, rect.center().y), 7.0, TEXT_LIGHT);
+    let galley = fitted(ui, name, [13.5, 12.5, 11.5], rect.width() - 44.0, Color32::WHITE);
+    painter.galley(pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0), galley, Color32::WHITE);
+    response
+}
+
+/// A group of settings: its title, and its rows together on a lighter ground.
+fn card(ui: &mut egui::Ui, title: &str, rows: impl FnOnce(&mut egui::Ui)) {
+    ui.label(title_text(ui, title, 13.0).color(TEXT_SOFT));
+    ui.add_space(2.0);
+    egui::Frame::new().fill(DOCK).corner_radius(CORNER).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 0.0;
+        rows(ui);
+    });
+    ui.add_space(10.0);
+}
+
+/// How far the rows of a `card` stay from its sides.
+const ROW_MARGIN: f32 = 14.0;
+
+fn row_height(hint: &str) -> f32 {
+    if hint.is_empty() { 44.0 } else { 52.0 }
+}
+
+/// The line between a row of a `card` and the one above it.
+fn row_line(ui: &egui::Ui) {
+    if ui.min_rect().height() > 0.0 {
+        let y = ui.cursor().top();
+        ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0, GREY7));
+    }
+}
+
+/// A row of a `card`: `control` at its right, laid out from there, and `name` in the room left, with
+/// `hint` below. A row without a name goes on with the one above.
+fn setting(ui: &mut egui::Ui, name: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
+    if !name.is_empty() {
+        row_line(ui);
+    }
+    let size = vec2(ui.available_width(), if name.is_empty() { 34.0 } else { row_height(hint) });
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let inner = rect.shrink2(vec2(ROW_MARGIN, 0.0));
+    let place = egui::UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(if name.is_empty() { Align::Min } else { Align::Center }));
+    let mut place = ui.new_child(place);
+    place.spacing_mut().item_spacing.x = 8.0;
+    control(&mut place);
+    row_text(ui, inner.left_center(), place.min_rect().left() - 12.0 - inner.left(), name, hint);
+}
+
+/// A setting that is on or off: the whole row turns it.
+fn setting_switch(ui: &mut egui::Ui, name: &str, hint: &str, on: &mut bool) -> egui::Response {
+    row_line(ui);
+    let (rect, mut response) = ui.allocate_exact_size(vec2(ui.available_width(), row_height(hint)), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let enabled = ui.is_enabled();
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, enabled, *on, name));
+    let inner = rect.shrink2(vec2(ROW_MARGIN, 0.0));
+    let switch = Rect::from_center_size(pos2(inner.right() - SWITCH.x / 2.0, rect.center().y), SWITCH);
+    if response.hovered() {
+        ui.painter().rect_filled(rect.shrink(3.0), CORNER - 2.0, CARD);
+    }
+    focus_ring(ui.painter(), rect.shrink(2.0), &response);
+    paint_switch(ui, response.id, switch, *on, enabled);
+    row_text(ui, inner.left_center(), switch.left() - 12.0 - inner.left(), name, hint);
+    response
+}
+
+fn row_text(ui: &egui::Ui, left: egui::Pos2, room: f32, name: &str, hint: &str) {
+    if hint.is_empty() {
+        let galley = fitted(ui, name, [13.5, 12.5, 11.5], room, Color32::WHITE);
+        ui.painter().galley(pos2(left.x, left.y - galley.size().y / 2.0), galley, Color32::WHITE);
+    } else {
+        two_lines(ui, left, room, name, hint, TEXT_MUTED);
+    }
+}
+
+/// How much data a recording with some settings makes, to say it beside them.
+struct Rate {
+    size: (u32, u32),
+    fps: u32,
+}
+
+impl Rate {
+    /// For what `c` records of a source of `source` pixels.
+    fn new(c: &Config, source: (u32, u32)) -> Self {
+        let area = match c.region.and_then(|r| r.fit(source)) {
+            Some(region) => (region.width, region.height),
+            None => crate::config::canvas_size(c.stretch_16_9, source),
+        };
+        let size = c.resolution.apply(area);
+        Self { size, fps: crate::config::fitting_fps(c.fps, size) }
+    }
+
+    /// In `seconds`, with sound (192 kbit/s). It is an average the encoder keeps to: less is needed
+    /// for a picture that hardly moves.
+    fn bytes(&self, quality: Quality, seconds: u64) -> u64 {
+        (u64::from(quality.bitrate(self.size.0, self.size.1, self.fps)) + 192_000) * seconds / 8
+    }
 }
 
 /// A title, in the semibold title font once the fonts are loaded.
@@ -3931,6 +4029,7 @@ enum Icon {
     Photo,
     Folder,
     Sliders,
+    Keyboard,
 }
 
 /// Draws an icon centred on `c`; drawn with shapes because the bundled fonts lack these glyphs.
@@ -4014,6 +4113,13 @@ fn paint_icon(painter: &egui::Painter, icon: Icon, c: egui::Pos2, s: f32, color:
             let body = pixel_rect(painter, c, s, [-1.0, -0.5, 1.0, 0.8]);
             painter.rect_stroke(body, 1.5, line, egui::StrokeKind::Inside);
             painter.rect_filled(pixel_rect(painter, c, s, [-1.0, -0.8, -0.1, -0.4]), CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 }, color);
+        }
+        Icon::Keyboard => {
+            painter.rect_stroke(pixel_rect(painter, c, s, [-1.0, -0.65, 1.0, 0.65]), 1.5, Stroke::new(1.3, color), egui::StrokeKind::Inside);
+            for x in [-0.6, -0.15, 0.3] {
+                painter.rect_filled(pixel_rect(painter, c, s, [x, -0.3, x + 0.25, -0.08]), 0.0, color);
+            }
+            painter.rect_filled(pixel_rect(painter, c, s, [-0.5, 0.12, 0.5, 0.34]), 0.0, color);
         }
         // Two sliders.
         Icon::Sliders => {
@@ -4243,12 +4349,6 @@ fn fit(ui: &egui::Ui, wanted: f32, then: f32) -> f32 {
     wanted.min(room).max(0.0)
 }
 
-/// How wide a button with `text` is.
-fn button_width(ui: &egui::Ui, text: &str) -> f32 {
-    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
-    galley.size().x + 2.0 * ui.spacing().button_padding.x
-}
-
 /// OBS-style device picker: "(Por defecto)", "Deshabilitado" or a specific device.
 fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Option<String>, devices: &[Device]) {
     let default = tr!("(Por defecto)", "Default");
@@ -4261,7 +4361,7 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
             .and_then(|id| devices.iter().find(|d| &d.id == id))
             .map_or(default.to_owned(), |d| d.name.clone())
     };
-    ComboBox::from_id_salt(id).width(fit(ui, 330.0, 0.0)).truncate().selected_text(current).show_ui(ui, |ui| {
+    ComboBox::from_id_salt(id).width(fit(ui, 270.0, 0.0)).truncate().selected_text(current).show_ui(ui, |ui| {
         if ui.selectable_label(*enabled && device.is_none(), default).clicked() {
             (*enabled, *device) = (true, None);
         }
@@ -4340,6 +4440,8 @@ fn apply_theme(ctx: &egui::Context) {
         w.corner_radius = CornerRadius::same(4);
         w.fg_stroke = Stroke::new(1.0, Color32::WHITE);
     }
+    // Checkboxes, which would hardly stand out in a menu.
+    v.widgets.inactive.bg_fill = GREY1;
     v.widgets.inactive.bg_stroke = Stroke::NONE;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, GREY1);
     v.widgets.active.bg_stroke = Stroke::new(1.0, PRIMARY);
@@ -4360,7 +4462,7 @@ fn hotkey_hint(first: &Option<String>, second: &Option<String>) -> String {
     if set.is_empty() { String::new() } else { format!("({})", set.join(", ")) }
 }
 
-/// OBS-style hotkey field: click it, then press the combination; Escape cancels, × clears, and
+/// A hotkey: click its field, then press the combination; Escape cancels, × clears, and
 /// `add` shows a + that asks for a second combination. Whether a new combination was just set,
 /// and whether + was clicked.
 /// `alone`: a key that can be a hotkey by itself (Ctrl, Alt, Shift, Caps Lock), pressed and let go
@@ -4368,35 +4470,26 @@ fn hotkey_hint(first: &Option<String>, second: &Option<String>) -> String {
 fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool, add: bool) -> (bool, bool) {
     let mut set = false;
     let mut added = false;
-    ui.horizontal(|ui| {
+    // Right to left: the field in the same place in every row, then × and +.
+    {
         let waiting = *capturing == Some(row);
         let waited_on = egui::Id::unique(KEYS_WAITED_ON);
         if !waiting && ui.data(|d| d.get_temp::<KeyWait>(waited_on)).is_some_and(|wait| wait.row == row) {
             ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
         }
-        let text = if waiting {
-            tr!("Pulsa una combinación…", "Press a combination…").to_owned()
-        } else {
-            slot.clone().unwrap_or_else(|| tr!("(ninguno)", "(none)").to_owned())
-        };
-        // Narrow buttons, so that × and + fit beside the longest names.
-        ui.spacing_mut().button_padding.x = 5.0;
-        // A rare very long combination still shows whole, the dialog growing for it. Room is
-        // kept for + in every row, so the fields line up.
-        let buttons = button_width(ui, "×") + ui.spacing().item_spacing.x + button_width(ui, "+");
-        let width = fit(ui, 220.0, buttons);
-        let button = Button::new(RichText::new(text).monospace()).min_size(vec2(width, 24.0));
-        if ui.add(button.fill(if waiting { PRIMARY } else { GREY4 })).clicked() {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if key_button(ui, slot.as_deref(), waiting).clicked() {
             wait_for_key(ui, capturing, row);
         }
-        if ui.add_enabled(slot.is_some(), Button::new("×")).on_hover_text(tr!("Quitar", "Clear")).clicked() {
+        let small = |text| Button::new(text).fill(Color32::TRANSPARENT).min_size(vec2(26.0, 28.0));
+        if slot.is_some() && ui.add(small("×")).on_hover_text(tr!("Quitar", "Clear")).clicked() {
             *slot = None;
             if waiting {
                 *capturing = None;
                 ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
             }
         }
-        if add && ui.button("+").on_hover_text(tr!("Añadir otra combinación", "Add another combination")).clicked() {
+        if add && ui.add(small("+")).on_hover_text(tr!("Añadir otra combinación", "Add another combination")).clicked() {
             added = true;
         }
         if waiting && *capturing == Some(row) {
@@ -4429,8 +4522,46 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                 *capturing = None;
             }
         }
-    });
+    }
     (set, added)
+}
+
+/// The field of a hotkey: its keys, each drawn as one, or what to do.
+fn key_button(ui: &mut egui::Ui, keys: Option<&str>, waiting: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(200.0, 30.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, keys.unwrap_or(tr!("Asignar", "Set"))));
+    let painter = ui.painter();
+    painter.rect_filled(rect, CORNER, button_fill(if waiting { PRIMARY } else { CARD }, &response));
+    focus_ring(painter, rect, &response);
+    let centered = |text: &str, color| {
+        let galley = fitted(ui, text, [12.5, 11.5, 10.5], rect.width() - 12.0, color);
+        painter.galley(rect.center() - galley.size() / 2.0, galley, color);
+    };
+    if waiting {
+        centered(tr!("Pulsa una combinación…", "Press a combination…"), Color32::WHITE);
+        return response;
+    }
+    let Some(keys) = keys else {
+        centered(tr!("Asignar", "Set"), TEXT_SOFT);
+        return response;
+    };
+    const PADDING: f32 = 7.0;
+    const GAP: f32 = 4.0;
+    let caps: Vec<_> = keys.split('+').map(|key| fitted(ui, key, [12.0], f32::INFINITY, Color32::WHITE)).collect();
+    let width = caps.iter().map(|cap| cap.size().x + 2.0 * PADDING + GAP).sum::<f32>() - GAP;
+    if width > rect.width() - 8.0 {
+        centered(keys, Color32::WHITE);
+        return response;
+    }
+    let mut x = rect.center().x - width / 2.0;
+    for cap in caps {
+        let key = Rect::from_min_size(pos2(x, rect.center().y - 10.0), vec2(cap.size().x + 2.0 * PADDING, 20.0));
+        painter.rect_filled(key.translate(vec2(0.0, 1.5)), 4.0, GREY8);
+        painter.rect_filled(key, 4.0, GREY1);
+        painter.galley(key.center() - cap.size() / 2.0, cap, Color32::WHITE);
+        x = key.right() + GAP;
+    }
+    response
 }
 
 /// Where the waiting hotkey field keeps its `KeyWait`.
@@ -5926,7 +6057,7 @@ mod tests {
     #[test]
     fn the_settings_dialog_keeps_its_width_on_every_page_in_every_language() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let pages = [SettingsPage::General, SettingsPage::Output, SettingsPage::Audio, SettingsPage::Video, SettingsPage::Hotkeys];
+        let pages = [SettingsPage::General, SettingsPage::Recording, SettingsPage::Audio, SettingsPage::Hotkeys];
         // The Hotkeys page also while its first and last rows wait for a key, and while a second
         // combination is being added (row 13: push-to-talk's).
         let cases = pages.map(|page| (page, None)).into_iter().chain([(SettingsPage::Hotkeys, Some(0)), (SettingsPage::Hotkeys, Some(6)), (SettingsPage::Hotkeys, Some(13))]);

@@ -189,7 +189,7 @@
   "faq7_q": "O que acontece se meu PC travar durante a gravação?",
   "faq7_a": "A gravação é mantida. O Obs Lite escreve o MP4 em pequenos fragmentos, então, após uma falha ou uma queda de energia, o arquivo tem tudo menos a última fração de segundo, e na próxima vez que o Obs Lite abrir ele o transforma em um MP4 normal.",
   "faq8_q": "Onde minhas gravações são salvas?",
-  "faq8_a": "Na sua pasta <em>Vídeos</em>, como arquivos MP4 com o nome da hora em que a gravação começou (por exemplo <span class='mono'>2026-10-16 13-45-02.mp4</span>). Você pode mudar a pasta em <em>Configurações › Saída</em>.",
+  "faq8_a": "Na sua pasta <em>Vídeos</em>, como arquivos MP4 com o nome da hora em que a gravação começou (por exemplo <span class='mono'>2026-10-16 13-45-02.mp4</span>). Você pode mudar a pasta em <em>Configurações</em>.",
   "faq9_q": "O Obs Lite coleta algum dado?",
   "faq9_a": "Não. No Windows, ele só pergunta ao GitHub, ao iniciar, se há uma versão mais nova, e você pode desativar isso em <em>Configurações › Geral</em>. O Flatpak para Linux não tem nenhum acesso à rede.",
   "faq10_q": "Funciona no Windows 10?",

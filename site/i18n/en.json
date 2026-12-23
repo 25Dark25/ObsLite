@@ -189,7 +189,7 @@
   "faq7_q": "What happens if my PC crashes while recording?",
   "faq7_a": "The recording is kept. Obs Lite writes the MP4 in small fragments, so after a crash or a power cut the file has everything but the last fraction of a second, and the next time Obs Lite starts it turns it into a regular MP4.",
   "faq8_q": "Where are my recordings saved?",
-  "faq8_a": "In your <em>Videos</em> folder, as MP4 files named after the time the recording started (for example <span class='mono'>2026-10-16 13-45-02.mp4</span>). You can change the folder in <em>Settings › Output</em>.",
+  "faq8_a": "In your <em>Videos</em> folder, as MP4 files named after the time the recording started (for example <span class='mono'>2026-10-16 13-45-02.mp4</span>). You can change the folder in <em>Settings</em>.",
   "faq9_q": "Does Obs Lite collect any data?",
   "faq9_a": "No. On Windows it only asks GitHub at start-up whether there is a newer version, and you can turn that off in <em>Settings › General</em>. The Linux Flatpak has no network access at all.",
   "faq10_q": "Does it work on Windows 10?",

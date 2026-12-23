@@ -189,7 +189,7 @@
   "faq7_q": "¿Qué pasa si mi PC se cuelga mientras grabo?",
   "faq7_a": "La grabación se conserva. Obs Lite escribe el MP4 en fragmentos pequeños, así que tras un cuelgue o un corte de luz el archivo tiene todo menos la última fracción de segundo, y la próxima vez que abres Obs Lite lo convierte en un MP4 normal.",
   "faq8_q": "¿Dónde se guardan mis grabaciones?",
-  "faq8_a": "En tu carpeta <em>Vídeos</em>, como archivos MP4 con la hora de inicio como nombre (por ejemplo <span class='mono'>2026-10-16 13-45-02.mp4</span>). Puedes cambiar la carpeta en <em>Ajustes › Salida</em>.",
+  "faq8_a": "En tu carpeta <em>Vídeos</em>, como archivos MP4 con la hora de inicio como nombre (por ejemplo <span class='mono'>2026-10-16 13-45-02.mp4</span>). Puedes cambiar la carpeta en <em>Ajustes</em>.",
   "faq9_q": "¿Obs Lite recoge algún dato?",
   "faq9_a": "No. En Windows solo pregunta a GitHub al arrancar si hay una versión nueva, y puedes desactivarlo en <em>Ajustes › General</em>. El Flatpak de Linux no tiene ningún acceso a la red.",
   "faq10_q": "¿Funciona en Windows 10?",

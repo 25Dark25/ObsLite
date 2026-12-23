@@ -5,7 +5,7 @@
 
 Lightweight screen recorder for Windows and Linux (macOS experimental), a small alternative to OBS
 Studio for recording: on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled
-browser. The interface follows OBS Studio, so OBS users find everything where they expect it.
+browser. The interface has the layout of OBS Studio, so OBS users find their way around it at once.
 
 On Windows, recording 1080p60 with audio takes about 200 MB of memory and 1.5 % of the CPU
 ([how it was measured](#resource-use)).
@@ -153,16 +153,16 @@ core, as the website gives it, it is 3.2 % (Obs Lite) and 15.7 % (OBS Studio) id
 
 ## Interface
 
-Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in the system's language
+The layout of OBS Studio, its dark *Yami* palette and most of its wording, in the system's language
 (change it in *Settings › General*):
 
-- **Preview** on top, with a red frame while recording, yellow while paused. Right-click it to take a screenshot, or untick *Enable Preview* to stop
-  drawing it: with something moving on the screen, Obs Lite then uses about a third less CPU while
-  the window is open.
-- **Sources**: *+ Add Source*, in the dock's title, adds a display, a window, the sound of one application or a webcam.
-  Click a source (or right-click it) for its options: capture the cursor, *Stretch to 16:9* to fill
-  the 16:9 frame with a narrower source, *Select Region…* (with a region selected, Stretch does
-  nothing), or remove the application audio or the webcam.
+- **Preview** on top, with a red frame while recording, yellow while paused. Right-click it to take
+  a screenshot, or untick *Enable Preview* to stop drawing it: with something moving on the screen,
+  Obs Lite then uses about a third less CPU while the window is open.
+- **Sources**: *+ Add Source*, in the dock's title, adds a display, a window, the sound of one
+  application or a webcam. Click a source (or right-click it) for its options: capture the cursor,
+  *Stretch to 16:9* to fill the 16:9 frame with a narrower source, *Select Region…* (with a region
+  selected, Stretch does nothing), or remove the application audio or the webcam.
 - **Audio Mixer**: each channel has a stereo meter that holds its peaks, a mute button (also while
   recording) and a volume slider in dB: 100 % in the middle, up to +12 dB for a quiet source. The
   slider moves only when dragged by its handle, and a double click goes back to 100 %. The
@@ -172,18 +172,18 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
   *Screenshot*, *Recordings* (opens their folder) and *Settings*. Closing Obs Lite while it records
   asks first; the recording is then stopped and saved.
 - **Settings**:
-  - *General*: language, notifications, copying screenshots to the clipboard and, on Windows,
-    minimize to tray, hide Obs Lite from capture and update check at start-up.
-  - *Output*: recording path and quality, separate audio tracks, maximum replay time.
+  - *General*: language, notifications, copying screenshots to the clipboard, preview FPS and, on
+    Windows, minimize to tray, hide Obs Lite from capture and update check at start-up.
+  - *Recording*: folder, resolution, FPS and quality, with how much a minute takes; replay buffer
+    time, with the memory it needs; separate audio tracks.
   - *Audio*: devices, microphone noise suppression.
-  - *Video*: scaled output resolution, FPS and preview FPS.
   - *Hotkeys*: click a field and press the combination.
-- **Status bar**: messages (a saved file with *Open* and *Show in folder* links), CPU usage, dropped frames
-  and, while recording, the recording's size and the free space on its disk, in yellow below 5 GB.
-  The window title shows the elapsed time too.
+- **Status bar**: messages (a saved file with *Open* and *Show in folder* links), CPU usage,
+  dropped frames and, while recording, the recording's size and the free space on its disk, in
+  yellow below 5 GB. The window title shows the elapsed time too.
 - **File** menu: *Take Screenshot*, *Show Recordings*, *Export Settings* (see
-  [Configuration](#configuration)) and *Exit*. **Help** menu: *Check for updates…* (Windows), *Report a bug*
-  and the version.
+  [Configuration](#configuration)) and *Exit*. **Help** menu: *Check for updates…* (Windows),
+  *Report a bug* and the version.
 - **System tray icon**: grey when idle, in colour while recording, half transparent while only the
   replay buffer runs. Its menu has the recording, replay and screenshot actions; a left click shows
   the window.
@@ -206,8 +206,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
   such as 4K, are recorded at 60.
 - **Screenshots** as full-resolution PNG, with the region and webcam applied, also copied to the
   clipboard, to paste them anywhere.
-- **Sharp preview**, legible also for text, at 5 fps (up to 30 in *Settings › Video*, which uses
-  more CPU). The webcam in the preview follows the same rate. Recordings are not affected.
+- **Sharp preview**, legible also for text, at 5 fps (up to 30 in *Settings › General*, which
+  uses more CPU). The webcam in the preview follows the same rate. Recordings are not affected.
 
 ### Sound
 
@@ -216,7 +216,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
 - **Application audio** (Windows 10 version 2004 or later): the sound of a single application (and
   its child processes), e.g. a game without Discord, as its own mixer channel. Desktop audio then
   leaves that application out, so it is heard once.
-- **Separate audio tracks** for editing (*Settings › Output*, off by default): each source on its
+- **Separate audio tracks** for editing (*Settings › Recording*, off by default): each source on its
   own track at its volume (Desktop Audio, Microphone, then the application), and the mix as the last
   track, which is what players play. Each extra track is another AAC encoder (192 kbps).
 - **Microphone noise suppression** with RNNoise, like OBS's filter.
@@ -230,11 +230,11 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
   the file keeps all but the last fraction of a second, and the next time Obs Lite starts it turns
   that file into a regular MP4.
 - **Pause and resume** without gaps: paused time never reaches the file, in video or audio.
-- **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in *Settings › Output*) in memory, and
-  *Save Replay* writes them to a new MP4. It can run on its own or together with a recording; one
-  started while it runs begins at once. When it
-  stops by itself (the captured window was closed), what it held can still be saved. It takes about
-  30 MB of memory for 20 s at 1080p60 in medium quality.
+- **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in *Settings › Recording*) in memory,
+  and *Save Replay* writes them to a new MP4. It can run on its own or together with a recording;
+  one started while it runs begins at once. When it stops by itself (the captured window was
+  closed), what it held can still be saved. It takes about 30 MB of memory for 20 s at 1080p60 in
+  medium quality.
 
 ### Around it
 
@@ -494,7 +494,7 @@ GitHub for the latest version and can be turned off in *Settings › General*.
 
 Obs Lite collects no data: no telemetry, no crash reports, no analytics, no accounts. Nothing it
 records is uploaded or sent anywhere. Recordings, replays and screenshots are written only to the
-folder in *Settings › Output* (*Videos* by default; screenshots use the same folder), and the
+folder in *Settings › Recording* (*Videos* by default; screenshots use the same folder), and the
 settings to the file named in [Configuration](#configuration). On Windows it goes online only to
 GitHub, in these cases:
 

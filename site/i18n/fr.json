@@ -189,7 +189,7 @@
   "faq7_q": "Que se passe-t-il si mon PC plante pendant un enregistrement ?",
   "faq7_a": "L'enregistrement est conservé. Obs Lite écrit le MP4 en petits fragments : après un plantage ou une coupure de courant, le fichier contient tout sauf la dernière fraction de seconde, et au prochain lancement Obs Lite le transforme en MP4 normal.",
   "faq8_q": "Où sont enregistrées mes vidéos ?",
-  "faq8_a": "Dans votre dossier <em>Vidéos</em>, en fichiers MP4 nommés d'après l'heure de début (par exemple <span class='mono'>2026-10-16 13-45-02.mp4</span>). Vous pouvez changer le dossier dans <em>Paramètres › Sortie</em>.",
+  "faq8_a": "Dans votre dossier <em>Vidéos</em>, en fichiers MP4 nommés d'après l'heure de début (par exemple <span class='mono'>2026-10-16 13-45-02.mp4</span>). Vous pouvez changer le dossier dans <em>Paramètres</em>.",
   "faq9_q": "Obs Lite collecte-t-il des données ?",
   "faq9_a": "Non. Sous Windows, il demande seulement à GitHub au démarrage s'il existe une version plus récente, et vous pouvez le désactiver dans <em>Paramètres › Général</em>. Le Flatpak Linux n'a aucun accès au réseau.",
   "faq10_q": "Est-ce que ça marche sous Windows 10 ?",

@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was off by default and nowhere to be seen, so a recording could end up without a voice; it could
   only be turned on in *Settings › Audio*.
 - A screenshot also goes to the clipboard, to paste it into a chat or an e-mail, and is saved as
-  before. *Settings › General › Screenshots* turns it off. Not under Wayland, which lets only the
-  window in use copy.
+  before. *Settings › General* turns it off. Not under Wayland, which lets only the window in use
+  copy.
 - *Open*, next to *Show in folder*, once a recording, a replay or a screenshot is saved.
 
 ### Changed
@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   *Add Source* is in the title of the dock, and its menu has icons.
 - The microphone has a switch in the Audio Mixer, to turn it on and off without going to Settings.
   It is called *Microphone* everywhere (*Mic/Aux* before). Three channels fit without scrolling.
+- Settings: *Output* and *Video* are one page, *Recording*, with the resolution, the FPS and the
+  quality together; *Preview FPS* is in *General*. Switches instead of checkboxes, shorter names
+  (*FPS* instead of *Common FPS Values*), and each hotkey drawn as its keys.
+- Settings says how much each quality takes, for the source in use (*High · 87 MB/min* for 1080p at
+  60 FPS), and how much memory the replay buffer needs.
 - The preview has a red frame while recording, yellow while paused.
 - The message of a saved file gives its name; its folder, which often left no room for the name,
   shows with the pointer on it. Links and error messages are lighter, to read better.

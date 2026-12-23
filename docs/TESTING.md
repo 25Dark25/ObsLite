@@ -330,6 +330,16 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %. The new look of the window:
+looked at in English and Spanish, and in German and Japanese at the smallest size (900x620),
+idle, recording, paused, with a saved file, with three sources, on the four pages of Settings and in
+the question asked when closing; no text was cut except the names of sources, and the shapes were
+checked enlarged 4 times. A recording was started, paused and stopped with the new buttons.
+Resource use against the version before, release builds, three runs of each in turn, not recording,
+with the same quiet tone moving the desktop audio meter: 206 million CPU cycles a second (before,
+211), 87 MB of private memory (86), 135 MB of peak working set (134); the `.exe` is 37 KB larger.
+Not verified by hand: Linux and macOS (automated tests and clippy only).
+
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Closing while
 recording: the window's close button asked, with the recording going on; Escape closed the
 question and the recording went on; closed again from the taskbar while minimized, the window came
