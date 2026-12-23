@@ -44,6 +44,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Screenshot", "Zrzut ekranu"),
     ("Close Settings to start.", "Zamknij ustawienia, aby rozpocząć."),
     ("Screenshot saved to '{}'", "Zrzut ekranu zapisano w „{}”"),
+    ("Screenshot copied and saved to '{}'", "Zrzut ekranu skopiowano i zapisano w „{}”"),
+    ("Screenshot not copied ({}), saved to '{}'", "Zrzutu ekranu nie skopiowano ({}), zapisano w „{}”"),
     ("Could not save the screenshot: {}", "Nie można zapisać zrzutu ekranu: {}"),
     (
         "The source is no longer available. Add another one with the + button.",
@@ -275,6 +277,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "Nie można wyeksportować ustawień: {}"),
     ("Notifications", "Powiadomienia"),
     ("Show notifications", "Pokazuj powiadomienia"),
+    ("Screenshots", "Zrzuty ekranu"),
+    ("Also copy them to the clipboard", "Kopiuj też do schowka"),
     ("Enable Preview", "Włącz podgląd"),
     ("Preview disabled · right-click to enable it", "Podgląd wyłączony · kliknij prawym przyciskiem, aby go włączyć"),
 

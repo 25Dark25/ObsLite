@@ -44,6 +44,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Screenshot", "スクリーンショット"),
     ("Close Settings to start.", "開始するには設定を閉じてください。"),
     ("Screenshot saved to '{}'", "スクリーンショットを「{}」に保存しました"),
+    ("Screenshot copied and saved to '{}'", "スクリーンショットをコピーし、「{}」に保存しました"),
+    ("Screenshot not copied ({}), saved to '{}'", "スクリーンショットをコピーできませんでした ({})。「{}」に保存しました"),
     ("Could not save the screenshot: {}", "スクリーンショットを保存できませんでした: {}"),
     (
         "The source is no longer available. Add another one with the + button.",
@@ -272,6 +274,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "設定をエクスポートできませんでした: {}"),
     ("Notifications", "通知"),
     ("Show notifications", "通知を表示"),
+    ("Screenshots", "スクリーンショット"),
+    ("Also copy them to the clipboard", "クリップボードにもコピーする"),
     ("Enable Preview", "プレビューを有効にする"),
     ("Preview disabled · right-click to enable it", "プレビューは無効です · 右クリックで有効にできます"),
 

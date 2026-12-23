@@ -1523,14 +1523,15 @@ impl App {
         self.save_screenshot(ctx, width, height, rgba);
     }
 
-    /// Writes the picture as a PNG in the recordings folder. PNG encoding of a large frame takes
+    /// Writes the picture as a PNG in the recordings folder, and copies it if set to. PNG encoding of a large frame takes
     /// a moment, so it happens on another thread; exit waits for it, or the file would be left
     /// cut short.
     fn save_screenshot(&mut self, ctx: &egui::Context, width: u32, height: u32, rgba: Vec<u8>) {
         let path = new_output(&self.config.output_dir, Some(tr!("Captura", "Screenshot")), "png", &mut self.named);
+        let copy = self.config.copy_screenshots && capture::can_copy_pictures();
         self.spawn_job(ctx, move || {
             match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| capture::write_png(&path, width, height, &rgba)) {
-                Ok(()) => saved(tr!("Captura guardada en '{}'", "Screenshot saved to '{}'", crate::platform::sys::display_path(&path).display()), path),
+                Ok(()) => screenshot_saved(path, copy.then(|| capture::copy_picture(width, height, rgba))),
                 Err(e) => failed(tr!("No se pudo guardar la captura: {}", "Could not save the screenshot: {}", e)),
             }
         });
@@ -1918,6 +1919,7 @@ impl App {
         c.language = new.language;
         c.minimize_to_tray = new.minimize_to_tray;
         c.notifications = new.notifications;
+        c.copy_screenshots = new.copy_screenshots;
         c.check_updates = new.check_updates;
         c.hide_from_capture = new.hide_from_capture;
         c.quality = new.quality;
@@ -3065,6 +3067,11 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 ui.label(tr!("Notificaciones", "Notifications"));
                 ui.checkbox(&mut c.notifications, tr!("Mostrar notificaciones", "Show notifications"));
                 ui.end_row();
+                if capture::can_copy_pictures() {
+                    ui.label(tr!("Capturas de pantalla", "Screenshots"));
+                    ui.checkbox(&mut c.copy_screenshots, tr!("Copiarlas también al portapapeles", "Also copy them to the clipboard"));
+                    ui.end_row();
+                }
                 // Neither applies on Linux: the Flatpak has no network access, and Wayland
                 // cannot keep a window out of screen captures.
                 if cfg!(windows) {
@@ -3333,6 +3340,17 @@ fn clock(time: Duration) -> String {
 
 fn saved(text: String, file: PathBuf) -> Status {
     Status { text, file: Some(file), error: false }
+}
+
+/// `copied`: how copying it to the clipboard went, if it was to be copied.
+fn screenshot_saved(path: PathBuf, copied: Option<Result<(), String>>) -> Status {
+    let shown = crate::platform::sys::display_path(&path);
+    let text = match copied {
+        None => tr!("Captura guardada en '{}'", "Screenshot saved to '{}'", shown.display()),
+        Some(Ok(())) => tr!("Captura copiada y guardada en '{}'", "Screenshot copied and saved to '{}'", shown.display()),
+        Some(Err(e)) => tr!("Captura no copiada ({}), guardada en '{}'", "Screenshot not copied ({}), saved to '{}'", e, shown.display()),
+    };
+    saved(text, path)
 }
 
 fn failed(text: String) -> Status {
@@ -4521,7 +4539,7 @@ mod tests {
     use crate::i18n::TEST_LOCK as LANGUAGE;
 
     fn test_app() -> App {
-        App {
+        let mut app = App {
             config: Config::default(),
             sources: Vec::new(),
             selected: None,
@@ -4606,7 +4624,10 @@ mod tests {
             jobs: Vec::new(),
             folder_error: None,
             named: HashSet::new(),
-        }
+        };
+        // Tests leave the clipboard of whoever runs them alone.
+        app.config.copy_screenshots = false;
+        app
     }
 
     #[test]
@@ -6778,6 +6799,21 @@ mod tests {
         assert_eq!(channel_gain(0.0, false), 0.0);
         // The slider's end boosts a quiet source by 12 dB.
         assert!((20.0 * channel_gain(MAX_VOLUME, false).log10() - 12.04).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_saved_screenshot_says_whether_it_was_copied() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let said = |copied| screenshot_saved(PathBuf::from("a.png"), copied);
+        for (copied, text) in [
+            (None, "Captura guardada en 'a.png'"),
+            (Some(Ok(())), "Captura copiada y guardada en 'a.png'"),
+            (Some(Err("ocupado".into())), "Captura no copiada (ocupado), guardada en 'a.png'"),
+        ] {
+            let status = said(copied);
+            // Saved in any case: the link to the file stays.
+            assert_eq!((status.text.as_str(), status.file.is_some(), status.error), (text, true, false));
+        }
     }
 
     #[test]

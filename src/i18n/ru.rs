@@ -44,6 +44,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Screenshot", "Снимок экрана"),
     ("Close Settings to start.", "Закройте настройки, чтобы начать."),
     ("Screenshot saved to '{}'", "Снимок экрана сохранён в «{}»"),
+    ("Screenshot copied and saved to '{}'", "Снимок экрана скопирован и сохранён в «{}»"),
+    ("Screenshot not copied ({}), saved to '{}'", "Снимок экрана не скопирован ({}), сохранён в «{}»"),
     ("Could not save the screenshot: {}", "Не удалось сохранить снимок экрана: {}"),
     (
         "The source is no longer available. Add another one with the + button.",
@@ -275,6 +277,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "Не удалось экспортировать настройки: {}"),
     ("Notifications", "Уведомления"),
     ("Show notifications", "Показывать уведомления"),
+    ("Screenshots", "Снимки экрана"),
+    ("Also copy them to the clipboard", "Также копировать в буфер обмена"),
     ("Enable Preview", "Включить предпросмотр"),
     ("Preview disabled · right-click to enable it", "Предпросмотр отключён · щёлкните правой кнопкой, чтобы включить"),
 

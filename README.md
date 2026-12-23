@@ -182,8 +182,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*. Closing
   Obs Lite while it records asks first; the recording is then stopped and saved.
-- **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture,
-  update check at start-up), *Output* (recording path and quality, separate audio tracks, maximum
+- **Settings**: *General* (language, minimize to tray, notifications, copying screenshots to
+  the clipboard, hide Obs Lite from capture, update check at start-up), *Output* (recording path
+  and quality, separate audio tracks, maximum
   replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled output
   resolution, FPS and preview FPS) and *Hotkeys* (click a field and press the combination). *OK*
   applies, *Cancel* discards.
@@ -233,7 +234,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Region recording**: drag a rectangle on the preview to record only that part (cropped on the GPU).
 - **Webcam overlay** (picture-in-picture) anywhere and at any size, placed by dragging it on the
   preview, also while recording, and kept for the next start.
-- **Screenshots** as full-resolution PNG, with the region and webcam applied.
+- **Screenshots** as full-resolution PNG, with the region and webcam applied, also copied to the
+  clipboard, to paste them anywhere.
 - **Microphone noise suppression** with RNNoise, like OBS's filter.
 - **Configurable global hotkeys** for start/stop, pause/resume, the replay buffer, saving a replay,
   screenshot, muting Mic/Aux and push-to-talk (Mic/Aux heard only while the hotkey is held; on
@@ -288,6 +290,7 @@ The same interface and recordings, with what Linux desktops allow:
 - **Not on Linux**: application audio, minimizing to the tray, hiding Obs Lite from capture
   (Wayland cannot keep a window out of a capture) and the update notice. So a capture of the whole screen shows Obs Lite, with
   its preview inside itself; capture a window instead, or minimize Obs Lite while recording.
+  Screenshots are copied to the clipboard on X11 only.
 - **Privacy**: the Flatpak has no network access. It can use the display, the GPU, the sound
   server (desktop audio and the microphone; there is no portal for desktop audio) and the *Videos*
   folder; the screen, the webcam, hotkeys and any other folder go through the desktop, which
@@ -340,7 +343,7 @@ Everything is set from the interface (*Settings* and the docks) and saved in
 package; on macOS, `~/Library/Application Support/obs-lite/settings.json`). Delete that file to go back to the defaults: main display,
 cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
 output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
-notifications off, preview on, update check on, 20 s replay buffer.
+notifications off, screenshots copied to the clipboard, preview on, update check on, 20 s replay buffer.
 
 *File › Export Settings* saves a copy of the settings in use wherever you choose, as a backup or
 to take them to another copy of Obs Lite. To make the portable version fully portable, for example

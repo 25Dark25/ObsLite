@@ -2525,6 +2525,7 @@ dependencies = [
 name = "obs-lite"
 version = "1.0.0"
 dependencies = [
+ "arboard",
  "ashpd",
  "block2 0.6.2",
  "dirs",
