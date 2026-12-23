@@ -391,6 +391,10 @@ pub struct App {
     /// The dialog telling of `update` is open.
     update_dialog: bool,
     updating: Updating,
+    /// The dialog asking whether to exit while recording is open.
+    exit_dialog: bool,
+    /// Exit was chosen in it: the window closes without asking again.
+    exit_confirmed: bool,
     /// Recordings to repair since the last start (see `repair_recordings`), and the one being
     /// repaired now.
     to_repair: VecDeque<PathBuf>,
@@ -504,6 +508,8 @@ impl App {
             update_check: None,
             update_dialog: false,
             updating: Updating::No,
+            exit_dialog: false,
+            exit_confirmed: false,
             to_repair: VecDeque::new(),
             repairing: None,
             jobs: Vec::new(),
@@ -2872,6 +2878,47 @@ impl App {
     }
 
     /// Waits for the settings dialog to close: OK there would save its older copy of the config.
+    /// Closing the window while recording asks first, however it was closed (its button, Exit, the
+    /// tray). Signing out or shutting down does not come through here.
+    fn ask_before_exit(&mut self, ctx: &egui::Context) {
+        // It may have stopped while the dialog was open: there is nothing left to ask.
+        self.exit_dialog &= self.is_recording();
+        if self.is_recording() && !self.exit_confirmed && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.exit_dialog = true;
+            // Minimized or in the tray, the question would not be seen.
+            self.show_window(ctx);
+        }
+    }
+
+    fn exit_dialog(&mut self, ctx: &egui::Context) {
+        if !self.exit_dialog {
+            return;
+        }
+        let response = egui::Modal::new(egui::Id::unique("exit"))
+            .frame(egui::Frame::new().fill(GREY7).stroke(Stroke::new(1.0, GREY4)).corner_radius(6).inner_margin(16))
+            .show(ctx, |ui| {
+                ui.set_max_width(MAX_DIALOG_WIDTH);
+                ui.label(title_text(ui, tr!("¿Salir mientras se graba?", "Exit while recording?"), 17.0));
+                ui.add_space(8.0);
+                ui.label(tr!("La grabación se detendrá y se guardará.", "The recording will be stopped and saved."));
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if ui.add(Button::new(tr!("Salir", "Exit")).min_size(vec2(90.0, 26.0))).clicked() {
+                        self.exit_confirmed = true;
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    let stay = Button::new(RichText::new(tr!("Seguir grabando", "Keep Recording")).color(Color32::WHITE)).fill(PRIMARY);
+                    if ui.add(stay.min_size(vec2(90.0, 26.0))).clicked() {
+                        ui.close();
+                    }
+                });
+            });
+        if response.should_close() {
+            self.exit_dialog = false;
+        }
+    }
+
     fn update_dialog(&mut self, ctx: &egui::Context) {
         let Some(release) = self.update.as_ref().filter(|_| self.update_dialog && self.settings.is_none()) else { return };
         // An installed copy can update itself; a portable one, or after a failure, gets the website.
@@ -3168,6 +3215,7 @@ impl eframe::App for App {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
+        self.ask_before_exit(ctx);
         self.save_changed_settings();
         let hidden = preview_hidden(ctx.input(|i| i.viewport().visible()), self.last_drawn.elapsed());
         // A disabled preview makes no pictures either, except while a region is being picked on it.
@@ -3242,6 +3290,7 @@ impl eframe::App for App {
             .show(ui, |ui| self.preview_area(ui));
         self.settings_dialog(&ctx, frame);
         self.update_dialog(&ctx);
+        self.exit_dialog(&ctx);
         // The meters were just updated: a sound that woke the window keeps it drawing.
         ctx.request_repaint_after(repaint_interval(self.timer(), &self.meters));
     }
@@ -4523,6 +4572,8 @@ mod tests {
             update_check: None,
             update_dialog: false,
             updating: Updating::No,
+            exit_dialog: false,
+            exit_confirmed: false,
             to_repair: VecDeque::new(),
             repairing: None,
             jobs: Vec::new(),
@@ -5802,55 +5853,95 @@ mod tests {
             app.update = Some(Release { version: "10.10.10".into(), installer });
             app.update_dialog = true;
             let ctx = egui::Context::default();
-            let input = || egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))),
-                ..Default::default()
-            };
-            // The first passes size the dialog.
-            let mut shapes = Vec::new();
-            for _ in 0..3 {
-                let mut output = ctx.run_ui(input(), |ui| app.update_dialog(ui.ctx()));
-                output.textures_delta.clear(); // no renderer
-                shapes = output.shapes;
-            }
-            let mut flat = Vec::new();
-            let mut pending: Vec<egui::Shape> = shapes.into_iter().map(|c| c.shape).collect();
-            while let Some(shape) = pending.pop() {
-                match shape {
-                    egui::Shape::Vec(inner) => pending.extend(inner),
-                    shape => flat.push(shape),
-                }
-            }
-            let title = tr!("Nueva versión disponible", "New version available");
-            let title_pos = flat
-                .iter()
-                .find_map(|s| match s {
-                    egui::Shape::Text(t) if t.galley.text() == title => Some(t.pos),
-                    _ => None,
-                })
-                .expect("dialog title drawn");
-            // All but the backdrop and the frame, the shapes around the title.
-            let left = flat
-                .iter()
-                .map(egui::Shape::visual_bounding_rect)
-                .filter(|r| r.is_positive() && !r.contains(title_pos))
-                .map(|r| r.min.x)
-                .fold(f32::INFINITY, f32::min);
-            assert!(left >= title_pos.x - 0.5, "{language:?}: something starts at x = {left}, left of the title at {}", title_pos.x);
+            let flat = dialog_shapes(&ctx, |ctx| app.update_dialog(ctx));
+            assert_dialog_fits(language, tr!("Nueva versión disponible", "New version available"), &flat);
             let update_now = tr!("Actualizar ahora", "Update now");
             let drawn = flat.iter().any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == update_now));
             assert_eq!(drawn, can_update, "{language:?}: Update now is offered only with an installer, and not after a failure");
-            // Nor does anything stick out of the width the dialog is kept to.
-            let right = flat
-                .iter()
-                .map(egui::Shape::visual_bounding_rect)
-                .filter(|r| r.is_positive() && !r.contains(title_pos))
-                .map(|r| r.max.x)
-                .fold(f32::NEG_INFINITY, f32::max);
-            let width = right - title_pos.x;
-            assert!(width <= MAX_DIALOG_WIDTH + 0.5, "{language:?}: the dialog content is {width} wide");
         }
         i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn the_exit_dialog_fits_in_every_language() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            let mut app = test_app();
+            app.exit_dialog = true;
+            let flat = dialog_shapes(&egui::Context::default(), |ctx| app.exit_dialog(ctx));
+            assert_dialog_fits(language, tr!("¿Salir mientras se graba?", "Exit while recording?"), &flat);
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn closing_the_window_while_recording_asks_first() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        // Closes the window as its button does; returns whether that was called off.
+        let close = |app: &mut App| {
+            let mut input = egui::RawInput::default();
+            input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+            let mut output = egui::Context::default().run_ui(input, |ui| app.ask_before_exit(ui.ctx()));
+            output.textures_delta.clear(); // no renderer
+            output.viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::CancelClose)
+        };
+        // No such window: a session with nothing to capture.
+        let session = |recording| {
+            let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+            RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording, replay: true }
+        };
+        assert!(!close(&mut app) && !app.exit_dialog, "nothing is recorded");
+        app.rec = session(None);
+        assert!(!close(&mut app) && !app.exit_dialog, "only the replay buffer runs");
+        app.rec = session(Some(Recording));
+        assert!(close(&mut app) && app.exit_dialog, "a recording is asked about");
+        assert!(close(&mut app) && app.exit_dialog, "and again, not taken as a yes");
+        app.exit_confirmed = true;
+        assert!(!close(&mut app), "Exit was chosen");
+        // It stops (a hotkey) with the question still open.
+        app.exit_confirmed = false;
+        assert!(close(&mut app));
+        app.rec = RecState::Idle;
+        assert!(!close(&mut app) && !app.exit_dialog, "nothing left to ask");
+    }
+
+    /// What a dialog draws, once the first passes have sized it.
+    fn dialog_shapes(ctx: &egui::Context, mut dialog: impl FnMut(&egui::Context)) -> Vec<egui::Shape> {
+        let mut pending = Vec::new();
+        for _ in 0..3 {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| dialog(ui.ctx()));
+            output.textures_delta.clear(); // no renderer
+            pending = output.shapes.into_iter().map(|c| c.shape).collect();
+        }
+        let mut flat = Vec::new();
+        while let Some(shape) = pending.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => pending.extend(inner),
+                shape => flat.push(shape),
+            }
+        }
+        flat
+    }
+
+    /// Nothing in the dialog starts left of its title or sticks out of the width it is kept to.
+    fn assert_dialog_fits(language: Language, title: &str, shapes: &[egui::Shape]) {
+        let title = shapes
+            .iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == title => Some(t.pos),
+                _ => None,
+            })
+            .expect("dialog title drawn");
+        // All but the backdrop and the frame, the shapes around the title.
+        for rect in shapes.iter().map(egui::Shape::visual_bounding_rect).filter(|r| r.is_positive() && !r.contains(title)) {
+            assert!(rect.min.x >= title.x - 0.5, "{language:?}: something starts at x = {}, left of the title at {}", rect.min.x, title.x);
+            let width = rect.max.x - title.x;
+            assert!(width <= MAX_DIALOG_WIDTH + 0.5, "{language:?}: the dialog content is {width} wide");
+        }
     }
 
     #[test]

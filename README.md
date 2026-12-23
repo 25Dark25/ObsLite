@@ -179,7 +179,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   channels together go over the maximum, a limiter lowers the volume at those moments instead of
   letting it distort, and the mixer says so.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
-  Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*.
+  Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*. Closing
+  Obs Lite while it records asks first; the recording is then stopped and saved.
 - **Settings**: *General* (language, minimize to tray, notifications, hide Obs Lite from capture,
   update check at start-up), *Output* (recording path and quality, separate audio tracks, maximum
   replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled output
