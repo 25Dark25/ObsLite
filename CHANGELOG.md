@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Window Capture on some Windows 10 computers failed with "Could not capture the source… (0x80004002)":
+  that Windows says it can limit the frames a window sends, and then refuses. The capture now starts
+  without what Windows refuses.
+
 ## [1.1.0] - 2026-12-23
 
 A new look for the whole window, with what is used most first, and vertical recording.

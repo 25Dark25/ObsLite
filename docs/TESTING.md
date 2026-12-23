@@ -44,6 +44,7 @@ cargo test --locked
 | `win::capture::a_window_fills_its_screen_only_alone_on_it` | Windows only, skipped where no window can show on top: a window is taken as filling its screen (so the screen is duplicated instead of it) only when its rectangle is exactly the screen's and no other window shows over it there; its own dialog and a click-through overlay over it do not count. Not when another window shows over it, even small and in a corner, nor when it reaches past the screen (into another one, or as a maximized window does), nor minimized, hidden or closed. A full-screen window flashes for a moment. |
 | `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
 | `win::capture::a_window_gives_at_least_the_frames_asked_for` | Windows: on screens of 59.94 to 360 Hz, the time asked for between two frames of a window lets through at least 5, 30, 60 or 120 of them a second (or all the screen shows), and less than twice as many; also at least that many where Windows does not know the rate. |
+| `win::capture::a_capture_starts_without_what_windows_refuses` | Windows: a capture that Windows refuses to start without the yellow border, with a limit of frames or with a choice of pointer starts without just that; one that cannot start at all says why. |
 | `win::capture::a_closed_window_ends_its_capture` | Windows only, skipped where windows cannot be captured: Window Capture runs while its window is open and ends without an error once it is closed, so the window can look for a new one of the same name. |
 | `win::capture::a_lost_graphics_device_ends_the_wait_for_messages` | Windows: the thread of Window Capture, which looks four times a second, stops waiting for frames once its graphics device is lost, and not as if the window filled its screen. |
 | `win::capture::a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive` | Windows only, skipped without a D3D11 device: a blue preview is hidden, the capture gets a single green frame, and the shown preview turns green even though no more frames arrive. A frame that comes before the next picture is due is shown too once no more have come for that long, and not before. |
@@ -332,6 +333,11 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-23, Window Capture where Windows refuses part of what is asked (0x80004002, reported on
+Windows 10): checked by the automated test, with a simulated Windows that refuses each call, and on
+Windows 11, where nothing is refused, by the tests that capture a real window. Not verified: Windows 10
+itself.
 
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Vertical region:
 chosen from the options of the display, placed with a click on the preview and recorded: an MP4 of
