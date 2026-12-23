@@ -1,4 +1,4 @@
-//! Looks up the latest obs-lite release on GitHub at start-up or from File › Check for updates.
+//! Looks up the latest obs-lite release on GitHub at start-up or from Help › Check for updates.
 //! Settings › General can turn the start-up check off. The user is told, with a link to the
 //! website; a copy installed with the installer can
 //! also update itself, when the user asks: the new installer is downloaded, checked against its
