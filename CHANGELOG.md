@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Window Capture on some Windows 10 computers failed with "Could not capture the source… (0x80004002)":
   that Windows says it can limit the frames a window sends, and then refuses. The capture now starts
   without what Windows refuses.
+- A graphics card whose video encoder starts and then fails at its first frames no longer ruins the
+  recording: Windows' software encoder takes over, as it already did when the graphics card's could
+  not start.
 
 ## [1.1.0] - 2026-12-23
 
