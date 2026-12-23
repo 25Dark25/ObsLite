@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Linux: the Flatpak updates with `flatpak update`, and with the desktop's software centre, from a
   repository of its own, signed. A copy installed from the bundle of this version or a later one
   takes its updates from there; an older one, once this version is installed over it.
+- Obs Lite is on [crates.io](https://crates.io/crates/obs-lite): with Rust installed,
+  `cargo install obs-lite --locked` builds and installs it.
 
 ### Fixed
 

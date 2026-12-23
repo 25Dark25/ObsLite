@@ -56,6 +56,9 @@ app)
      key and its repository to `pacman`. To record it also needs an H.264 encoder, from
      `gst-plugins-bad` (VA-API, NVENC) or `gst-plugins-ugly` (x264).
    - **macOS**: experimental, one command builds and installs it; see [macOS](#macos-experimental).
+   - **With Rust**: `cargo install obs-lite --locked` builds it from
+     [crates.io](https://crates.io/crates/obs-lite), and running it again updates it. It needs what
+     a build from source needs; see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 2. On Windows, SmartScreen may warn the first time, as the files have no Windows code signature yet.
    They are signed with OpenPGP instead: [check your download](#verifying-a-release), then choose
    *More info* and *Run anyway*.
