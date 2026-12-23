@@ -156,7 +156,7 @@ core, as the website gives it, it is 3.2 % (Obs Lite) and 15.7 % (OBS Studio) id
 The layout of OBS Studio, its dark *Yami* palette and most of its wording, in the system's language
 (change it in *Settings › General*):
 
-- **Preview** on top, with a red frame while recording, yellow while paused. Right-click it to take
+- **Preview** on top, with a thin red frame while recording, yellow while paused. Right-click it to take
   a screenshot, or untick *Enable Preview* to stop drawing it: with something moving on the screen,
   Obs Lite then uses about a third less CPU while the window is open.
 - **Sources**: *+ Add Source*, in the dock's title, adds a display, a window, the sound of one
