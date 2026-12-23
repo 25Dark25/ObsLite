@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Linux: the Flatpak updates with `flatpak update`, and with the desktop's software centre, from a
+  repository of its own, signed. A copy installed from the bundle of this version or a later one
+  takes its updates from there; an older one, once this version is installed over it.
+
 ### Fixed
 
 - Window Capture on some Windows 10 computers failed with "Could not capture the source… (0x80004002)":
