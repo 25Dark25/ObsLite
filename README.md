@@ -177,7 +177,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   moves only when dragged by its handle, and a double click goes back to 100 %), and a mute
   button (mute also works while recording). If the
   channels together go over the maximum, a limiter lowers the volume at those moments instead of
-  letting it distort, and the mixer says so.
+  letting it distort, and the mixer says so. The microphone is off at first: *Turn on*, next to
+  *Mic/Aux*, records it too.
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*. Closing
   Obs Lite while it records asks first; the recording is then stopped and saved.

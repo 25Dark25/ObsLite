@@ -289,6 +289,7 @@ cargo test --locked
 | `app::update_dialog_buttons_stay_inside_it_in_every_language` | In every language, with and without *Update now* and after a long download error, nothing in the update dialog starts left of its title or ends beyond its maximum width (440 points): the buttons fit and long texts wrap; *Update now* is drawn only when the release has an installer for this copy, and not after a failure. |
 | `app::closing_the_window_while_recording_asks_first` | Windows only: closing the window while recording is called off and opens the question, each time; not when nothing is recorded, only the replay buffer runs or Exit was chosen in it; a recording that stops meanwhile takes the question away. |
 | `app::the_exit_dialog_fits_in_every_language` | In every language, nothing in the question asked when closing during a recording starts left of its title or ends beyond the dialog's maximum width (440 points). |
+| `app::the_microphone_is_turned_on_from_the_mixer` | In every language, with Mic/Aux off the mixer draws its name, *Off* and *Turn on* side by side within the dock of the smallest window, without overlap; once it is on, the button is gone. |
 | `app::settings_page_names_and_the_general_heading_are_translated` | The Settings dialog rendered in Russian contains the translated General button, General heading and Audio button, with neither hardcoded label left. The existing table-completeness and dialog-width tests check every language. |
 | `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, with the system's font (Segoe UI on Windows), the Settings dialog is as wide on every page as on General, also while a hotkey row or a second combination being added waits for a key, and no text in it is cut short. |
 | `app::the_preview_keeps_one_size_and_is_drawn_pixel_for_pixel` | For 1920×1080, 2560×1440, 1366×768 and 1280×1024 sources at screen scales 1, 1.25 and 1.5 in preview areas 300 to 700 points high: the width asked for the preview is the same once its picture comes, the picture fits the area, and one as wide as asked is drawn pixel for pixel on whole pixels; a source smaller than the preview is scaled up to fill it. With the shape taken from the picture first (as before), it fails. |
@@ -332,6 +333,11 @@ question and the recording went on; closed again from the taskbar while minimize
 back with the question; *Exit* closed Obs Lite and left a regular MP4 of 12.8 s, 766 frames,
 without gaps. Not verified by hand: Linux and macOS (automated tests and clippy only), the tray's
 *Exit*, and Cmd+Q on macOS.
+
+2026-12-23, Windows 11, laptop's microphone, debug build. Turning Mic/Aux on in the mixer: with
+the microphone off, its line shows below Desktop Audio; *Turn on* is greyed out while recording and
+works once it stops: the channel appears with its meter moving, and the settings file has the
+microphone on. Not verified by hand: Linux and macOS (automated tests and clippy only).
 
 2026-12-21, a chosen audio device plugged in or out between recordings (Windows, Linux, macOS):
 starting a recording or the replay buffer lists the devices again when a device is chosen in

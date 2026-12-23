@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Closing Obs Lite while it records asks first, however it is closed (the window's button, *Exit*,
   the tray), and brings the window back if it was minimized. It stopped the recording, which was
   saved, and closed at once, also after a click by mistake.
+- The Audio Mixer shows *Mic/Aux* while the microphone is off, with a button that turns it on. It
+  was off by default and nowhere to be seen, so a recording could end up without a voice; it could
+  only be turned on in *Settings › Audio*.
 
 ## [1.0.0] - 2026-12-23
 
