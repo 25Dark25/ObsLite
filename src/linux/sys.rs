@@ -158,6 +158,11 @@ pub fn open_folder(dir: &Path) {
     open_with_portal(dir.to_owned(), false);
 }
 
+/// Opens `file` with the program the desktop has for it, through the same portal.
+pub fn open_file(file: &Path) {
+    open_with_portal(file.to_owned(), false);
+}
+
 /// Opens the folder that holds `file` in the file manager, with the file selected.
 pub fn show_in_folder(file: &Path) {
     open_with_portal(file.to_owned(), true);

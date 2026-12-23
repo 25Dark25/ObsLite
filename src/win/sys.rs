@@ -269,17 +269,25 @@ pub fn show_in_folder(file: &Path) {
 
 /// Opens a web page in the default browser. Not through Explorer: it splits its arguments at
 /// characters such as `=`, so a link with a query (`?file=msi`) opened the Documents folder.
-/// On a thread of its own, as the browser may take a moment to answer.
 pub fn open_url(url: &str) {
+    shell_open(url.into());
+}
+
+/// Opens `file` with its default program.
+pub fn open_file(file: &Path) {
+    shell_open(file.as_os_str().into());
+}
+
+/// On a thread of its own, as the program may take a moment to answer.
+fn shell_open(target: windows::core::HSTRING) {
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    use windows::core::{HSTRING, PCWSTR, w};
-    let url = HSTRING::from(url);
+    use windows::core::{PCWSTR, w};
     std::thread::spawn(move || unsafe {
         // What the shell asks of a thread that calls ShellExecute.
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-        ShellExecuteW(None, w!("open"), &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        ShellExecuteW(None, w!("open"), &target, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
     });
 }
 
