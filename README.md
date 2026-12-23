@@ -156,7 +156,7 @@ core, as the website gives it, it is 3.2 % (Obs Lite) and 15.7 % (OBS Studio) id
 Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in the system's language
 (change it in *Settings › General*):
 
-- **Preview** on top. Right-click it to take a screenshot, or untick *Enable Preview* to stop
+- **Preview** on top, with a red frame while recording, yellow while paused. Right-click it to take a screenshot, or untick *Enable Preview* to stop
   drawing it: with something moving on the screen, Obs Lite then uses about a third less CPU while
   the window is open.
 - **Sources**: *+ Add Source* adds a display, a window, the sound of one application or a webcam.
@@ -167,9 +167,10 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
   recording) and a volume slider in dB: 100 % in the middle, up to +12 dB for a quiet source. The
   slider moves only when dragged by its handle, and a double click goes back to 100 %. The
   microphone is off at first: *Turn on*, next to *Mic/Aux*, records it too.
-- **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
-  Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*. Closing
-  Obs Lite while it records asks first; the recording is then stopped and saved.
+- **Controls**: *Start Recording*, in blue; while recording, *Stop* with the elapsed time and a
+  pause button. Below, the replay buffer's switch (with a *Save Replay* button while it runs),
+  *Screenshot*, *Recordings* (opens their folder) and *Settings*. Closing Obs Lite while it records
+  asks first; the recording is then stopped and saved.
 - **Settings**:
   - *General*: language, notifications, copying screenshots to the clipboard and, on Windows,
     minimize to tray, hide Obs Lite from capture and update check at start-up.
@@ -178,10 +179,10 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
   - *Video*: scaled output resolution, FPS and preview FPS.
   - *Hotkeys*: click a field and press the combination.
 - **Status bar**: messages (a saved file with *Open* and *Show in folder* links), CPU usage, dropped frames
-  and the elapsed time, which the window title shows too. While recording, also the recording's size
-  and the free space on its disk, in yellow below 5 GB.
-- **File** menu: *Take Screenshot*, *Show Recordings* and *Export Settings* (see
-  [Configuration](#configuration)). **Help** menu: *Check for updates…* (Windows), *Report a bug*
+  and, while recording, the recording's size and the free space on its disk, in yellow below 5 GB.
+  The window title shows the elapsed time too.
+- **File** menu: *Take Screenshot*, *Show Recordings*, *Export Settings* (see
+  [Configuration](#configuration)) and *Exit*. **Help** menu: *Check for updates…* (Windows), *Report a bug*
   and the version.
 - **System tray icon**: grey when idle, in colour while recording, half transparent while only the
   replay buffer runs. Its menu has the recording, replay and screenshot actions; a left click shows

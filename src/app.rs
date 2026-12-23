@@ -51,6 +51,15 @@ const RED: Color32 = Color32::from_rgb(0xE3, 0x3B, 0x57);
 const ERROR_TEXT: Color32 = Color32::from_rgb(0xF5, 0x7D, 0x90);
 /// Stop Recording while recording: dark enough for white text on it to read well.
 const RECORDING: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x45);
+/// Rows and tiles on a dock, and under the pointer.
+const CARD: Color32 = Color32::from_rgb(0x36, 0x3A, 0x47);
+const CARD_HOVER: Color32 = Color32::from_rgb(0x40, 0x45, 0x54);
+/// The second line of a row.
+const TEXT_SOFT: Color32 = Color32::from_rgb(0xB9, 0xBF, 0xCE);
+/// How round buttons and rows are.
+const CORNER: f32 = 6.0;
+/// The size of a switch.
+const SWITCH: Vec2 = vec2(36.0, 20.0);
 /// The rows of the Sources list, and under the pointer.
 const ROW: Color32 = Color32::from_rgb(0x2A, 0x38, 0x65);
 const ROW_HOVER: Color32 = Color32::from_rgb(0x2F, 0x44, 0x88);
@@ -2164,6 +2173,11 @@ impl App {
             session.shared.preview_width.store(source_pixels.min(MAX_TEXTURE_SIDE), Ordering::Relaxed);
         }
         painter.rect_filled(canvas, 0.0, Color32::BLACK);
+        // Around the picture, never on it: that it is being recorded, or paused.
+        if self.is_live() {
+            let color = if self.is_paused() { YELLOW } else { RED };
+            ui.painter().rect_stroke(canvas, 0.0, Stroke::new(2.0, color), egui::StrokeKind::Outside);
+        }
         if !self.config.preview && !self.picking_region && self.selected.is_some() {
             let msg = tr!("Vista previa desactivada · clic derecho para activarla", "Preview disabled · right-click to enable it");
             painter.text(canvas.center(), Align2::CENTER_CENTER, msg, FontId::proportional(15.0), TEXT_MUTED);
@@ -2302,11 +2316,14 @@ impl App {
         let gap = 4.0;
         let width = ui.available_width() - gap * 2.0;
         let height = ui.available_height();
+        // In a small window the controls keep room for their texts.
+        let controls = (width * 0.26).max(264.0);
+        let sources = (width - controls) * 0.4;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            dock(ui, tr!("Fuentes", "Sources"), vec2(width * 0.30, height), |ui| self.sources_dock(ui));
-            dock(ui, tr!("Mezclador de audio", "Audio Mixer"), vec2(width * 0.44, height), |ui| self.mixer_dock(ui));
-            dock(ui, tr!("Controles", "Controls"), vec2(width * 0.26, height), |ui| self.controls_dock(ui));
+            dock(ui, tr!("Fuentes", "Sources"), vec2(sources, height), |ui| self.sources_dock(ui));
+            dock(ui, tr!("Mezclador de audio", "Audio Mixer"), vec2(width - controls - sources, height), |ui| self.mixer_dock(ui));
+            dock(ui, tr!("Controles", "Controls"), vec2(controls, height), |ui| self.controls_dock(ui));
         });
     }
 
@@ -2603,72 +2620,94 @@ impl App {
     }
 
     fn controls_dock(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
+        ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
         let full = ui.available_width();
-        let height = 30.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            match &self.rec {
-                // The main action, marked with the record dot; red while it records.
-                RecState::Idle | RecState::Active { recording: None, .. } => {
-                    let start = icon_text_button(ui, Icon::Record, RED, RichText::new(tr!("Iniciar Grabación", "Start Recording")), None, vec2(full, height));
-                    if start.on_hover_text(hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record)).clicked() {
-                        self.handle(&ctx, Action::ToggleRecording);
-                    }
+        self.record_controls(ui, full);
+        self.replay_control(ui, full);
+        // What used to be only in the File menu, or in a button as big as Start Recording.
+        let ctx = ui.ctx().clone();
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            ui.allocate_ui_with_layout(vec2(full, 46.0), Layout::left_to_right(Align::Center), |ui| {
+                let size = vec2((full - 2.0 * ui.spacing().item_spacing.x) / 3.0, 46.0);
+                let hint = hotkey_hint(&self.config.hotkeys.screenshot, &self.config.hotkeys.second.screenshot);
+                let tip = format!("{} {hint}", tr!("Hacer captura de pantalla", "Take Screenshot"));
+                if tile_button(ui, Icon::Photo, tr!("Captura", "Screenshot"), size).on_hover_text(tip.trim_end()).clicked() {
+                    self.take_screenshot(&ctx);
                 }
-                RecState::Active { .. } => {
-                    let text = RichText::new(tr!("Detener Grabación", "Stop Recording")).color(Color32::WHITE);
-                    let stop = icon_text_button(ui, Icon::Stop, Color32::WHITE, text, Some(RECORDING), vec2(full - height - 4.0, height));
-                    if stop.on_hover_text(hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record)).clicked() {
-                        self.handle(&ctx, Action::ToggleRecording);
-                    }
-                    let paused = self.is_paused();
-                    let tip = if paused { tr!("Reanudar Grabación", "Resume Recording") } else { tr!("Pausar Grabación", "Pause Recording") };
-                    if icon_button(ui, if paused { Icon::Play } else { Icon::Pause }, height, self.is_live(), paused)
-                        .on_hover_text(format!("{tip} {}", hotkey_hint(&self.config.hotkeys.pause, &self.config.hotkeys.second.pause)))
-                        .clicked()
-                    {
-                        self.handle(&ctx, Action::TogglePause);
-                    }
+                if tile_button(ui, Icon::Folder, tr!("Grabaciones", "Recordings"), size).on_hover_text(tr!("Mostrar grabaciones", "Show Recordings")).clicked() {
+                    self.show_recordings(&ctx);
                 }
-                RecState::Saving(_) => {
-                    ui.add_enabled(false, Button::new(tr!("Guardando…", "Saving…")).min_size(vec2(full, height)));
+                if tile_button(ui, Icon::Sliders, tr!("Ajustes", "Settings"), size).clicked() {
+                    self.open_settings();
                 }
+            });
+        });
+    }
+
+    /// Start Recording, the window's main button; while recording, Stop with the time, and Pause.
+    fn record_controls(&mut self, ui: &mut egui::Ui, full: f32) {
+        const HEIGHT: f32 = 42.0;
+        let ctx = ui.ctx().clone();
+        let hint = hotkey_hint(&self.config.hotkeys.record, &self.config.hotkeys.second.record);
+        ui.horizontal(|ui| match &self.rec {
+            RecState::Idle | RecState::Active { recording: None, .. } => {
+                let start = main_button(ui, Icon::Record, tr!("Iniciar Grabación", "Start Recording"), PRIMARY, vec2(full, HEIGHT));
+                if start.on_hover_text(hint).clicked() {
+                    self.handle(&ctx, Action::ToggleRecording);
+                }
+            }
+            RecState::Active { .. } => {
+                let (time, paused) = self.recorded().unwrap_or_default();
+                let text = format!("{}  {}", tr!("Detener", "Stop"), clock(time));
+                let stop = main_button(ui, Icon::Stop, &text, RECORDING, vec2(full - HEIGHT - ui.spacing().item_spacing.x, HEIGHT));
+                if stop.on_hover_text(format!("{} {hint}", tr!("Detener Grabación", "Stop Recording"))).clicked() {
+                    self.handle(&ctx, Action::ToggleRecording);
+                }
+                let tip = if paused { tr!("Reanudar Grabación", "Resume Recording") } else { tr!("Pausar Grabación", "Pause Recording") };
+                if icon_button(ui, if paused { Icon::Play } else { Icon::Pause }, vec2(HEIGHT, HEIGHT), self.is_live(), if paused { PRIMARY } else { GREY4 })
+                    .on_hover_text(format!("{tip} {}", hotkey_hint(&self.config.hotkeys.pause, &self.config.hotkeys.second.pause)))
+                    .clicked()
+                {
+                    self.handle(&ctx, Action::TogglePause);
+                }
+            }
+            RecState::Saving(_) => {
+                ui.add_enabled(false, Button::new(tr!("Guardando…", "Saving…")).min_size(vec2(full, HEIGHT)).corner_radius(CORNER));
             }
         });
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let hint = hotkey_hint(&self.config.hotkeys.replay, &self.config.hotkeys.second.replay);
-            let saving = matches!(self.rec, RecState::Saving(_));
-            let can_save = self.can_save_replay();
-            let width = if can_save { full - height - 4.0 } else { full };
-            if self.is_replaying() {
-                let stop = Button::new(RichText::new(tr!("Detener búfer de repetición", "Stop Replay Buffer")).color(Color32::WHITE)).fill(PRIMARY);
-                if ui.add_sized([width, height], stop).on_hover_text(hint).clicked() {
-                    self.handle(&ctx, Action::ToggleReplay);
-                }
-            } else {
-                let start = Button::new(tr!("Iniciar búfer de repetición", "Start Replay Buffer"));
-                let tip = tr!("Guarda en memoria los últimos {} s, para guardarlos cuando quieras. {}", "Keeps the last {} s in memory, to save whenever you want. {}", self.config.replay_seconds, hint);
-                if ui.add_enabled_ui(!saving, |ui| ui.add_sized([width, height], start)).inner.on_hover_text(tip).clicked() {
-                    self.handle(&ctx, Action::ToggleReplay);
-                }
-            }
-            if can_save {
-                let tip = format!("{} {}", tr!("Guardar repetición", "Save Replay"), hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay));
-                if icon_button(ui, Icon::Save, height, true, false).on_hover_text(tip).clicked() {
-                    self.handle(&ctx, Action::SaveReplay);
-                }
-            }
-        });
-        ui.add_space(2.0);
-        if ui.add_sized([full, height], Button::new(tr!("Ajustes", "Settings"))).clicked() {
-            self.open_settings();
+    }
+
+    /// The replay buffer: a row that turns it on and off wherever it is clicked, with a switch that
+    /// says which, and the button that saves it.
+    fn replay_control(&mut self, ui: &mut egui::Ui, full: f32) {
+        let ctx = ui.ctx().clone();
+        let on = self.is_replaying();
+        let seconds = self.config.replay_seconds;
+        let name = tr!("Búfer de repetición", "Replay Buffer");
+        let state = if on { tr!("Activo · últimos {} s", "On · last {} s", seconds) } else { tr!("Últimos {} s", "Last {} s", seconds) };
+        let tip = tr!("Guarda en memoria los últimos {} s, para guardarlos cuando quieras. {}", "Keeps the last {} s in memory, to save whenever you want. {}", seconds, hotkey_hint(&self.config.hotkeys.replay, &self.config.hotkeys.second.replay));
+        let enabled = !matches!(self.rec, RecState::Saving(_));
+        let save = self.can_save_replay();
+        let (rect, row) = ui.allocate_exact_size(vec2(full, 42.0), if enabled { Sense::click() } else { Sense::hover() });
+        row.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, enabled, on, name));
+        let switch = Rect::from_center_size(pos2(rect.right() - 10.0 - SWITCH.x / 2.0, rect.center().y), SWITCH);
+        let button = Rect::from_center_size(pos2(switch.left() - 10.0 - 16.0, rect.center().y), vec2(32.0, 28.0));
+        let left = rect.left() + 12.0;
+        let room = if save { button.left() } else { switch.left() } - 8.0 - left;
+        let painter = ui.painter();
+        painter.rect_filled(rect, CORNER, if enabled && row.hovered() { CARD_HOVER } else { CARD });
+        focus_ring(painter, rect, &row);
+        two_lines(ui, pos2(left, rect.center().y), room, name, &state, if on { LINK } else { TEXT_SOFT });
+        paint_switch(ui, row.id, switch, on, enabled);
+        if row.on_hover_text(tip.trim_end()).clicked() {
+            self.handle(&ctx, Action::ToggleReplay);
         }
-        ui.add_space(2.0);
-        if ui.add_sized([full, height], Button::new(tr!("Salir", "Exit"))).clicked() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        if save {
+            let mut place = ui.new_child(egui::UiBuilder::new().max_rect(button));
+            let tip = format!("{} {}", tr!("Guardar repetición", "Save Replay"), hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay));
+            if icon_button(&mut place, Icon::Save, button.size(), true, PRIMARY).on_hover_text(tip.trim_end()).clicked() {
+                self.handle(&ctx, Action::SaveReplay);
+            }
         }
     }
 
@@ -2753,14 +2792,10 @@ impl App {
         (!outputs.file_paused()).then(|| outputs.recorded())
     }
 
+    /// The file being recorded: its size, the space left for it, and whether frames are lost. How long
+    /// it is shows in the Stop button.
     fn recording_indicator(&self, ui: &mut egui::Ui) {
-        if self.is_replaying() {
-            ui.label(RichText::new(tr!("Búfer de repetición activo", "Replay buffer active")).small().color(PRIMARY_LIGHT));
-        }
-        let (Some(session), RecState::Active { recording: Some(_), .. }) = (self.active_session(), &self.rec) else {
-            status_icon(ui, Icon::Record, GREY3, "00:00:00");
-            return;
-        };
+        let (Some(session), RecState::Active { recording: Some(_), .. }) = (self.active_session(), &self.rec) else { return };
         let shared = &session.shared;
         if !shared.encoder_ready.load(Ordering::Acquire) {
             // Hardware encoder start-up takes 0.2–1 s (more when cold); nothing is recorded yet.
@@ -2768,16 +2803,7 @@ impl App {
             ui.spinner();
             return;
         }
-        let (recorded, paused, bytes) = {
-            let outputs = shared.outputs.lock().unwrap();
-            (outputs.recorded(), outputs.file_paused(), outputs.file_bytes())
-        };
-        let time = clock(recorded);
-        if paused {
-            status_icon(ui, Icon::Pause, YELLOW, &time);
-        } else {
-            status_icon(ui, Icon::Record, RED, &time);
-        }
+        let bytes = shared.outputs.lock().unwrap().file_bytes();
         // The file so far and, when the system tells, the space left for it.
         let low = self.disk.free.is_some_and(|free| free < LOW_DISK);
         let text = match self.disk.free {
@@ -3787,9 +3813,13 @@ fn group_title(ui: &mut egui::Ui, title: &str) {
 
 /// A title, in the semibold title font once the fonts are loaded.
 fn title_text(ui: &egui::Ui, text: &str, size: f32) -> RichText {
+    RichText::new(text).family(title_family(ui)).size(size).color(Color32::WHITE)
+}
+
+fn title_family(ui: &egui::Ui) -> egui::FontFamily {
     let family = egui::FontFamily::Name(TITLE_FONT.into());
     let loaded = ui.ctx().fonts(|f| f.definitions().families.contains_key(&family));
-    RichText::new(text).family(if loaded { family } else { egui::FontFamily::Proportional }).size(size).color(Color32::WHITE)
+    if loaded { family } else { egui::FontFamily::Proportional }
 }
 
 /// OBS-style stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
@@ -3862,6 +3892,9 @@ enum Icon {
     Window,
     Camera,
     Speaker,
+    Photo,
+    Folder,
+    Sliders,
 }
 
 /// Draws an icon centred on `c`; drawn with shapes because the bundled fonts lack these glyphs.
@@ -3920,6 +3953,30 @@ fn paint_icon(painter: &egui::Painter, icon: Icon, c: egui::Pos2, s: f32, color:
                 .collect();
             painter.add(egui::Shape::line(arc, Stroke::new(1.2, color)));
         }
+        // A photo camera.
+        Icon::Photo => {
+            let line = Stroke::new(1.3, color);
+            painter.rect_stroke(pixel_rect(painter, c, s, [-1.0, -0.6, 1.0, 0.8]), 2.0, line, egui::StrokeKind::Inside);
+            painter.rect_filled(pixel_rect(painter, c, s, [-0.4, -0.85, 0.4, -0.55]), 1.0, color);
+            painter.circle_stroke(c + vec2(0.0, s * 0.1), s * 0.36, line);
+        }
+        Icon::Folder => {
+            let line = Stroke::new(1.3, color);
+            let body = pixel_rect(painter, c, s, [-1.0, -0.5, 1.0, 0.8]);
+            painter.rect_stroke(body, 1.5, line, egui::StrokeKind::Inside);
+            painter.rect_filled(pixel_rect(painter, c, s, [-1.0, -0.8, -0.1, -0.4]), CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 }, color);
+        }
+        // Two sliders.
+        Icon::Sliders => {
+            let line = Stroke::new(1.3, color);
+            for (y, x) in [(-0.45, 0.35), (0.45, -0.35)] {
+                let (y, x) = (c.y + y * s, c.x + x * s);
+                let gap = s * 0.3;
+                painter.line_segment([pos2(c.x - s, y), pos2(x - gap, y)], line);
+                painter.line_segment([pos2(x + gap, y), pos2(c.x + s, y)], line);
+                painter.circle_stroke(pos2(x, y), gap, line);
+            }
+        }
         Icon::Save => {
             // A downward arrow onto a tray.
             let stroke = Stroke::new(1.6, color);
@@ -3939,28 +3996,95 @@ fn pixel_rect(painter: &egui::Painter, c: egui::Pos2, s: f32, [left, top, right,
     Rect::from_min_max(pos2(x + snap(left * s), y + snap(top * s)), pos2(x + snap(right * s), y + snap(bottom * s)))
 }
 
-/// A button of `size` with a drawn icon before its text, the two centred together.
-fn icon_text_button(ui: &mut egui::Ui, icon: Icon, color: Color32, text: RichText, fill: Option<Color32>, size: Vec2) -> egui::Response {
-    let id = egui::IdSalt::new("icon");
-    let mut button = Button::new((egui::Atom::custom(id, vec2(10.0, 10.0)), text)).min_size(size).gap(7.0);
-    if let Some(fill) = fill {
-        button = button.fill(fill);
-    }
-    let response = button.atom_ui(ui);
-    if let Some(rect) = response.rect(id) {
-        let color = if ui.is_enabled() { color } else { TEXT_MUTED };
-        paint_icon(ui.painter(), icon, rect.center(), 5.0, color);
-    }
-    response.response
+/// The Controls dock's main button, `size` big: a drawn icon before its text, the two centred
+/// together. The text is a little smaller when it would not fit.
+fn main_button(ui: &mut egui::Ui, icon: Icon, text: &str, fill: Color32, size: Vec2) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    let painter = ui.painter();
+    painter.rect_filled(rect, CORNER, button_fill(fill, &response));
+    focus_ring(painter, rect, &response);
+    const ICON: f32 = 12.0;
+    const GAP: f32 = 9.0;
+    let galley = fitted_in(ui, title_family(ui), text, [14.5, 13.5, 12.5], size.x - ICON - GAP - 16.0, Color32::WHITE);
+    let left = rect.center().x - (ICON + GAP + galley.size().x) / 2.0;
+    paint_icon(painter, icon, pos2(left + ICON / 2.0, rect.center().y), 6.0, Color32::WHITE);
+    painter.galley(pos2(left + ICON + GAP, rect.center().y - galley.size().y / 2.0), galley, Color32::WHITE);
+    response
 }
 
-/// Square button with a drawn icon (the pause button next to tr!("Detener Grabación", "Stop Recording")).
-fn icon_button(ui: &mut egui::Ui, icon: Icon, size: f32, enabled: bool, checked: bool) -> egui::Response {
-    let button = Button::new("").min_size(vec2(size, size)).fill(if checked { PRIMARY } else { GREY4 });
-    let response = ui.add_enabled(enabled, button);
+/// A small button: an icon with its name below.
+fn tile_button(ui: &mut egui::Ui, icon: Icon, text: &str, size: Vec2) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    let painter = ui.painter();
+    painter.rect_filled(rect, CORNER, button_fill(CARD, &response));
+    focus_ring(painter, rect, &response);
+    paint_icon(painter, icon, pos2(rect.center().x, rect.top() + 16.0), 8.0, TEXT_LIGHT);
+    let galley = fitted(ui, text, [11.5, 11.0, 10.0], size.x - 6.0, TEXT_LIGHT);
+    painter.galley(pos2(rect.center().x - galley.size().x / 2.0, rect.top() + 34.0 - galley.size().y / 2.0), galley, TEXT_LIGHT);
+    response
+}
+
+/// A square button with a drawn icon.
+fn icon_button(ui: &mut egui::Ui, icon: Icon, size: Vec2, enabled: bool, fill: Color32) -> egui::Response {
+    let response = ui.add_enabled(enabled, Button::new("").min_size(size).corner_radius(CORNER).fill(fill));
     let color = if enabled { Color32::WHITE } else { TEXT_MUTED };
     paint_icon(ui.painter(), icon, response.rect.center(), 6.0, color);
     response
+}
+
+/// `fill`, lighter under the pointer and darker while pressed.
+fn button_fill(fill: Color32, response: &egui::Response) -> Color32 {
+    if response.is_pointer_button_down_on() {
+        fill.lerp_to_gamma(Color32::BLACK, 0.2)
+    } else if response.hovered() {
+        fill.lerp_to_gamma(Color32::WHITE, 0.1)
+    } else {
+        fill
+    }
+}
+
+/// Shows which control the keyboard (Tab) is on.
+fn focus_ring(painter: &egui::Painter, rect: Rect, response: &egui::Response) {
+    if response.has_focus() {
+        painter.rect_stroke(rect, CORNER, Stroke::new(1.5, LINK), egui::StrokeKind::Inside);
+    }
+}
+
+/// `text` on one line in the largest of `sizes` that fits in `room`; cut with "…" if none does.
+fn fitted<const N: usize>(ui: &egui::Ui, text: &str, sizes: [f32; N], room: f32, color: Color32) -> Arc<egui::Galley> {
+    fitted_in(ui, egui::FontFamily::Proportional, text, sizes, room, color)
+}
+
+fn fitted_in<const N: usize>(ui: &egui::Ui, family: egui::FontFamily, text: &str, sizes: [f32; N], room: f32, color: Color32) -> Arc<egui::Galley> {
+    let layout = |size: f32, wrap| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::new(size, family.clone()), color);
+        job.wrap = wrap;
+        ui.painter().layout_job(job)
+    };
+    let whole = sizes.iter().map(|&size| layout(size, Default::default())).find(|galley| galley.size().x <= room);
+    whole.unwrap_or_else(|| layout(sizes[N - 1], egui::text::TextWrapping::truncate_at_width(room)))
+}
+
+/// A name with what is said of it below, the two centred on `left`'s height.
+fn two_lines(ui: &egui::Ui, left: egui::Pos2, room: f32, name: &str, below: &str, color: Color32) {
+    let name = fitted(ui, name, [13.5, 12.5, 11.5], room, Color32::WHITE);
+    let below = fitted(ui, below, [11.5, 10.5], room, color);
+    let top = left.y - (name.size().y + below.size().y) / 2.0;
+    let second = top + name.size().y;
+    ui.painter().galley(pos2(left.x, top), name, Color32::WHITE);
+    ui.painter().galley(pos2(left.x, second), below, color);
+}
+
+/// A switch, on or off. It slides when it changes, the only moment it asks for drawing.
+fn paint_switch(ui: &egui::Ui, id: egui::Id, rect: Rect, on: bool, enabled: bool) {
+    let at = ui.ctx().animate_bool_with_time(id.with("switch"), on, 0.12);
+    let (off, lit, knob) = if enabled { (GREY1, PRIMARY_LIGHT, Color32::WHITE) } else { (GREY4, ROW_HOVER, TEXT_MUTED) };
+    let radius = rect.height() / 2.0;
+    ui.painter().rect_filled(rect, radius, off.lerp_to_gamma(lit, at));
+    let x = egui::lerp(rect.left() + radius..=rect.right() - radius, at);
+    ui.painter().circle_filled(pos2(x, rect.center().y), radius - 3.0, knob);
 }
 
 /// Speaker button that turns red with a cross when muted.
@@ -4026,12 +4150,6 @@ fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
         }
     }
     response
-}
-
-fn status_icon(ui: &mut egui::Ui, icon: Icon, color: Color32, text: &str) {
-    ui.label(RichText::new(text).size(12.5).color(if color == GREY3 { TEXT_MUTED } else { Color32::WHITE }));
-    let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-    paint_icon(ui.painter(), icon, rect.center(), 5.0, color);
 }
 
 fn combo<T: Copy + PartialEq>(
@@ -5780,7 +5898,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_status_keeps_the_timer_and_cpu_inside_the_window() {
+    fn a_long_status_keeps_its_links_and_the_cpu_inside_the_window() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         for language in Language::ALL {
             i18n::set(language);
@@ -5813,7 +5931,6 @@ mod tests {
                         output = Some(pass);
                     }
                     let mut pending: Vec<_> = output.unwrap().shapes.into_iter().map(|s| s.shape).collect();
-                    let mut timer = None;
                     let mut cpu = None;
                     let mut link = None;
                     while let Some(shape) = pending.pop() {
@@ -5826,7 +5943,6 @@ mod tests {
                                 assert!(rect.left() >= 10.0 && rect.right() <= width - 10.0 && rect.top() >= 580.0 && rect.bottom() <= 616.0,
                                     "{language:?}, width {width}, update {update}: {} at {rect:?}", t.galley.text());
                                 match t.galley.text() {
-                                    "00:00:00" => timer = Some(rect),
                                     "CPU: 12.3%" => cpu = Some(rect),
                                     text if text == tr!("Mostrar en la carpeta", "Show in folder") => link = Some(rect),
                                     _ => {}
@@ -5835,14 +5951,47 @@ mod tests {
                             _ => {}
                         }
                     }
-                    let (timer, cpu) = (timer.expect("timer drawn"), cpu.expect("CPU drawn"));
-                    assert!(!timer.intersects(cpu));
+                    let cpu = cpu.expect("CPU drawn");
                     // A saved file's link stays whole and in sight, left of the CPU.
                     assert_eq!(link.is_some(), saved_file, "{language:?}");
                     if let Some(link) = link {
                         assert!(link.right() < cpu.left(), "{language:?}, width {width}: {link:?} reaches the CPU at {cpu:?}");
                     }
                 }
+            }
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn the_controls_fit_in_every_language() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            let fonts = if cfg!(windows) { vec![None, crate::platform::sys::ui_fonts()] } else { vec![None] };
+            // The smallest window and the usual one.
+            for (width, fonts) in [900.0, 1180.0].into_iter().flat_map(|w| fonts.iter().map(move |f| (w, f.clone()))) {
+                let ctx = egui::Context::default();
+                apply_theme(&ctx);
+                apply_language(&ctx, Some(language), fonts, crate::platform::sys::cjk_font);
+                let mut app = test_app();
+                // Its save button takes room from the replay buffer's name.
+                app.kept_replay = Some(KeptReplay { outputs: Arc::default(), path: None });
+                let shapes = drawn(&ctx, vec2(width, DOCK_HEIGHT), |ui| {
+                    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(Margin::same(4))).show(ui, |ui| app.docks(ui));
+                });
+                let mut drawn = 0;
+                for shape in &shapes {
+                    let egui::Shape::Text(t) = shape else { continue };
+                    let rect = shape.visual_bounding_rect();
+                    if t.galley.text().is_empty() {
+                        continue; // a button with only an icon
+                    }
+                    assert!(!t.galley.elided, "{language:?}, width {width}: {:?} is cut", t.galley.text());
+                    assert!(rect.right() <= width - 12.0 && rect.bottom() <= DOCK_HEIGHT - 12.0, "{language:?}, width {width}: {:?} at {rect:?}", t.galley.text());
+                    drawn += usize::from([tr!("Iniciar Grabación", "Start Recording"), tr!("Búfer de repetición", "Replay Buffer"), tr!("Captura", "Screenshot")].contains(&t.galley.text()));
+                }
+                assert_eq!(drawn, 3, "{language:?}, width {width}");
             }
         }
         i18n::set(Language::Spanish);
@@ -5972,10 +6121,15 @@ mod tests {
 
     /// What a dialog draws, once the first passes have sized it.
     fn dialog_shapes(ctx: &egui::Context, mut dialog: impl FnMut(&egui::Context)) -> Vec<egui::Shape> {
+        drawn(ctx, vec2(1280.0, 720.0), |ui| dialog(ui.ctx()))
+    }
+
+    /// What `draw` draws in a window of `size`, once the first passes have laid it out.
+    fn drawn(ctx: &egui::Context, size: Vec2, mut draw: impl FnMut(&mut egui::Ui)) -> Vec<egui::Shape> {
         let mut pending = Vec::new();
         for _ in 0..3 {
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), ..Default::default() };
-            let mut output = ctx.run_ui(input, |ui| dialog(ui.ctx()));
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)), ..Default::default() };
+            let mut output = ctx.run_ui(input, &mut draw);
             output.textures_delta.clear(); // no renderer
             pending = output.shapes.into_iter().map(|c| c.shape).collect();
         }
