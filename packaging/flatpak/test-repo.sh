@@ -1,0 +1,60 @@
+#!/bin/sh
+# Tests the repository sign-repo.sh makes, with keys made for the test:
+#
+#   packaging/flatpak/test-repo.sh REPO
+#
+# REPO has the built Flatpak (`flatpak build-export`). Installs and removes the application for the
+# current user, whose Flathub remote has the runtime. Needs flatpak, gpg and python3.
+set -eu
+built=$1
+here=$(dirname "$0")
+app=io.github._25Dark25.ObsLite
+url=http://127.0.0.1:8123/flatpak
+work=$(mktemp -d)
+export GNUPGHOME="$work/gnupg"
+mkdir -m 700 "$GNUPGHOME"
+mkdir "$work/site"
+python3 -m http.server 8123 --bind 127.0.0.1 --directory "$work/site" 2> /dev/null &
+server=$!
+trap 'kill $server; gpgconf --kill gpg-agent; rm -rf "$work"' EXIT
+
+new_key() {
+  gpg --batch --quiet --passphrase '' --quick-gen-key "$1" ed25519 sign never
+  gpg --list-keys --with-colons "$1" | awk -F: '/^fpr/ { print $10; exit }'
+}
+# Publishes version $1, a new commit of what was built, signed with key $2.
+publish() {
+  flatpak build-commit-from --src-repo="$built" --force --timestamp=NOW "$work/$1" "app/$app/x86_64/master"
+  flatpak build-bundle "$work/$1" "$work/obs-lite-$1-linux-x86_64.flatpak" "$app"
+  "$here/sign-repo.sh" "$work/obs-lite-$1-linux-x86_64.flatpak" "$2" "$url" "$work/out"
+  rm -rf "$work/site/flatpak"
+  mkdir "$work/site/flatpak"
+  tar -xzf "$work/out/obs-lite-$1-flatpak-repo.tar.gz" -C "$work/site/flatpak"
+  published=$(cat "$work/site/flatpak/refs/heads/app/$app/x86_64/master")
+}
+installed() { flatpak info --user --show-commit "$app"; }
+remove() { flatpak uninstall --user --noninteractive "$app"; }
+check() { [ "$2" = "$3" ] || { echo "FAILED: $1: $2, not $3" >&2; exit 1; }; echo "ok: $1"; }
+
+ours=$(new_key "Obs Lite test")
+others=$(new_key "Somebody else")
+flatpak info --user "$app" > /dev/null 2>&1 && remove
+
+publish 1 "$ours"
+flatpak install --user --noninteractive --from "$work/site/flatpak/obs-lite.flatpakref"
+check "installed from the .flatpakref" "$(installed)" "$published"
+remove
+
+flatpak install --user --noninteractive "$work/out/obs-lite-1-linux-x86_64.flatpak"
+check "installed from the bundle" "$(installed)" "$published"
+sleep 1 # a commit's time is in seconds
+publish 2 "$ours"
+flatpak update --user --noninteractive "$app"
+check "updated from the repository" "$(installed)" "$published"
+
+before=$published
+sleep 1
+publish 3 "$others"
+flatpak update --user --noninteractive "$app" || true
+check "refused one signed by somebody else" "$(installed)" "$before"
+remove

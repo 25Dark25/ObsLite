@@ -333,6 +333,15 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-23, Linux Mint 22.3 in a VirtualBox VM, Flatpak 1.14.6. A Flatpak repository with a test key,
+made from the released bundles: 1.0.0 installed from its new bundle updated to 1.1.0 with
+`flatpak update`; so did 0.9.13, from its original bundle, once the new bundle of 1.0.0 was installed
+over it; the `.flatpakref` installed 1.1.0. A repository signed with another key was refused, except
+by the copy first installed from an original bundle: Flatpak leaves the signature check off there
+(`flatpak remote-modify --user --gpg-verify --gpg-import=KEY obslite-origin` turns it on, checked).
+CI repeats the installation, the update and the refusal (`packaging/flatpak/test-repo.sh`). Not
+verified: GNOME Software, KDE Discover and Mint's Update Manager.
+
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Vertical region:
 chosen from the options of the display, placed with a click on the preview and recorded: an MP4 of
 608x1080, 231 frames in 3.85 s, without gaps. A smaller one, dragged up and to the left: 434x772.

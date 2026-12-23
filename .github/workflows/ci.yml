@@ -345,6 +345,11 @@ jobs:
           flatpak remote-add --user --no-gpg-verify local repo
           flatpak install --user --noninteractive local io.github._25Dark25.ObsLite
           flatpak info --user --show-size io.github._25Dark25.ObsLite
+      # The repository of a release, signed with a key made here: a clean install from its
+      # .flatpakref, an update of a copy installed from the bundle, and a refusal once somebody
+      # else signs it.
+      - name: Signed repository
+        run: packaging/flatpak/test-repo.sh repo
 
   # Single stable check for the branch ruleset: fails if any job above failed or was cancelled,
   # or was skipped when the changes job said it should run.
