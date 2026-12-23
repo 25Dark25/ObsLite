@@ -177,7 +177,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
   - *Audio*: devices, microphone noise suppression.
   - *Video*: scaled output resolution, FPS and preview FPS.
   - *Hotkeys*: click a field and press the combination.
-- **Status bar**: messages (a saved file with a *Show in folder* link), CPU usage, dropped frames
+- **Status bar**: messages (a saved file with *Open* and *Show in folder* links), CPU usage, dropped frames
   and the elapsed time, which the window title shows too. While recording, also the recording's size
   and the free space on its disk, in yellow below 5 GB.
 - **File** menu: *Take Screenshot*, *Show Recordings* and *Export Settings* (see

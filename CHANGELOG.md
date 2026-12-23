@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A screenshot also goes to the clipboard, to paste it into a chat or an e-mail, and is saved as
   before. *Settings › General › Screenshots* turns it off. Not under Wayland, which lets only the
   window in use copy.
+- *Open*, next to *Show in folder*, once a recording, a replay or a screenshot is saved.
+
+### Changed
+
+- The message of a saved file gives its name; its folder, which often left no room for the name,
+  shows with the pointer on it. Links and error messages are lighter, to read better.
 
 ## [1.0.0] - 2026-12-23
 

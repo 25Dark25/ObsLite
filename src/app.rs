@@ -40,11 +40,15 @@ const DOCK: Color32 = Color32::from_rgb(0x2B, 0x2E, 0x38);
 const GREY8: Color32 = Color32::from_rgb(0x13, 0x14, 0x1A);
 const PRIMARY: Color32 = Color32::from_rgb(0x28, 0x4C, 0xB8);
 const PRIMARY_LIGHT: Color32 = Color32::from_rgb(0x47, 0x6B, 0xD7);
+/// Links and other small blue text: PRIMARY_LIGHT is too dark to read well at that size.
+const LINK: Color32 = Color32::from_rgb(0xA9, 0xBE, 0xF7);
 /// Secondary text: grey with the blue tint of the rest of the window.
 const TEXT_MUTED: Color32 = Color32::from_rgb(0x93, 0x99, 0xA8);
 /// The mixer's icons and slider handles.
 const TEXT_LIGHT: Color32 = Color32::from_rgb(0xE8, 0xEA, 0xF0);
 const RED: Color32 = Color32::from_rgb(0xE3, 0x3B, 0x57);
+/// Error messages: RED, light enough to read as text.
+const ERROR_TEXT: Color32 = Color32::from_rgb(0xF5, 0x7D, 0x90);
 /// Stop Recording while recording: dark enough for white text on it to read well.
 const RECORDING: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x45);
 /// The rows of the Sources list, and under the pointer.
@@ -606,8 +610,7 @@ impl App {
                 self.config.recording_finished(&path);
                 // An error shown meanwhile stays.
                 if matches!(result, Ok(true)) && self.status.as_ref().is_none_or(|s| !s.error) {
-                    let shown = crate::platform::sys::display_path(&path);
-                    self.set_status(tr!("Se recuperó la grabación interrumpida '{}'", "Recovered the interrupted recording '{}'", shown.display()), Some(path), false);
+                    self.set_status(tr!("Se recuperó la grabación interrumpida: {}", "Recovered the interrupted recording: {}", file_name(&path)), Some(path), false);
                 }
             }
         }
@@ -1195,7 +1198,7 @@ impl App {
             kept.path = Some(path.clone());
         }
         self.spawn_job(ctx, move || match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| replay.save(path)) {
-            Ok(path) => saved(tr!("Repetición guardada en '{}'", "Replay saved to '{}'", crate::platform::sys::display_path(&path).display()), path),
+            Ok(path) => saved(tr!("Repetición guardada: {}", "Replay saved: {}", file_name(&path)), path),
             Err(e) => failed(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e)),
         });
     }
@@ -1346,7 +1349,7 @@ impl App {
         let file = session.shared.outputs.lock().unwrap().take_file();
         self.set_status(tr!("Guardando grabación…", "Saving recording…"), None, false);
         self.spawn_job(ctx, move || match file.map(PendingFile::finish) {
-            Some(Ok(path)) => saved(tr!("Grabación guardada en '{}'", "Recording saved to '{}'", crate::platform::sys::display_path(&path).display()), path),
+            Some(Ok(path)) => saved(tr!("Grabación guardada: {}", "Recording saved: {}", file_name(&path)), path),
             Some(Err(e)) => failed(tr!("Error al guardar la grabación: {}", "Error saving the recording: {}", e)),
             None => failed(tr!("no se capturó ningún fotograma", "no frames were captured").into()),
         });
@@ -1739,10 +1742,10 @@ impl App {
             match result {
                 Ok(path) => {
                     self.config.recording_finished(&path);
-                    let shown = crate::platform::sys::display_path(&path);
+                    let name = file_name(&path);
                     let msg = match stopped {
-                        Some(e) => tr!("La captura se detuvo: {}. Grabación guardada en '{}'", "Capture stopped: {}. Recording saved to '{}'", e, shown.display()),
-                        None => tr!("Grabación guardada en '{}'", "Recording saved to '{}'", shown.display()),
+                        Some(e) => tr!("La captura se detuvo: {}. Grabación guardada: {}", "Capture stopped: {}. Recording saved: {}", e, name),
+                        None => tr!("Grabación guardada: {}", "Recording saved: {}", name),
                     };
                     self.announce(saved(msg, path));
                 }
@@ -2564,7 +2567,7 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(vol_db_text).color(TEXT_MUTED));
                     if let Some(e) = input.shared.error() {
-                        ui.label(RichText::new("Error").small().color(RED)).on_hover_text(e);
+                        ui.label(RichText::new("Error").small().color(ERROR_TEXT)).on_hover_text(e);
                     }
                 });
             });
@@ -2585,7 +2588,7 @@ impl App {
         }
         let limiting = matches!(&self.rec, RecState::Active { mixer: Some(mixer), .. } if mixer.limiting());
         if limiting {
-            ui.label(RichText::new(tr!("Mezcla al límite: baja algún volumen", "Mix at its limit: lower a volume")).small().color(RED)).on_hover_text(tr!(
+            ui.label(RichText::new(tr!("Mezcla al límite: baja algún volumen", "Mix at its limit: lower a volume")).small().color(ERROR_TEXT)).on_hover_text(tr!(
                 "Los canales juntos superan el máximo. Para que no se distorsione, la grabación baja el volumen en esos momentos.",
                 "The channels add up to more than the maximum. To keep it from distorting, the recording lowers the volume at those moments."
             ));
@@ -2678,31 +2681,37 @@ impl App {
                 ui.label(RichText::new(format!("CPU: {:.1}%", self.cpu.percent)).small().color(TEXT_MUTED));
                 if let Some(release) = &self.update {
                     let text = tr!("Nueva versión {} disponible", "New version {} available", release.version);
-                    let link = clickable_text(ui, egui::Label::new(RichText::new(text).small().color(PRIMARY_LIGHT).underline()));
+                    let link = clickable_text(ui, egui::Label::new(RichText::new(text).small().color(LINK).underline()));
                     if link.clicked() {
                         self.update_dialog = true;
                     }
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let Some(status) = &self.status else { return };
-                    let color = if status.error { RED } else { TEXT_MUTED };
+                    let color = if status.error { ERROR_TEXT } else { TEXT_MUTED };
                     let Some(file) = status.file.as_ref().filter(|_| !status.error) else {
                         ui.add(egui::Label::new(RichText::new(&status.text).small().color(color)).truncate());
                         return;
                     };
-                    // A file was saved: a check mark, and a link to it that is always in sight.
+                    // A file was saved: a check mark, and links to it that are always in sight.
                     let (check, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
                     paint_icon(ui.painter(), Icon::Check, check.center(), 5.0, GREEN);
-                    let show = tr!("Mostrar en la carpeta", "Show in folder");
-                    let link = RichText::new(show).small().color(PRIMARY_LIGHT).underline();
-                    let link_width = egui::WidgetText::from(link.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Small).size().x;
-                    let room = ui.available_width() - link_width - ui.spacing().item_spacing.x;
-                    let text = ui.scope(|ui| {
-                        ui.set_max_width(room.max(0.0));
-                        clickable_text(ui, egui::Label::new(RichText::new(&status.text).small().color(TEXT_LIGHT)).truncate())
+                    let links = [tr!("Abrir", "Open"), tr!("Mostrar en la carpeta", "Show in folder")].map(|t| RichText::new(t).small().color(LINK).underline());
+                    let widths = links.clone().map(|link| {
+                        let galley = egui::WidgetText::from(link).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Small);
+                        galley.size().x + ui.spacing().item_spacing.x
                     });
-                    let opened = clickable_text(ui, egui::Label::new(link));
-                    if text.inner.on_hover_text(show).clicked() || opened.clicked() {
+                    let room = ui.available_width() - widths.iter().sum::<f32>();
+                    ui.scope(|ui| {
+                        ui.set_max_width(room.max(0.0));
+                        let text = egui::Label::new(RichText::new(&status.text).small().color(TEXT_LIGHT)).truncate();
+                        ui.add(text).on_hover_text(crate::platform::sys::display_path(file).display().to_string());
+                    });
+                    let [open, show] = links.map(|link| clickable_text(ui, egui::Label::new(link)));
+                    if open.clicked() {
+                        crate::platform::sys::open_file(file);
+                    }
+                    if show.clicked() {
                         crate::platform::sys::show_in_folder(file);
                     }
                 });
@@ -2858,7 +2867,7 @@ impl App {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         ui.label(RichText::new(concat!("Obs Lite ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
                         // Drawn as the status bar's update link is.
-                        let text = RichText::new(tr!("Reportar un error", "Report a bug")).small().color(PRIMARY_LIGHT).underline();
+                        let text = RichText::new(tr!("Reportar un error", "Report a bug")).small().color(LINK).underline();
                         let report = clickable_text(ui, egui::Label::new(text));
                         let hint = tr!(
                             "Abre un informe nuevo en GitHub con la versión y el sistema ya escritos.",
@@ -2953,7 +2962,7 @@ impl App {
                 match &self.updating {
                     Updating::Failed(e) => {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(e).color(RED));
+                        ui.label(RichText::new(e).color(ERROR_TEXT));
                     }
                     _ if installer.is_some() => {
                         ui.add_space(6.0);
@@ -3338,17 +3347,22 @@ fn clock(time: Duration) -> String {
     format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
+/// The name alone: the status bar has links to the file, and its whole path often did not fit.
+fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy()
+}
+
 fn saved(text: String, file: PathBuf) -> Status {
     Status { text, file: Some(file), error: false }
 }
 
 /// `copied`: how copying it to the clipboard went, if it was to be copied.
 fn screenshot_saved(path: PathBuf, copied: Option<Result<(), String>>) -> Status {
-    let shown = crate::platform::sys::display_path(&path);
+    let name = file_name(&path);
     let text = match copied {
-        None => tr!("Captura guardada en '{}'", "Screenshot saved to '{}'", shown.display()),
-        Some(Ok(())) => tr!("Captura copiada y guardada en '{}'", "Screenshot copied and saved to '{}'", shown.display()),
-        Some(Err(e)) => tr!("Captura no copiada ({}), guardada en '{}'", "Screenshot not copied ({}), saved to '{}'", e, shown.display()),
+        None => tr!("Captura guardada: {}", "Screenshot saved: {}", name),
+        Some(Ok(())) => tr!("Captura copiada y guardada: {}", "Screenshot copied and saved: {}", name),
+        Some(Err(e)) => tr!("Captura no copiada ({}), guardada: {}", "Screenshot not copied ({}), saved: {}", e, name),
     };
     saved(text, path)
 }
@@ -4125,7 +4139,7 @@ fn apply_theme(ctx: &egui::Context) {
     v.faint_bg_color = GREY6;
     v.selection.bg_fill = PRIMARY;
     v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
-    v.hyperlink_color = PRIMARY_LIGHT;
+    v.hyperlink_color = LINK;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, GREY4);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::WHITE);
     for (w, fill) in [
@@ -5162,7 +5176,7 @@ mod tests {
     fn a_recording_the_capture_cut_short_says_why_once_saved() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = test_app();
-        for (error, expected) in [(Some("the screen was rotated"), "La captura se detuvo: the screen was rotated. Grabación guardada en"), (None, "Grabación guardada en")] {
+        for (error, expected) in [(Some("the screen was rotated"), "La captura se detuvo: the screen was rotated. Grabación guardada: "), (None, "Grabación guardada: ")] {
             let (tx, rx) = mpsc::channel();
             tx.send(Ok(PathBuf::from("rec.mp4"))).unwrap();
             (app.rec, app.capture_error) = (RecState::Saving(rx), error.map(str::to_owned));
@@ -5865,13 +5879,13 @@ mod tests {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         i18n::set(Language::English);
         let mut app = test_app();
-        app.status = Some(saved("Recording saved to 'rec.mp4'".into(), PathBuf::from("rec.mp4")));
+        app.status = Some(saved("Recording saved: rec.mp4".into(), PathBuf::from("rec.mp4")));
         app.update = Some(Release { version: "10.10.10".into(), installer: None });
         app.cpu.percent = 12.3;
         let mut status_bar = |ui: &mut egui::Ui| {
             egui::Panel::bottom("status").show(ui, |ui| app.status_bar(ui));
         };
-        for link in ["New version 10.10.10 available", "Show in folder", "Recording saved to 'rec.mp4'"] {
+        for link in ["New version 10.10.10 available", "Open", "Show in folder"] {
             assert_eq!(cursor_over(link, &mut status_bar), egui::CursorIcon::PointingHand, "{link}");
         }
         // A text that does nothing does not look like a link (it can still be selected).
@@ -6806,9 +6820,9 @@ mod tests {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let said = |copied| screenshot_saved(PathBuf::from("a.png"), copied);
         for (copied, text) in [
-            (None, "Captura guardada en 'a.png'"),
-            (Some(Ok(())), "Captura copiada y guardada en 'a.png'"),
-            (Some(Err("ocupado".into())), "Captura no copiada (ocupado), guardada en 'a.png'"),
+            (None, "Captura guardada: a.png"),
+            (Some(Ok(())), "Captura copiada y guardada: a.png"),
+            (Some(Err("ocupado".into())), "Captura no copiada (ocupado), guardada: a.png"),
         ] {
             let status = said(copied);
             // Saved in any case: the link to the file stays.

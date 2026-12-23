@@ -109,6 +109,11 @@ pub fn open_folder(dir: &Path) {
     let _ = Command::new("open").arg(dir).spawn().map(reap);
 }
 
+/// Opens `file` with its default program.
+pub fn open_file(file: &Path) {
+    let _ = Command::new("open").arg(file).spawn().map(reap);
+}
+
 /// Opens the folder that holds `file` in the Finder, with the file selected.
 pub fn show_in_folder(file: &Path) {
     let _ = Command::new("open").arg("-R").arg(file).spawn().map(reap);
