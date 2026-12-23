@@ -16,7 +16,7 @@ ignore = [
     # zbus folded these into itself and no longer maintains them as separate crates; zbus 5,
     # which ksni (the Linux tray icon, through tray-icon) and ashpd 0.13 (the portals, held there:
     # see Cargo.toml) use, still depends on them. No known vulnerability. Drop these once both
-    # move to a zbus without them.
+    # move to a zbus without them, here and in osv-scanner.toml.
     { id = "RUSTSEC-2026-0370", reason = "zvariant: unmaintained as a standalone crate (merged into zbus)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: unmaintained as a standalone crate (merged into zbus)" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: unmaintained as a standalone crate (merged into zbus)" },
