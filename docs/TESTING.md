@@ -325,6 +325,7 @@ cargo test --locked
 | `app::a_failed_background_save_is_retried_without_another_edit` | A failed background settings write leaves the old file intact and is retried after the obstruction is removed, without another slider change. |
 | `app::a_vertical_region_is_9_by_16_inside_any_source` | For seven sizes of source, wide and tall: the region placed with a click is 9:16 to within a pixel, inside the source, with even sides and as big as fits, wherever the click is; one drawn by dragging, in every direction, past the edge or from outside the picture, is 9:16 and inside too, and keeps the corner where the button went down; a drag of a few points counts as a click. |
 | `app::a_click_places_the_vertical_region` | A click on the preview while choosing a vertical region sets it there and ends choosing. |
+| `app::the_size_said_in_settings_counts_the_picture_and_every_audio_track` | What Settings says a minute takes is the picture's bitrate at the size recorded, region included, plus 192 kbit/s for each audio track, the separate ones included. |
 | `capture::a_region_that_no_longer_fits_is_refused_not_dropped` | A region that no longer fits the source (a window made smaller) is an error instead of the whole source being recorded. |
 
 ## Results
@@ -334,8 +335,8 @@ checked on real machines. What was checked, and what was not:
 
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Vertical region:
 chosen from the options of the display, placed with a click on the preview and recorded: an MP4 of
-608x1080, 231 frames in 3.85 s, without gaps. Not verified by hand: a smaller one drawn by dragging
-(automated test only), Linux and macOS (automated tests and clippy only).
+608x1080, 231 frames in 3.85 s, without gaps. A smaller one, dragged up and to the left: 434x772.
+Not verified by hand: Linux and macOS (automated tests and clippy only).
 
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %. The new look of the window:
 looked at in English and Spanish, and in German and Japanese at the smallest size (900x620),

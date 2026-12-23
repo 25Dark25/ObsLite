@@ -1117,7 +1117,7 @@ impl App {
         self.set_status(tr!("Espera a que se guarde la grabación.", "Wait until the recording is saved."), None, true);
     }
 
-    /// the microphone is silent while push-to-talk is set up and its hotkey is not held.
+    /// The microphone is silent while push-to-talk is set up and its hotkey is not held.
     fn mic_waiting_to_talk(&self) -> bool {
         self.push_to_talk && !self.talking.contains(&true)
     }
@@ -1539,9 +1539,9 @@ impl App {
         self.save_screenshot(ctx, width, height, rgba);
     }
 
-    /// Writes the picture as a PNG in the recordings folder, and copies it if set to. PNG encoding of a large frame takes
-    /// a moment, so it happens on another thread; exit waits for it, or the file would be left
-    /// cut short.
+    /// Writes the picture as a PNG in the recordings folder, and copies it if set to. PNG encoding
+    /// of a large frame takes a moment, so it happens on another thread; exit waits for it, or the
+    /// file would be left cut short.
     fn save_screenshot(&mut self, ctx: &egui::Context, width: u32, height: u32, rgba: Vec<u8>) {
         let path = new_output(&self.config.output_dir, Some(tr!("Captura", "Screenshot")), "png", &mut self.named);
         let copy = self.config.copy_screenshots && capture::can_copy_pictures();
@@ -2975,7 +2975,6 @@ impl App {
         }
     }
 
-    /// Waits for the settings dialog to close: OK there would save its older copy of the config.
     /// Closing the window while recording asks first, however it was closed (its button, Exit, the
     /// tray). Signing out or shutting down does not come through here.
     fn ask_before_exit(&mut self, ctx: &egui::Context) {
@@ -3017,6 +3016,7 @@ impl App {
         }
     }
 
+    /// Waits for the settings dialog to close: OK there would save its older copy of the config.
     fn update_dialog(&mut self, ctx: &egui::Context) {
         let Some(release) = self.update.as_ref().filter(|_| self.update_dialog && self.settings.is_none()) else { return };
         // An installed copy can update itself; a portable one, or after a failure, gets the website.
@@ -3822,9 +3822,8 @@ fn paste_camera(rgba: &mut [u8], width: u32, height: u32, frame: &CameraFrame, p
     }
 }
 
-/// An OBS-style dock: a titled panel, set apart from the window by its lighter fill and from its
-/// darker title strip.
-/// One of the three panels at the bottom, `size` big: `beside` goes at the right of its title.
+/// One of the three panels at the bottom, `size` big, set apart from the window by its lighter fill
+/// and from its darker title strip. `beside` goes at the right of the title.
 fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, app: &mut App, beside: impl FnOnce(&mut App, &mut egui::Ui), content: impl FnOnce(&mut App, &mut egui::Ui)) {
     ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
         egui::Frame::new().fill(DOCK).corner_radius(CORNER).show(ui, |ui| {
@@ -3990,6 +3989,7 @@ fn row_text(ui: &egui::Ui, left: egui::Pos2, room: f32, name: &str, hint: &str) 
 struct Rate {
     size: (u32, u32),
     fps: u32,
+    audio_tracks: usize,
 }
 
 impl Rate {
@@ -4000,13 +4000,14 @@ impl Rate {
             None => crate::config::canvas_size(c.stretch_16_9, source),
         };
         let size = c.resolution.apply(area);
-        Self { size, fps: crate::config::fitting_fps(c.fps, size) }
+        let inputs = [c.system_audio, c.mic, c.app_audio.is_some()].into_iter().filter(|on| *on).count();
+        Self { size, fps: crate::config::fitting_fps(c.fps, size), audio_tracks: audio_tracks(inputs, c.separate_audio_tracks) }
     }
 
-    /// In `seconds`, with sound (192 kbit/s). It is an average the encoder keeps to: less is needed
-    /// for a picture that hardly moves.
+    /// In `seconds`, with its sound (192 kbit/s a track). It is an average the encoder keeps to:
+    /// less is needed for a picture that hardly moves.
     fn bytes(&self, quality: Quality, seconds: u64) -> u64 {
-        (u64::from(quality.bitrate(self.size.0, self.size.1, self.fps)) + 192_000) * seconds / 8
+        (u64::from(quality.bitrate(self.size.0, self.size.1, self.fps)) + 192_000 * self.audio_tracks as u64) * seconds / 8
     }
 }
 
@@ -5710,6 +5711,21 @@ mod tests {
         // Choosing one does away with what was said of the last (this one says something of its own).
         app.select_source(&egui::Context::default(), SourceId::Window(1));
         assert_ne!(app.status.map(|s| s.text).as_deref(), Some("gone"));
+    }
+
+    #[test]
+    fn the_size_said_in_settings_counts_the_picture_and_every_audio_track() {
+        // 12 Mbit/s at 1080p60 and 192 kbit/s of sound.
+        let mut c = Config::default();
+        (c.quality, c.fps, c.system_audio, c.mic) = (Quality::Medium, 60, true, false);
+        let minute = |c: &Config| Rate::new(c, (1920, 1080)).bytes(c.quality, 60);
+        assert_eq!(minute(&c), 91_440_000);
+        (c.mic, c.separate_audio_tracks) = (true, true);
+        assert_eq!(minute(&c), 94_320_000, "desktop, microphone and the mix");
+        c.region = Some(Region { x: 0, y: 0, width: 960, height: 1080 });
+        assert_eq!(minute(&c), 49_320_000, "half the picture");
+        (c.system_audio, c.mic, c.region) = (false, false, None);
+        assert_eq!(minute(&c), 90_000_000, "no sound");
     }
 
     #[test]
