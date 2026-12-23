@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
+A new look for the whole window, with what is used most first, and vertical recording.
+
 ### Added
 
 - Closing Obs Lite while it records asks first, however it is closed (the window's button, *Exit*,
@@ -32,8 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each source is a row with its name and, below, what it is; the name, cut before in most windows,
   has nearly the whole row, and the dots at its end say that a click opens its options.
   *Add Source* is in the title of the dock, and its menu has icons.
-- The microphone has a switch in the Audio Mixer, to turn it on and off without going to Settings.
-  It is called *Microphone* everywhere (*Mic/Aux* before). Three channels fit without scrolling.
+- *Mic/Aux* is called *Microphone* everywhere, and its switch in the Audio Mixer also turns it off,
+  without going to Settings. Three channels fit in the mixer without scrolling.
 - Settings: *Output* and *Video* are one page, *Recording*, with the resolution, the FPS and the
   quality together; *Preview FPS* is in *General*. Switches instead of checkboxes, shorter names
   (*FPS* instead of *Common FPS Values*), and each hotkey drawn as its keys.
@@ -1252,7 +1256,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/25Dark25/ObsLite/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/25Dark25/ObsLite/compare/v0.9.13...v1.0.0
 [0.9.13]: https://github.com/25Dark25/ObsLite/compare/v0.9.12...v0.9.13
 [0.9.12]: https://github.com/25Dark25/ObsLite/compare/v0.9.11...v0.9.12

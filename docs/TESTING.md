@@ -2290,3 +2290,21 @@ screen or other display scales, Linux outside CI and the Mint virtual machine (X
 tested there with the Flatpak of a pull request shortly before), macOS outside CI, a hand test of
 this build by the owner, and *Update now* from 0.9.13 to 1.0.0 (only possible once 1.0.0 is
 published).
+
+2026-12-23, release 1.1.0, Windows 11 (the release build of that branch), same PC as release 1.0.0,
+encoding on its Intel GPU (Quick Sync), portable copies of 1.1.0 and of the published 1.0.0,
+alternating:
+
+| Step | Result |
+|---|---|
+| Self-test 6 s 1080p60, 2 runs each alternating with 1.0.0 | Quick Sync, 0 lagged in every run; 1.0.0 256 and 320 frames encoded, 1.1.0 323 and 323 (the first run of a series gives fewer frames, as before) |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 327 frames, 0 lagged; replay saved; 27 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| Still screen, preview on (5 fps), desktop audio on, 8 s each, 2 runs each; CPU cycles of the process, millions a second | 1.0.0 42.9 / 44.3, 1.1.0 43.7 / 43.2, the same; 79–80 MB private for 1.0.0, 83–84 MB for 1.1.0 (README ~80 MB) |
+| Recording 1080p60 with desktop audio above a window changing colour every 15 ms, 8 s each, 2 runs each | 1.0.0 605.6 / 542.1, 1.1.0 619.2 / 547.7, 1.7 % more on average, less than runs of one version differ; private memory 132 MB for 1.0.0, 131–136 MB for 1.1.0 |
+| Everything changed since 1.0.0 read again, and the arithmetic of the vertical region tried with 300,000 random sources, clicks and drags | One fault, fixed before this release: the size Settings says did not count the separate audio tracks. No vertical region left its source or its shape, except in sources less than 100 pixels high |
+| Executable | 8,670,720 bytes (1.0.0 as published: 8,606,208) |
+| Automated tests and clippy | 305 passed (six ignored) on Windows; clippy clean for the three systems |
+
+Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, a second
+screen or other display scales, Linux and macOS outside CI, screenshots copied to the clipboard on
+X11 and macOS, and *Update now* from 1.0.0 to 1.1.0 (only possible once 1.1.0 is published).
