@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Closing Obs Lite while it records asks first, however it is closed (the window's button, *Exit*,
+  the tray), and brings the window back if it was minimized. It stopped the recording, which was
+  saved, and closed at once, also after a click by mistake.
+
 ## [1.0.0] - 2026-12-23
 
 The first stable release. Before it, all the code was gone through part by part, only to look for

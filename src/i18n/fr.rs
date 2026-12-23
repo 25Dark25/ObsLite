@@ -73,6 +73,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Show Recordings", "Afficher les enregistrements"),
     ("Settings", "Paramètres"),
     ("Exit", "Quitter"),
+    ("Exit while recording?", "Quitter pendant l'enregistrement ?"),
+    ("The recording will be stopped and saved.", "L'enregistrement sera arrêté et sauvegardé."),
+    ("Keep Recording", "Continuer l'enregistrement"),
     (
         "Drag to choose the region to record · Esc to cancel",
         "Faites glisser pour choisir la zone à enregistrer · Échap pour annuler",

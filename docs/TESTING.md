@@ -287,6 +287,8 @@ cargo test --locked
 | `app::a_new_release_opens_the_dialog_unless_skipped` | A newer release opens the update dialog unless the user chose not to be reminded of that version; the status-bar link shows either way. |
 | `app::a_long_status_keeps_the_timer_and_cpu_inside_the_window` | In every language, with the bundled font and, on Windows, with the system's, at the minimum and default window widths, a long save error or recording path leaves the timer, CPU reading and optional update link within the window, with no overlap between the timer and CPU reading. A saved file's *Show in folder* link is drawn whole, left of the CPU reading. Headless layout only; no capture or desktop is needed. |
 | `app::update_dialog_buttons_stay_inside_it_in_every_language` | In every language, with and without *Update now* and after a long download error, nothing in the update dialog starts left of its title or ends beyond its maximum width (440 points): the buttons fit and long texts wrap; *Update now* is drawn only when the release has an installer for this copy, and not after a failure. |
+| `app::closing_the_window_while_recording_asks_first` | Windows only: closing the window while recording is called off and opens the question, each time; not when nothing is recorded, only the replay buffer runs or Exit was chosen in it; a recording that stops meanwhile takes the question away. |
+| `app::the_exit_dialog_fits_in_every_language` | In every language, nothing in the question asked when closing during a recording starts left of its title or ends beyond the dialog's maximum width (440 points). |
 | `app::settings_page_names_and_the_general_heading_are_translated` | The Settings dialog rendered in Russian contains the translated General button, General heading and Audio button, with neither hardcoded label left. The existing table-completeness and dialog-width tests check every language. |
 | `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, with the system's font (Segoe UI on Windows), the Settings dialog is as wide on every page as on General, also while a hotkey row or a second combination being added waits for a key, and no text in it is cut short. |
 | `app::the_preview_keeps_one_size_and_is_drawn_pixel_for_pixel` | For 1920×1080, 2560×1440, 1366×768 and 1280×1024 sources at screen scales 1, 1.25 and 1.5 in preview areas 300 to 700 points high: the width asked for the preview is the same once its picture comes, the picture fits the area, and one as wide as asked is drawn pixel for pixel on whole pixels; a source smaller than the preview is scaled up to fill it. With the shape taken from the picture first (as before), it fails. |
@@ -323,6 +325,13 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Closing while
+recording: the window's close button asked, with the recording going on; Escape closed the
+question and the recording went on; closed again from the taskbar while minimized, the window came
+back with the question; *Exit* closed Obs Lite and left a regular MP4 of 12.8 s, 766 frames,
+without gaps. Not verified by hand: Linux and macOS (automated tests and clippy only), the tray's
+*Exit*, and Cmd+Q on macOS.
 
 2026-12-21, a chosen audio device plugged in or out between recordings (Windows, Linux, macOS):
 starting a recording or the replay buffer lists the devices again when a device is chosen in
