@@ -189,7 +189,7 @@
   "faq7_q": "Co się stanie, jeśli komputer zawiesi się podczas nagrywania?",
   "faq7_a": "Nagranie zostaje. Obs Lite zapisuje MP4 w małych fragmentach, więc po awarii lub zaniku prądu plik zawiera wszystko oprócz ostatniego ułamka sekundy, a przy następnym uruchomieniu Obs Lite zamienia go w zwykły MP4.",
   "faq8_q": "Gdzie zapisują się nagrania?",
-  "faq8_a": "W folderze <em>Wideo</em>, jako pliki MP4 nazwane godziną rozpoczęcia (na przykład <span class='mono'>2026-10-16 13-45-02.mp4</span>). Folder zmienisz w <em>Ustawienia › Wyjście</em>.",
+  "faq8_a": "W folderze <em>Wideo</em>, jako pliki MP4 nazwane godziną rozpoczęcia (na przykład <span class='mono'>2026-10-16 13-45-02.mp4</span>). Folder zmienisz w <em>Ustawienia</em>.",
   "faq9_q": "Czy Obs Lite zbiera jakieś dane?",
   "faq9_a": "Nie. Na Windows przy starcie pyta tylko GitHuba, czy jest nowsza wersja, i można to wyłączyć w <em>Ustawienia › Ogólne</em>. Flatpak na Linuksa nie ma żadnego dostępu do sieci.",
   "faq10_q": "Czy działa na Windows 10?",

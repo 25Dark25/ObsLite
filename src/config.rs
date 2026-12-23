@@ -26,11 +26,11 @@ impl Quality {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Low => tr!("Calidad estándar, tamaño de archivo pequeño", "Standard Quality, Small File Size"),
-            Self::LowMedium => tr!("Buena calidad, tamaño de archivo pequeño-medio", "Good Quality, Small-Medium File Size"),
-            Self::Medium => tr!("Alta calidad, tamaño de archivo medio", "High Quality, Medium File Size"),
-            Self::MediumHigh => tr!("Calidad muy alta, tamaño de archivo medio-grande", "Very High Quality, Medium-Large File Size"),
-            Self::High => tr!("Calidad indistinguible, tamaño de archivo grande", "Indistinguishable Quality, Large File Size"),
+            Self::Low => tr!("Estándar", "Standard"),
+            Self::LowMedium => tr!("Buena", "Good"),
+            Self::Medium => tr!("Alta", "High"),
+            Self::MediumHigh => tr!("Muy alta", "Very High"),
+            Self::High => tr!("Indistinguible", "Indistinguishable"),
         }
     }
 

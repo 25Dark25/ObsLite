@@ -189,7 +189,7 @@
   "faq7_q": "Was passiert, wenn mein PC während der Aufnahme abstürzt?",
   "faq7_a": "Die Aufnahme bleibt erhalten. Obs Lite schreibt das MP4 in kleinen Fragmenten, sodass die Datei nach einem Absturz oder Stromausfall alles bis auf den letzten Sekundenbruchteil enthält, und beim nächsten Start macht Obs Lite daraus ein normales MP4.",
   "faq8_q": "Wo werden meine Aufnahmen gespeichert?",
-  "faq8_a": "In deinem Ordner <em>Videos</em>, als MP4-Dateien, benannt nach der Startzeit (zum Beispiel <span class='mono'>2026-10-16 13-45-02.mp4</span>). Den Ordner kannst du unter <em>Einstellungen › Ausgabe</em> ändern.",
+  "faq8_a": "In deinem Ordner <em>Videos</em>, als MP4-Dateien, benannt nach der Startzeit (zum Beispiel <span class='mono'>2026-10-16 13-45-02.mp4</span>). Den Ordner kannst du unter <em>Einstellungen</em> ändern.",
   "faq9_q": "Sammelt Obs Lite Daten?",
   "faq9_a": "Nein. Unter Windows fragt es beim Start nur bei GitHub nach, ob es eine neuere Version gibt, und das lässt sich unter <em>Einstellungen › Allgemein</em> abschalten. Das Linux-Flatpak hat überhaupt keinen Netzwerkzugriff.",
   "faq10_q": "Läuft es unter Windows 10?",
