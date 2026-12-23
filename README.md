@@ -295,8 +295,9 @@ The same interface and recordings, with what Linux desktops allow:
 ## macOS (experimental)
 
 Experimental and built from source only: there is no signed or notarized app and no macOS
-release. macOS support is maintained by [DavidsonRafaelK](https://github.com/DavidsonRafaelK);
-please mention them in macOS issues, as the project's maintainer has no Mac to check them on.
+release. macOS support was first written by [DavidsonRafaelK](https://github.com/DavidsonRafaelK).
+The project's maintainer has no Mac to check it on, so reports that give the Mac model and the
+macOS version help a lot.
 
 To install it, paste this in *Terminal*. It installs the Xcode Command Line Tools (macOS asks
 first) and Rust when they are missing, builds the latest release (about 5 to 15 minutes, with
