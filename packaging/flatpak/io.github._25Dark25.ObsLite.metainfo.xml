@@ -49,6 +49,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="1.1.0" date="2026-12-23">
+      <description>
+        <p>A new look for the whole window, with what is used most first: a large Start Recording button that shows the time while recording, a switch for the replay buffer, buttons for screenshots and recordings, each source with its name in full view, and a switch for the microphone in the mixer. Settings has the resolution, the FPS and the quality on one page, and says how much a minute of recording takes. A vertical 9:16 region, for TikTok, Shorts or Reels, is placed with one click. Screenshots are also copied to the clipboard on X11, a saved file can be opened from the status bar, and closing Obs Lite while it records asks first.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-23">
       <description>
         <p>The first stable release. Each audio source can be recorded on its own track, besides the mix, for editing. When the replay buffer stops by itself, because a game crashed or closed its window, what it had can still be saved. All the code was gone through part by part to look for faults. On Wayland the recording gets every new picture of the screen, a single window chosen on GNOME is recorded on its own, and recording with VA-API no longer ends in an error or in garbage. Hotkeys work again after the desktop's portal restarts, and Push-to-Talk works every time on KDE Plasma. On X11, a screen whose resolution changes goes on being recorded. In Japanese or Chinese, Obs Lite no longer closes at the start on Fedora. A microphone or webcam that fails while recording comes back in the same recording, and a recording cut short by a power cut is repaired more safely.</p>
