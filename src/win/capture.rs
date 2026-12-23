@@ -423,7 +423,7 @@ fn capture_window(window: HWND, options: &WindowOptions, sink: Sink, stop: &Atom
         let failed = Arc::new(parking_lot::Mutex::new(None));
         let monitor = monitor_of(window);
         let interval = update_interval(options.fps, monitor);
-        let capture = match capture_with_border(window, options, interval, &device, &context, &handler, &failed) {
+        let capture = match capture_with_extras(window, options, interval, &device, &context, &handler, &failed) {
             Ok(c) => c,
             // Closing: it ends as when it closes during the capture.
             Err(_) if !window_open(window.0 as isize) || unsafe { !IsWindowVisible(window).as_bool() } => {
@@ -478,9 +478,8 @@ fn may_duplicate(no_duplication: NoDuplication, monitor: isize) -> bool {
     }
 }
 
-/// Starts Windows Graphics Capture of `window` on `device`, without the yellow border where that
-/// can be asked for (Windows 11).
-fn capture_with_border(
+/// Starts Windows Graphics Capture of `window` on `device`, with the extras this Windows has.
+fn capture_with_extras(
     window: HWND,
     options: &WindowOptions,
     interval: MinimumUpdateIntervalSettings,
@@ -489,8 +488,7 @@ fn capture_with_border(
     handler: &Arc<parking_lot::Mutex<Handler>>,
     failed: &Arc<parking_lot::Mutex<Option<BoxError>>>,
 ) -> Result<GraphicsCaptureApi, String> {
-    let cursor = if options.cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::WithoutCursor };
-    let start = |border| -> Result<GraphicsCaptureApi, String> {
+    with_extras(options.cursor, interval, |cursor, border, interval| {
         let item = Window::from_raw_hwnd(window.0).try_into().map_err(|e: windows::core::Error| e.to_string())?;
         let mut capture = GraphicsCaptureApi::new(
             device.clone(),
@@ -509,8 +507,35 @@ fn capture_with_border(
         .map_err(|e| e.to_string())?;
         capture.start_capture().map_err(|e| e.to_string())?;
         Ok(capture)
-    };
-    start(DrawBorderSettings::WithoutBorder).or_else(|_| start(DrawBorderSettings::Default))
+    })
+}
+
+/// Starts a Windows Graphics Capture with `start`: without the yellow border (Windows 11) and
+/// asking for no more frames than `interval` (Windows 11 24H2), and if it fails, again without what
+/// this Windows may lack. Asking first whether it has them is not enough: a Windows 10 can say yes
+/// and then refuse the call ("no such interface", 0x80004002), and no window could be captured.
+/// The pointer comes last: a recording should only show it against the settings if there is
+/// no other way. The error is that of the plainest capture.
+fn with_extras<T>(
+    cursor: bool,
+    interval: MinimumUpdateIntervalSettings,
+    mut start: impl FnMut(CursorCaptureSettings, DrawBorderSettings, MinimumUpdateIntervalSettings) -> Result<T, String>,
+) -> Result<T, String> {
+    use {DrawBorderSettings as Border, MinimumUpdateIntervalSettings as Interval};
+    let cursor = if cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::WithoutCursor };
+    let mut tries = vec![(cursor, Border::WithoutBorder, interval), (cursor, Border::Default, interval)];
+    if interval != Interval::Default {
+        tries.extend([(cursor, Border::WithoutBorder, Interval::Default), (cursor, Border::Default, Interval::Default)]);
+    }
+    tries.push((CursorCaptureSettings::Default, Border::Default, Interval::Default));
+    let mut result = Err(String::new());
+    for (cursor, border, interval) in tries {
+        result = start(cursor, border, interval);
+        if result.is_ok() {
+            break;
+        }
+    }
+    result
 }
 
 /// Handles the thread's messages until it is told to quit (false: the window closed, a picture
@@ -940,11 +965,7 @@ impl Session {
             let capture = WindowCapture::start(window, options, flags(&opts, &shared))?;
             return Ok(Self { control: Some(Control::Window(capture)), shared });
         }
-        let control = match start_with_border(&opts, &shared, DrawBorderSettings::WithoutBorder) {
-            Ok(c) => c,
-            // Borderless capture needs Windows 11; fall back to the default border.
-            Err(_) => start_with_border(&opts, &shared, DrawBorderSettings::Default)?,
-        };
+        let control = start_wgc(&opts, &shared)?;
         Ok(Self { control: Some(Control::Wgc(control)), shared })
     }
 
@@ -1103,28 +1124,25 @@ fn flags(opts: &SessionOptions, shared: &Arc<Shared>) -> Flags {
 }
 
 /// Windows Graphics Capture of a screen that cannot be duplicated.
-fn start_with_border(
-    opts: &SessionOptions,
-    shared: &Arc<Shared>,
-    border: DrawBorderSettings,
-) -> Result<CaptureControl<Handler, BoxError>, String> {
+fn start_wgc(opts: &SessionOptions, shared: &Arc<Shared>) -> Result<CaptureControl<Handler, BoxError>, String> {
     let SourceId::Monitor(monitor) = opts.source else { unreachable!("windows are captured by WindowCapture") };
-    let cursor = if opts.cursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::WithoutCursor };
-    Handler::start_free_threaded(Settings::new(
-        Monitor::from_raw_hmonitor(monitor as *mut _),
-        cursor,
-        border,
-        SecondaryWindowSettings::Default,
-        update_interval(opts.fps, monitor),
-        DirtyRegionSettings::Default,
-        ColorFormat::Bgra8,
-        flags(opts, shared),
-    ))
-    .map_err(|e| e.to_string())
+    with_extras(opts.cursor, update_interval(opts.fps, monitor), |cursor, border, interval| {
+        Handler::start_free_threaded(Settings::new(
+            Monitor::from_raw_hmonitor(monitor as *mut _),
+            cursor,
+            border,
+            SecondaryWindowSettings::Default,
+            interval,
+            DirtyRegionSettings::Default,
+            ColorFormat::Bgra8,
+            flags(opts, shared),
+        ))
+        .map_err(|e| e.to_string())
+    })
 }
 
-/// Asking for fewer frames than `monitor` shows saves work, but only Windows 11 24H2 and later can:
-/// elsewhere the capture would not start at all.
+/// Asking for fewer frames than `monitor` shows saves work, but only Windows 11 24H2 and later can
+/// (where it says it can but cannot, `with_extras` goes on without).
 fn update_interval(fps: u32, monitor: isize) -> MinimumUpdateIntervalSettings {
     if min_interval_supported() {
         MinimumUpdateIntervalSettings::Custom(frame_interval(fps, Monitor::from_raw_hmonitor(monitor as *mut _).refresh_rate().ok()))
@@ -1495,6 +1513,32 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    #[test]
+    fn a_capture_starts_without_what_windows_refuses() {
+        use {CursorCaptureSettings as Cursor, DrawBorderSettings as Border, MinimumUpdateIntervalSettings as Interval};
+        let interval = Interval::Custom(Duration::from_millis(15));
+        // What starts on a Windows that refuses the calls named.
+        let started = |cursor, interval, no_border: bool, no_interval: bool, no_cursor: bool| {
+            with_extras(cursor, interval, |c, b, i| {
+                let refused = (no_border && b != Border::Default) || (no_interval && i != Interval::Default) || (no_cursor && c != Cursor::Default);
+                if refused { Err("No such interface supported (0x80004002)".into()) } else { Ok((c, b, i)) }
+            })
+        };
+        assert_eq!(started(true, interval, false, false, false), Ok((Cursor::WithCursor, Border::WithoutBorder, interval)));
+        assert_eq!(started(true, interval, true, false, false), Ok((Cursor::WithCursor, Border::Default, interval)));
+        assert_eq!(started(false, interval, false, true, false), Ok((Cursor::WithoutCursor, Border::WithoutBorder, Interval::Default)));
+        // Windows 10: neither, and the pointer stays as asked.
+        assert_eq!(started(false, interval, true, true, false), Ok((Cursor::WithoutCursor, Border::Default, Interval::Default)));
+        assert_eq!(started(false, Interval::Default, true, true, true), Ok((Cursor::Default, Border::Default, Interval::Default)));
+        // One that cannot be captured at all is told, after the plainest try.
+        let mut last = None;
+        let failed = with_extras(true, interval, |c, b, i| {
+            last = Some((c, b, i));
+            Err::<(), _>("closed".to_owned())
+        });
+        assert_eq!((failed, last), (Err("closed".into()), Some((Cursor::Default, Border::Default, Interval::Default))));
     }
 
     #[test]
