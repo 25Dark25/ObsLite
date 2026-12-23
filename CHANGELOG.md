@@ -43,7 +43,7 @@ A new look for the whole window, with what is used most first, and vertical reco
   (*FPS* instead of *Common FPS Values*), and each hotkey drawn as its keys.
 - Settings says how much each quality takes, for the source in use (*High · 87 MB/min* for 1080p at
   60 FPS), and how much memory the replay buffer needs.
-- The preview has a red frame while recording, yellow while paused.
+- The preview has a thin red frame while recording, yellow while paused.
 - The message of a saved file gives its name; its folder, which often left no room for the name,
   shows with the pointer on it. Links and error messages are lighter, to read better.
 

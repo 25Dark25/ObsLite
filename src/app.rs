@@ -2180,7 +2180,10 @@ impl App {
         // Around the picture, never on it: that it is being recorded, or paused.
         if self.is_live() {
             let color = if self.is_paused() { YELLOW } else { RED };
-            ui.painter().rect_stroke(canvas, 0.0, Stroke::new(2.0, color), egui::StrokeKind::Outside);
+            // Whole pixels, or it would be blurred: one, two from a scale of 200 % on.
+            let ppp = ui.ctx().pixels_per_point();
+            let line = Stroke::new(ppp.floor().max(1.0) / ppp, color);
+            ui.painter().rect_stroke(canvas, 0.0, line, egui::StrokeKind::Outside);
         }
         if !self.config.preview && !self.picking_region && self.selected.is_some() {
             let msg = tr!("Vista previa desactivada · clic derecho para activarla", "Preview disabled · right-click to enable it");
