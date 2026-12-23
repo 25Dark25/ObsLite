@@ -1,0 +1,17 @@
+# OSV-Scanner configuration, read by the OpenSSF Scorecard's Vulnerabilities check:
+# https://google.github.io/osv-scanner/configuration/
+#
+# Keep in sync with `ignore` in deny.toml, which explains these: crates that zbus folded into
+# itself, still used by zbus 5. No known vulnerability.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant: unmaintained as a standalone crate (merged into zbus), no known vulnerability"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names: unmaintained as a standalone crate (merged into zbus), no known vulnerability"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive: unmaintained as a standalone crate (merged into zbus), no known vulnerability"
