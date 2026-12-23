@@ -1,0 +1,35 @@
+name: crates.io
+
+# When a release is published, publishes the same version on crates.io, for `cargo install`. There is
+# no stored token: crates.io trusts this workflow in the `crates-io` environment, which only runs for
+# version tags, and gives it one that lasts 30 minutes.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write # to tell crates.io which workflow this is
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A version on crates.io can never be replaced.
+      - name: The tag and Cargo.toml say the same version
+        run: test "$GITHUB_REF_NAME" = "v$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[0].version')"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # ci.yml has built this package on every system. Here nothing is compiled, so no build script
+      # of a dependency runs next to the token.
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --no-verify
