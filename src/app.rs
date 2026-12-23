@@ -365,6 +365,8 @@ pub struct App {
     display_retried: Option<Instant>,
     /// Choosing a region on the preview, and the drag in progress (start, end).
     picking_region: bool,
+    /// The region being chosen is a vertical 9:16 one.
+    picking_vertical: bool,
     /// Whether the last pass made no preview pictures (window hidden or preview disabled).
     preview_was_off: bool,
     region_drag: Option<(egui::Pos2, egui::Pos2)>,
@@ -497,6 +499,7 @@ impl App {
             list_again: (None, 3),
             display_retried: None,
             picking_region: false,
+            picking_vertical: false,
             preview_was_off: false,
             region_drag: None,
             camera_drag: None,
@@ -2290,19 +2293,16 @@ impl App {
         if let (Some(drag), Some(p)) = (&mut self.region_drag, pointer) {
             drag.1 = p;
         }
+        if self.picking_vertical {
+            self.pick_vertical_region(response, painter, canvas, source);
+            return;
+        }
         match self.region_drag {
             Some((start, end)) => {
                 let selection = Rect::from_two_pos(start, end).intersect(canvas);
                 outline_region(painter, canvas, selection);
                 if response.drag_stopped() {
-                    self.config.region = picked_region(self.config.region, selection, canvas, source);
-                    // The source it was drawn on, which may be there instead of the saved one.
-                    if self.config.region.is_some()
-                        && let Some(label) = self.selected_source().map(|s| s.label.clone())
-                    {
-                        (self.config.source_label, self.config.absent_region) = (Some(label), None);
-                    }
-                    (self.picking_region, self.region_drag) = (false, None);
+                    self.finish_region(picked_region(self.config.region, selection, canvas, source));
                 }
             }
             None => {
@@ -2311,6 +2311,38 @@ impl App {
                 painter.text(canvas.center(), Align2::CENTER_CENTER, hint, FontId::proportional(15.0), Color32::WHITE);
             }
         }
+    }
+
+    /// A 9:16 frame as tall as the source goes with the pointer: a click puts it there, a drag
+    /// draws a smaller one.
+    fn pick_vertical_region(&mut self, response: &egui::Response, painter: &egui::Painter, canvas: Rect, source: (u32, u32)) {
+        let drawn = self.region_drag.and_then(|(start, end)| drawn_vertical_region(start, end, canvas, source));
+        let at = response.interact_pointer_pos().or(response.hover_pos()).unwrap_or(canvas.center());
+        let region = drawn.or_else(|| whole_vertical_region(at, canvas, source));
+        if let Some(region) = region {
+            outline_region(painter, canvas, region_rect(region, canvas, source));
+        }
+        if response.drag_stopped() || response.clicked() {
+            self.finish_region(region.or(self.config.region));
+            return;
+        }
+        let hint = tr!("Clic para colocarla · Arrastra para hacerla más pequeña · Esc para cancelar", "Click to place it · Drag for a smaller one · Esc to cancel");
+        let text = painter.layout(hint.to_owned(), FontId::proportional(15.0), Color32::WHITE, canvas.width() - 40.0);
+        let pill = Align2::CENTER_BOTTOM.anchor_size(canvas.center_bottom() - vec2(0.0, 16.0), text.size() + vec2(24.0, 12.0));
+        painter.rect_filled(pill, 6.0, Color32::from_black_alpha(200));
+        painter.galley(pill.min + vec2(12.0, 6.0), text, Color32::WHITE);
+    }
+
+    /// Records only `region` from now on, and ends choosing it.
+    fn finish_region(&mut self, region: Option<Region>) {
+        self.config.region = region;
+        // The source it was drawn on, which may be there instead of the saved one.
+        if region.is_some()
+            && let Some(label) = self.selected_source().map(|s| s.label.clone())
+        {
+            (self.config.source_label, self.config.absent_region) = (Some(label), None);
+        }
+        (self.picking_region, self.region_drag) = (false, None);
     }
 
     fn docks(&mut self, ui: &mut egui::Ui) {
@@ -2466,7 +2498,12 @@ impl App {
                 }
                 ui.separator();
                 if ui.button(tr!("Seleccionar región…", "Select Region…")).clicked() {
-                    self.picking_region = true;
+                    (self.picking_region, self.picking_vertical) = (true, false);
+                    ui.close();
+                }
+                let vertical = tr!("Región vertical 9:16…", "Vertical Region 9:16…");
+                if ui.button(vertical).on_hover_text(tr!("Para TikTok, Shorts, Reels…", "For TikTok, Shorts, Reels…")).clicked() {
+                    (self.picking_region, self.picking_vertical) = (true, true);
                     ui.close();
                 }
                 let whole = Button::new(tr!("Grabar toda la fuente", "Record Whole Source"));
@@ -3715,6 +3752,43 @@ fn region_from_rect(selection: Rect, canvas: Rect, source: (u32, u32)) -> Option
     Region { x: px(min.x), y: px(min.y), width: px(size.x), height: px(size.y) }.fit(source)
 }
 
+/// The largest 9:16 region of the source, centred on `at` of the preview `canvas` as far as it fits.
+fn whole_vertical_region(at: egui::Pos2, canvas: Rect, source: (u32, u32)) -> Option<Region> {
+    let height = source.1.min(source.0 * 16 / 9);
+    let (width, height) = vertical_size(height, source.0);
+    let at = (at - canvas.min) / canvas.size();
+    let start = |at: f32, side: u32, whole: u32| (at * whole as f32 - side as f32 / 2.0).round().clamp(0.0, (whole - side) as f32) as u32;
+    Region { x: start(at.x, width, source.0), y: start(at.y, height, source.1), width, height }.fit(source)
+}
+
+/// The 9:16 region a drag over the preview `canvas` draws from `start`; `None` for one so small
+/// that it was a click.
+fn drawn_vertical_region(start: egui::Pos2, end: egui::Pos2, canvas: Rect, source: (u32, u32)) -> Option<Region> {
+    let scale = vec2(source.0 as f32, source.1 as f32) / canvas.size();
+    let start = (canvas.clamp(start) - canvas.min) * scale;
+    let drag = (end - canvas.min) * scale - start;
+    // As big as the drag in the direction it went further, within the source.
+    let room = |start: f32, drag: f32, whole: u32| if drag < 0.0 { start } else { whole as f32 - start };
+    let height = drag.y.abs().max(drag.x.abs() * 16.0 / 9.0).min(room(start.y, drag.y, source.1)).min(room(start.x, drag.x, source.0) * 16.0 / 9.0);
+    if height < 100.0 {
+        return None;
+    }
+    let (width, height) = vertical_size(height as u32, source.0);
+    let from = |start: f32, drag: f32, side: u32, whole: u32| {
+        let at = if drag < 0.0 { start - side as f32 } else { start };
+        (at.round().max(0.0) as u32).min(whole - side)
+    };
+    Region { x: from(start.x, drag.x, width, source.0), y: from(start.y, drag.y, height, source.1), width, height }.fit(source)
+}
+
+/// A 9:16 picture this tall or 1 pixel less, within a source `widest` wide: both sides even, as
+/// H.264 needs, which leaves the width less than a pixel from 9:16.
+fn vertical_size(height: u32, widest: u32) -> (u32, u32) {
+    let height = height & !1;
+    let width = (f64::from(height) * 9.0 / 32.0).round() as u32 * 2;
+    (width.min(widest & !1), height)
+}
+
 /// Dims the preview outside `inner` and outlines it.
 fn outline_region(painter: &egui::Painter, canvas: Rect, inner: Rect) {
     let shade = Color32::from_black_alpha(140);
@@ -4924,6 +4998,7 @@ mod tests {
             list_again: (None, 3),
             display_retried: None,
             picking_region: false,
+            picking_vertical: false,
             preview_was_off: false,
             region_drag: None,
             camera_drag: None,
@@ -5011,6 +5086,64 @@ mod tests {
         frame(vec![button(start + vec2(300.0, 200.0), false)]);
         // It began 6 points further, where egui tells a drag from a click.
         assert_eq!(app.config.region, Some(Region { x: 200, y: 200, width: 600, height: 400 }));
+    }
+
+    #[test]
+    fn a_vertical_region_is_9_by_16_inside_any_source() {
+        for source in [(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1080, 1920), (500, 1300), (801, 601)] {
+            let canvas = Rect::from_min_size(pos2(100.0, 50.0), vec2(source.0 as f32, source.1 as f32) * 0.3);
+            let is_9_by_16 = |r: Region| {
+                assert_eq!((r.width % 2, r.height % 2), (0, 0), "{source:?}: {r:?}");
+                assert!((f64::from(r.width) - f64::from(r.height) * 9.0 / 16.0).abs() <= 1.0, "{source:?}: {r:?}");
+                assert_eq!(r.fit(source), Some(r), "{source:?}: {r:?} is not inside it");
+            };
+            for at in [canvas.min, canvas.center(), canvas.max, canvas.max + vec2(500.0, 500.0)] {
+                let region = whole_vertical_region(at, canvas, source).unwrap();
+                is_9_by_16(region);
+                assert!(region.height + 2 > source.1 || region.width + 2 > source.0, "{source:?}: {region:?} could be bigger");
+            }
+            // From the middle to each corner and past it, and from outside the picture.
+            for corner in [canvas.left_top(), canvas.right_top(), canvas.left_bottom(), canvas.right_bottom()] {
+                let past = corner + (corner - canvas.center());
+                for (start, end) in [(canvas.center(), corner), (canvas.center(), past), (past, canvas.center())] {
+                    is_9_by_16(drawn_vertical_region(start, end, canvas, source).unwrap());
+                }
+            }
+            let click = canvas.center() + vec2(2.0, 1.0);
+            assert_eq!(drawn_vertical_region(canvas.center(), click, canvas, source), None);
+        }
+        let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0));
+        assert_eq!(whole_vertical_region(canvas.center(), canvas, (1920, 1080)), Some(Region { x: 656, y: 0, width: 608, height: 1080 }));
+        // Up and left from where the button went down, which stays its corner.
+        let drawn = drawn_vertical_region(pos2(500.0, 500.0), pos2(490.0, 180.0), canvas, (1920, 1080));
+        assert_eq!(drawn, Some(Region { x: 640, y: 360, width: 360, height: 640 }));
+    }
+
+    #[test]
+    fn a_click_places_the_vertical_region() {
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        (app.picking_region, app.picking_vertical) = (true, true);
+        let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0));
+        let mut frame = |events| {
+            let input = egui::RawInput { screen_rect: Some(canvas), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                let response = ui.allocate_rect(canvas, Sense::click_and_drag());
+                let painter = ui.painter().clone();
+                if app.picking_region {
+                    app.pick_region(ui, &response, &painter, canvas, (1920, 1080));
+                }
+            });
+            output.textures_delta.clear();
+        };
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        let at = pos2(300.0, 100.0);
+        frame(vec![]);
+        frame(vec![egui::Event::PointerMoved(at)]);
+        frame(vec![button(at, true)]);
+        frame(vec![button(at, false)]);
+        assert_eq!(app.config.region, Some(Region { x: 296, y: 0, width: 608, height: 1080 }));
+        assert!(!app.picking_region, "still choosing");
     }
 
     #[test]
