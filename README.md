@@ -3,11 +3,12 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17716/badge)](https://www.bestpractices.dev/projects/17716)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/25Dark25/ObsLite/badge)](https://scorecard.dev/viewer/?uri=github.com/25Dark25/ObsLite)
 
-Lightweight screen recorder for Windows and Linux (macOS experimental), a small alternative to OBS Studio for recording:
-on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled browser. The interface
-follows OBS Studio, so OBS users find everything where they expect it.
+Lightweight screen recorder for Windows and Linux (macOS experimental), a small alternative to OBS
+Studio for recording: on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled
+browser. The interface follows OBS Studio, so OBS users find everything where they expect it.
 
-**Website and downloads: <https://25dark25.github.io/ObsLite/>** (in the same 11 languages as the app)
+**Website and downloads: <https://25dark25.github.io/ObsLite/>** (in the same 11 languages as the
+app)
 
 > **Obs Lite is an independent project.** It is not affiliated with, endorsed by or sponsored by
 > the OBS Project or OBS Studio. "OBS" and "OBS Studio" are trademarks of their respective owners.
@@ -146,9 +147,10 @@ and the files each puts on disk (for OBS Studio, its portable zip unpacked).
      `flatpak install --user obs-lite-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
      Flathub the first time) and start *Obs Lite* from the applications menu. A newer bundle
      installs over it.
-   - **Arch Linux** (unofficial community repository, [obslite-arch](https://github.com/jaweed3/obslite-arch)):
-     add the repository to `/etc/pacman.conf` and install with `sudo pacman -Syu obs-lite`
-     (no Flatpak runtime required).
+   - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
+     the steps in [obslite-arch](https://github.com/jaweed3/obslite-arch): they add its signing
+     key and its repository to `pacman`. To record it also needs an H.264 encoder, from
+     `gst-plugins-bad` (VA-API, NVENC) or `gst-plugins-ugly` (x264).
 2. Press *Start Recording* (*Iniciar Grabación* in Spanish), or `Ctrl+Alt+R`. By default it
    records the main display and desktop audio at 60 fps to your *Videos* folder.
    On Linux, the desktop first asks which screen or window to share.
@@ -182,12 +184,11 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 - **Controls**: *Start Recording* (with a pause button next to it while recording), *Start Replay
   Buffer* (with a *Save Replay* button next to it while it runs), *Settings* and *Exit*. Closing
   Obs Lite while it records asks first; the recording is then stopped and saved.
-- **Settings**: *General* (language, minimize to tray, notifications, copying screenshots to
-  the clipboard, hide Obs Lite from capture, update check at start-up), *Output* (recording path
-  and quality, separate audio tracks, maximum
-  replay time), *Audio* (devices, microphone noise suppression), *Video* (scaled output
-  resolution, FPS and preview FPS) and *Hotkeys* (click a field and press the combination). *OK*
-  applies, *Cancel* discards.
+- **Settings**: *General* (language, notifications, copying screenshots to the clipboard and, on
+  Windows, minimize to tray, hide Obs Lite from capture and update check at start-up), *Output*
+  (recording path and quality, separate audio tracks, maximum replay time), *Audio* (devices,
+  microphone noise suppression), *Video* (scaled output resolution, FPS and preview FPS) and
+  *Hotkeys* (click a field and press the combination). *OK* applies, *Cancel* discards.
 - **Status bar**: messages (a saved file with a *Show in folder* link), CPU usage, dropped frames
   and the recording indicator with elapsed time, which the window title shows too while recording.
   Next to it, the recording's size and the free space on its disk, in yellow below 5 GB.
@@ -224,14 +225,15 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   as dropped frames. 120 is for screens of 120 Hz or more; sizes that H.264 cannot take at 120,
   such as 4K, are recorded at 60.
 - **Pause and resume** without gaps: paused time never reaches the file, in video or audio.
-- **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in Settings › Output) in memory, already
-  encoded, and *Save Replay* writes them to a new MP4 (`Replay 2026-10-18 17-43-13.mp4`, or
+- **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in Settings › Output) in memory,
+  already encoded, and *Save Replay* writes them to a new MP4 (`Replay 2026-10-18 17-43-13.mp4`, or
   `Repetición …` in Spanish). It can run on its own or together with a recording; a recording
   started while it runs begins at once, on a forced keyframe. When it stops by itself (the captured
-  window was closed), what it held can still be saved. Memory: what the quality preset
-  encodes in that time, about 30 MB for 20 s at 1080p60 medium.
+  window was closed), what it held can still be saved. Memory: what the quality preset encodes in
+  that time, about 30 MB for 20 s at 1080p60 medium.
 - **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
-- **Region recording**: drag a rectangle on the preview to record only that part (cropped on the GPU).
+- **Region recording**: drag a rectangle on the preview to record only that part (cropped on the
+  GPU).
 - **Webcam overlay** (picture-in-picture) anywhere and at any size, placed by dragging it on the
   preview, also while recording, and kept for the next start.
 - **Screenshots** as full-resolution PNG, with the region and webcam applied, also copied to the
@@ -241,8 +243,8 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   screenshot, muting Mic/Aux and push-to-talk (Mic/Aux heard only while the hotkey is held; on
   Windows it can be Ctrl, Alt, Shift or Caps Lock alone), from any application, each with an
   optional second combination. Defaults: `Ctrl+Alt+R` and `Ctrl+Alt+P`.
-- **Hidden from capture**: like OBS's option, the Obs Lite window never appears in recordings or
-  in its own preview.
+- **Hidden from capture** (Windows): like OBS's option, the Obs Lite window never appears in
+  recordings or in its own preview.
 - **System tray icon**, with an option (Windows) to minimize to the tray.
 - **Interface in English, Spanish, German, French, Italian, Polish, Brazilian Portuguese, Russian,
   Japanese and Chinese** (Simplified and Traditional). Brazilian Portuguese was translated by a
@@ -250,9 +252,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
   welcome: each language is one file in [src/i18n/](src/i18n/). Japanese and Chinese use the
   system's font for those characters (on Linux, found with fontconfig); without one, Obs Lite shows
   in English and says why. On Windows the whole interface uses the system's font, Segoe UI.
-- **Update notice**: at start-up it asks GitHub for the latest release and, if there is a newer
-  one, says so in a dialog and in the status bar. Nothing is downloaded unless asked; Settings ›
-  General turns the start-up check off.
+- **Update notice** (Windows): at start-up it asks GitHub for the latest release and, if there is a
+  newer one, says so in a dialog and in the status bar. Nothing is downloaded unless asked; Settings
+  › General turns the start-up check off.
   - The dialog links to the [website](https://25dark25.github.io/ObsLite/), which offers the same
     kind of file: the installer if Obs Lite was installed with it, otherwise the portable zip.
   - A copy installed with the installer also offers *Update now*, with *Web* next to it for the
@@ -260,7 +262,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
     closes, installs it with only a progress bar and opens again. Not while recording or while
     the replay buffer runs.
   - *Don't remind me* stops the dialog until the next release; the status-bar link opens it again.
-  - *Help › Check for updates…* (Windows) checks again, even with the start-up check off, and
+  - *Help › Check for updates…* checks again, even with the start-up check off, and
     reports a failed check or that the app is up to date. It also shows a release you skipped.
 - Sharp preview at 5 fps (up to 30 in Settings › Video, which uses more CPU; recordings are not
   affected): frames are scaled down to the size the preview is drawn at, averaging every pixel,
@@ -271,9 +273,9 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording
 
 The same interface and recordings, with what Linux desktops allow:
 
-- **Screen or window**: *Sources › + Add Source › Screen or Window Capture…* asks the desktop,
-  which shows its sharing dialog. With *Remember this decision* ticked it asks only once; choosing the source
-  again asks again. Works on Wayland and X11 (through PipeWire).
+- **Screen or window**: *Sources › + Add Source › Screen or Window Capture…* asks the desktop, which
+  shows its sharing dialog. With *Remember this decision* ticked it asks only once; choosing the
+  source again asks again. Works on Wayland and X11 (through PipeWire).
 - **Display Capture on X11**: in an X11 session each monitor is listed in *Sources › + Add Source ›
   Display Capture* and read directly, without a dialog, also where the desktop has no screen-sharing
   portal (Cinnamon, MATE, Xfce). It is the first source on a new installation there. X11 does
@@ -287,10 +289,10 @@ The same interface and recordings, with what Linux desktops allow:
 - **Encoding** with GStreamer: VA-API (Intel/AMD) or NVENC if the GPU has them, otherwise x264.
   With VA-API the desktop's frames go to the encoder without leaving the GPU, the region and the
   webcam included.
-- **Not on Linux**: application audio, minimizing to the tray, hiding Obs Lite from capture
-  (Wayland cannot keep a window out of a capture) and the update notice. So a capture of the whole screen shows Obs Lite, with
-  its preview inside itself; capture a window instead, or minimize Obs Lite while recording.
-  Screenshots are copied to the clipboard on X11 only.
+- **Not on Linux**: application audio, minimizing to the tray, hiding Obs Lite from capture (Wayland
+  cannot keep a window out of a capture) and the update notice. So a capture of the whole screen
+  shows Obs Lite, with its preview inside itself; capture a window instead, or minimize Obs Lite
+  while recording. Screenshots are copied to the clipboard on X11 only.
 - **Privacy**: the Flatpak has no network access. It can use the display, the GPU, the sound
   server (desktop audio and the microphone; there is no portal for desktop audio) and the *Videos*
   folder; the screen, the webcam, hotkeys and any other folder go through the desktop, which
@@ -330,20 +332,21 @@ repaired after a crash.
   versions.
 - **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
   Security*); macOS then wants Obs Lite opened again.
-- **Not on macOS yet**: *Stretch to 16:9*, minimizing to the tray, hiding Obs Lite from capture (a capture of the whole
-  display shows Obs Lite; capture a window instead, or minimize it), push-to-talk on a key alone
-  and the update notice.
+- **Not on macOS yet**: *Stretch to 16:9*, minimizing to the tray, hiding Obs Lite from capture (a
+  capture of the whole display shows Obs Lite; capture a window instead, or minimize it),
+  push-to-talk on a key alone and the update notice.
 
 ## Configuration
 
 Everything is set from the interface (*Settings* and the docks) and saved in
 `%APPDATA%\obs-lite\settings.json` (on Linux,
 `~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite/settings.json` for the Flatpak, and
-`~/.config/obs-lite/settings.json` for a build installed some other way, such as the Arch
-package; on macOS, `~/Library/Application Support/obs-lite/settings.json`). Delete that file to go back to the defaults: main display,
-cursor captured, desktop audio on, microphone off, 60 fps, native resolution, medium quality,
-output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`, Obs Lite hidden from capture,
-notifications off, screenshots copied to the clipboard, preview on, update check on, 20 s replay buffer.
+`~/.config/obs-lite/settings.json` for a build installed some other way, such as the Arch package;
+on macOS, `~/Library/Application Support/obs-lite/settings.json`). Delete that file to go back to
+the defaults: main display, cursor captured, desktop audio on, microphone off, 60 fps, native
+resolution, medium quality, output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`,
+Obs Lite hidden from capture, notifications off, screenshots copied to the clipboard, preview on,
+update check on, 20 s replay buffer.
 
 *File › Export Settings* saves a copy of the settings in use wherever you choose, as a backup or
 to take them to another copy of Obs Lite. To make the portable version fully portable, for example
@@ -481,11 +484,12 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 Once signing starts, only `obs-lite.exe` and the MSI installer are signed, and only when built by
 [`release-build.yml`](.github/workflows/release-build.yml) on GitHub's hosted runners from `main`.
-Every signing request is approved by hand. Windows shows *SignPath Foundation* as the publisher.
+Every signing request is approved by hand. Windows will then show *SignPath Foundation* as the
+publisher.
 
 Privacy policy: see [Privacy](#privacy). Obs Lite collects no data and has no telemetry. Its only
-automatic network request is the update check at start-up, on by default, which asks GitHub for the
-latest version and can be turned off in *Settings › General*.
+automatic network request is the update check at start-up (Windows only), on by default, which asks
+GitHub for the latest version and can be turned off in *Settings › General*.
 
 ## Development
 
@@ -548,15 +552,15 @@ It prints captured, encoded and dropped frame counts. The installer is built fro
 with [WiX](https://wixtoolset.org/) 6.0.2 (`installer/build.ps1`).
 
 The website in `site/` is published to GitHub Pages by `.github/workflows/pages.yml`, on each push
-to `site/` and each published release; `sh site/build.sh OUT_DIR` builds it locally (it needs `gh`, to
-fill in the latest release's version, sizes and hashes, and `perl`). `site/index.html` is one template
-for every language and `site/i18n/<language>.json` holds its texts: each language must have every
-text, or the build stops. The build writes one page per language (`/es/`, `/de/`…) with its
-`hreflang` links, the FAQ as structured data, and `sitemap.xml`. The main page opens in the language chosen
-before in the menu or, failing that, the first of the browser's languages the site has; search
-engines, which crawl in English, see every page through the `hreflang` links. After each deploy the
-workflow sends the pages in `sitemap.xml` to [IndexNow](https://www.indexnow.org/) (Bing, Yandex and
-others), so those search engines recrawl them without waiting.
+to `site/` and each published release; `sh site/build.sh OUT_DIR` builds it locally (it needs `gh`,
+to fill in the latest release's version, sizes and hashes, and `perl`). `site/index.html` is one
+template for every language and `site/i18n/<language>.json` holds its texts: each language must have
+every text, or the build stops. The build writes one page per language (`/es/`, `/de/`…) with its
+`hreflang` links, the FAQ as structured data, and `sitemap.xml`. The main page opens in the language
+chosen before in the menu or, failing that, the first of the browser's languages the site has;
+search engines, which crawl in English, see every page through the `hreflang` links. After each
+deploy the workflow sends the pages in `sitemap.xml` to [IndexNow](https://www.indexnow.org/) (Bing,
+Yandex and others), so those search engines recrawl them without waiting.
 
 ### How it works
 
@@ -575,21 +579,28 @@ WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
 
 - `src/app.rs`: user interface (egui) and recording lifecycle.
 - `src/media.rs`: recording clock, encoded packets, recording file and replay buffer.
+- `src/fmp4.rs`, `src/mp4.rs`: writing the fragmented MP4 (Windows and macOS), and turning it into a
+  regular one, also after a crash.
 - `src/capture.rs`, `src/camera.rs`, `src/audio.rs`: sources, preview and picture helpers, webcam
   overlay, audio inputs, noise suppression and mixer.
-- `src/linux/`: the Linux side: ScreenCast portal (`portal.rs`), PipeWire capture
-  (`capture.rs`), GStreamer encoding and MP4 (`encoder.rs`), audio (`audio.rs`), webcam through
-  the Camera portal (`camera.rs`), hotkeys through the GlobalShortcuts portal (`hotkeys.rs`), system
-  calls (`sys.rs`).
+- `src/linux/`: the Linux side: ScreenCast portal (`portal.rs`), PipeWire capture (`capture.rs`),
+  X11 screens (`x11.rs`), frames that stay on the GPU (`gpu.rs`), GStreamer encoding and MP4
+  (`encoder.rs`), audio (`audio.rs`), webcam through the Camera portal (`camera.rs`), hotkeys
+  through the GlobalShortcuts portal (`hotkeys.rs`), system calls (`sys.rs`).
 - `src/mac/`: the macOS side: ScreenCaptureKit (`sck.rs`) for screens and windows (`capture.rs`)
   and desktop audio, microphones (`audio.rs`), VideoToolbox and AudioToolbox encoding
   (`encoder.rs`), webcam (`camera.rs`), hotkeys (`hotkeys.rs`) and system calls (`sys.rs`).
 - `src/win/`: the Windows side: capture sessions (`capture.rs`), display duplication
-  (`duplication.rs`), canvas, frame queue and encoder
-  (`encoder.rs`), Media Foundation (`mf.rs`), WASAPI (`audio.rs`), webcam (`camera.rs`), hotkeys
-  (`hotkeys.rs`) and system calls (`sys.rs`).
+  (`duplication.rs`), canvas, frame queue and encoder (`encoder.rs`), conversion to NV12
+  (`nv12.rs`), small preview pictures (`preview.rs`), Media Foundation (`mf.rs`), WASAPI
+  (`audio.rs`), webcam (`camera.rs`), hotkeys (`hotkeys.rs`) and system calls (`sys.rs`).
 - `src/hotkeys.rs`: hotkeys as text in the settings; registering them is platform code.
 - `src/config.rs`: settings and their defaults.
+- `src/tray.rs`: system tray icon and its menu.
+- `src/update.rs`: update check and *Update now* (Windows).
+- `src/report.rs`: the *Report a bug* link.
+- `src/i18n.rs`, `src/i18n/`: interface texts; English and Spanish are next to the code that shows
+  them.
 - `packaging/flatpak/`: the Flatpak manifest, desktop entry and AppStream metadata.
 - `build.rs`: draws the icon and embeds it in the executable.
 
@@ -598,7 +609,8 @@ WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
 Obs Lite collects no data: no telemetry, no crash reports, no analytics, no accounts. Nothing it
 records is uploaded or sent anywhere. Recordings, replays and screenshots are written only to the
 folder in *Settings › Output* (*Videos* by default; screenshots use the same folder), and the
-settings to the file named in [Configuration](#configuration). On Windows it goes online only to GitHub, in these cases:
+settings to the file named in [Configuration](#configuration). On Windows it goes online only to
+GitHub, in these cases:
 
 - **Update check**, on by default: at start-up it asks `api.github.com` for the latest release.
   *Settings › General* turns it off. *Help › Check for updates…* makes the same request when you
@@ -607,11 +619,11 @@ settings to the file named in [Configuration](#configuration). On Windows it goe
   `github.com/25Dark25/ObsLite/releases`.
 
 Those requests carry nothing but the program's name and version (`obs-lite/<version>`); GitHub sees
-your IP address like for any web page, under the
-[GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+your IP address like for any web page, under the [GitHub Privacy
+Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 Links in the app (the website, a release page) open in your browser. For no network at all on
-Windows, turn the update check off, or block Obs Lite in Windows Firewall. On Linux, Obs Lite has
-no network access at all.
+Windows, turn the update check off, or block Obs Lite in Windows Firewall. On Linux and macOS, Obs
+Lite makes no network requests, and the Flatpak has no network access at all.
 
 ## Security
 
@@ -619,6 +631,7 @@ Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE). Each release also ships `THIRD-PARTY-LICENSES.html` with the licenses of the
-crates compiled into `obs-lite.exe`, generated with [cargo-about](https://github.com/EmbarkStudios/cargo-about)
-(`cargo about generate --locked --fail about.hbs -o THIRD-PARTY-LICENSES.html`).
+[MIT](LICENSE). Each release also ships `THIRD-PARTY-LICENSES.html` with the licenses of the crates
+compiled into `obs-lite.exe`, generated with
+[cargo-about](https://github.com/EmbarkStudios/cargo-about) (`cargo about generate --locked --fail
+about.hbs -o THIRD-PARTY-LICENSES.html`).

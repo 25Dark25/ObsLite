@@ -25,7 +25,7 @@ While push-to-talk is set to a key alone (Ctrl, Alt, Shift or Caps Lock), Window
 down or up (raw input); it looks only at that key and keeps nothing.
 
 The optional start-up update check makes an HTTPS request to `api.github.com` for the latest
-release (Settings › General turns it off). On Windows, *File › Check for updates…* also makes
+release (Settings › General turns it off). On Windows, *Help › Check for updates…* also makes
 that request when the user asks, independently of the start-up preference. The notice links to
 the website. An installed copy also offers *Update now*: only when the user asks, it downloads the release's MSI from GitHub,
 checks its SHA-256 against the digest in the API response, and runs it after Obs Lite closes.
