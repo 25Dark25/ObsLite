@@ -134,6 +134,10 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Release build
         run: cargo build --locked --release
+      # Builds the program from the files crates.io gets: a file missing there shows here.
+      - name: Package for crates.io
+        if: matrix.toolchain == 'stable'
+        run: cargo package --locked
 
   # macOS is experimental and maintained separately: this job is not part of all-tests, so a
   # macOS-only failure never blocks a pull request for Windows or Linux.
@@ -166,6 +170,10 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Release build
         run: cargo build --locked --release
+      # Builds the program from the files crates.io gets: a file missing there shows here.
+      - name: Package for crates.io
+        if: matrix.toolchain == 'stable'
+        run: cargo package --locked
       # The install script on this checkout (its release build is the one above), twice: the app
       # is installed signed ad hoc, installing the same build again keeps its permissions, and
       # macOS runs the app so installed (a signature it refuses kills it with SIGKILL, exit 137).

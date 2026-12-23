@@ -5,7 +5,12 @@ edition = "2024"
 rust-version = "1.95"
 description = "Lightweight screen recorder for Windows and Linux, with experimental macOS support"
 license = "MIT"
+homepage = "https://25dark25.github.io/ObsLite/"
 repository = "https://github.com/25Dark25/ObsLite"
+keywords = ["screen-recorder", "screen-recording", "screen-capture", "replay-buffer", "video"]
+categories = ["multimedia::video"]
+# What crates.io gets: what the build needs, and the texts. build.rs reads the Info.plist on macOS.
+include = ["/src", "/build.rs", "/packaging/macos/Info.plist", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [dependencies]
 # Already used by the window (egui) for text; named here to copy screenshots off its thread.
