@@ -103,8 +103,8 @@ fn hotkey_actions() -> [(&'static str, Action, [&'static str; 2]); HOTKEY_ACTION
         (tr!("Iniciar / Detener búfer de repetición", "Start / Stop Replay Buffer"), Action::ToggleReplay, ["replay", "replay-2"]),
         (tr!("Guardar repetición", "Save Replay"), Action::SaveReplay, ["save-replay", "save-replay-2"]),
         (tr!("Hacer captura de pantalla", "Take Screenshot"), Action::Screenshot, ["screenshot", "screenshot-2"]),
-        (tr!("Silenciar / Activar Mic/Aux", "Mute / Unmute Mic/Aux"), Action::ToggleMicMute, ["mute-mic", "mute-mic-2"]),
-        (tr!("Pulsar para hablar Mic/Aux", "Push-to-Talk Mic/Aux"), Action::Talk(0, false), [hotkeys::PUSH_TO_TALK, hotkeys::PUSH_TO_TALK_2]),
+        (tr!("Silenciar / Activar micrófono", "Mute / Unmute Microphone"), Action::ToggleMicMute, ["mute-mic", "mute-mic-2"]),
+        (tr!("Pulsar para hablar", "Push-to-Talk"), Action::Talk(0, false), [hotkeys::PUSH_TO_TALK, hotkeys::PUSH_TO_TALK_2]),
     ]
 }
 
@@ -131,7 +131,7 @@ fn hotkey_bindings(hotkeys: &Hotkeys) -> (Vec<Binding>, Vec<Action>) {
 }
 
 /// The indexes of the push-to-talk hotkeys that were registered. With none, push-to-talk stays off:
-/// it would keep Mic/Aux silent for good.
+/// it would keep the microphone silent for good.
 fn registered_talks(bindings: &[Binding], actions: &[Action], failed: &[String]) -> Vec<usize> {
     let talks = bindings.iter().zip(actions).enumerate();
     talks.filter(|(_, (binding, action))| matches!(action, Action::Talk(..)) && !failed.contains(&binding.text)).map(|(i, _)| i).collect()
@@ -381,7 +381,7 @@ pub struct App {
     hotkeys_bound: bool,
     /// The action of each bound hotkey, by index, shared with the hotkey handler.
     bound_actions: Arc<Mutex<Vec<Action>>>,
-    /// A push-to-talk hotkey is registered: Mic/Aux is heard only while it is held.
+    /// A push-to-talk hotkey is registered: the microphone is heard only while it is held.
     push_to_talk: bool,
     /// Push-to-talk was turned off because the desktop said it has no key. A press of it says
     /// otherwise (Hyprland never tells which key a shortcut has) and turns it on again.
@@ -862,7 +862,7 @@ impl App {
         if !self.is_session_active() {
             return;
         }
-        let names = [tr!("Audio del escritorio", "Desktop Audio"), "Mic/Aux", self.config.app_audio.as_deref().unwrap_or_default()];
+        let names = [tr!("Audio del escritorio", "Desktop Audio"), microphone(), self.config.app_audio.as_deref().unwrap_or_default()];
         let mut told = Vec::new();
         for (i, input) in [&self.system, &self.mic, &self.app_audio].into_iter().enumerate() {
             // Desktop audio is on by default: a computer with no output has none to miss (macOS has
@@ -1113,7 +1113,7 @@ impl App {
         self.set_status(tr!("Espera a que se guarde la grabación.", "Wait until the recording is saved."), None, true);
     }
 
-    /// Mic/Aux is silent while push-to-talk is set up and its hotkey is not held.
+    /// the microphone is silent while push-to-talk is set up and its hotkey is not held.
     fn mic_waiting_to_talk(&self) -> bool {
         self.push_to_talk && !self.talking.contains(&true)
     }
@@ -1629,14 +1629,14 @@ impl App {
             }
         }
         if let Some(e) = self.hotkeys.as_ref().and_then(GlobalHotkeys::take_error) {
-            // The desktop took none of them: push-to-talk would keep Mic/Aux silent for good.
+            // The desktop took none of them: push-to-talk would keep the microphone silent for good.
             self.set_push_to_talk(false);
             self.set_status(tr!("Atajos globales no disponibles: {}", "Global hotkeys unavailable: {}", e), None, true);
         }
         let unassigned = self.hotkeys.as_ref().map(GlobalHotkeys::take_unassigned).unwrap_or_default();
         let talks = &self.talk_bindings;
         if self.push_to_talk && !talks.is_empty() && talks.iter().all(|talk| unassigned.contains(talk)) {
-            // The desktop gave them no key: nothing could ever let Mic/Aux through.
+            // The desktop gave them no key: nothing could ever let the microphone through.
             self.set_push_to_talk(false);
             self.talk_keyless = true;
             self.set_status(talk_without_a_key(), None, true);
@@ -2321,9 +2321,9 @@ impl App {
         let sources = (width - controls) * 0.4;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            dock(ui, tr!("Fuentes", "Sources"), vec2(sources, height), |ui| self.sources_dock(ui));
-            dock(ui, tr!("Mezclador de audio", "Audio Mixer"), vec2(width - controls - sources, height), |ui| self.mixer_dock(ui));
-            dock(ui, tr!("Controles", "Controls"), vec2(controls, height), |ui| self.controls_dock(ui));
+            dock(ui, tr!("Fuentes", "Sources"), vec2(sources, height), self, Self::add_source_button, Self::sources_dock);
+            dock(ui, tr!("Mezclador de audio", "Audio Mixer"), vec2(width - controls - sources, height), self, Self::mixer_warning, Self::mixer_dock);
+            dock(ui, tr!("Controles", "Controls"), vec2(controls, height), self, |_, _| (), Self::controls_dock);
         });
     }
 
@@ -2341,7 +2341,7 @@ impl App {
         // On Linux only an X11 desktop lists its screens; the portal's dialog is the other way.
         let monitors: Vec<&Source> = self.sources.iter().filter(|s| matches!(s.id, SourceId::Monitor(_))).collect();
         if cfg!(not(target_os = "linux")) || !monitors.is_empty() {
-            ui.menu_button(tr!("Captura de pantalla", "Display Capture"), |ui| {
+            icon_menu(ui, Icon::Display, tr!("Captura de pantalla", "Display Capture"), |ui| {
                 for s in monitors {
                     if ui.button(&s.label).clicked() {
                         chosen = Some(AddChoice::Source(s.id));
@@ -2356,7 +2356,7 @@ impl App {
             chosen = Some(AddChoice::Source(SourceId::Portal));
         }
         #[cfg(not(target_os = "linux"))]
-        ui.menu_button(tr!("Captura de ventana", "Window Capture"), |ui| {
+        icon_menu(ui, Icon::Window, tr!("Captura de ventana", "Window Capture"), |ui| {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Window(_))) {
                     if ui.add(egui::Button::new(&s.label).truncate()).on_hover_text(&s.label).clicked() {
@@ -2366,7 +2366,7 @@ impl App {
             });
         });
         #[cfg(not(target_os = "linux"))]
-        ui.menu_button(tr!("Captura de audio de aplicación", "Application Audio Capture"), |ui| {
+        icon_menu(ui, Icon::Speaker, tr!("Captura de audio de aplicación", "Application Audio Capture"), |ui| {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 for app in &self.audio_apps {
                     let text = format!("{}  ·  {}", app.exe, app.title);
@@ -2376,7 +2376,7 @@ impl App {
                 }
             });
         });
-        ui.menu_button(tr!("Dispositivo de captura de vídeo", "Video Capture Device"), |ui| {
+        icon_menu(ui, Icon::Camera, tr!("Dispositivo de captura de vídeo", "Video Capture Device"), |ui| {
             if self.cameras.is_empty() {
                 ui.label(RichText::new(tr!("No se ha encontrado ninguna cámara", "No camera found")).color(TEXT_MUTED));
             }
@@ -2412,103 +2412,115 @@ impl App {
         }
     }
 
-    fn sources_dock(&mut self, ui: &mut egui::Ui) {
-        let recording = matches!(self.rec, RecState::Active { .. });
-        let ctx = ui.ctx().clone();
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.add_enabled_ui(!recording, |ui| {
-                let button = Button::new(format!("+  {}", tr!("Añadir fuente", "Add Source"))).min_size(vec2(0.0, 24.0));
-                let add = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| self.add_source_menu(ui));
-                if add.0.clicked() {
-                    self.refresh_add_menu();
-                }
-                if let Some(Some(choice)) = add.1.map(|r| r.inner) {
-                    self.add_source(&ctx, choice);
-                    ui.close();
-                }
-            });
-            ui.add_space(2.0);
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                let Some(source) = self.selected_source() else {
-                    ui.label(RichText::new(tr!("No hay ninguna fuente. Pulsa + para añadir una.", "No sources. Press + to add one.")).color(TEXT_MUTED));
-                    return;
-                };
-                let (kind, icon) = match source.id {
-                    SourceId::Monitor(_) => (tr!("Captura de pantalla", "Display Capture"), Icon::Display),
-                    SourceId::Window(_) => (tr!("Captura de ventana", "Window Capture"), Icon::Window),
-                    #[cfg(target_os = "linux")]
-                    SourceId::Portal => (tr!("Captura de pantalla o ventana", "Screen or Window Capture"), Icon::Display),
-                };
-                // Before the label, which is often too long to show in full.
-                let region = self.config.region.map_or(String::new(), |r| format!(" ({} {}×{})", tr!("región", "region"), r.width, r.height));
-                let source_text = format!("{kind}{region}  ·  {}", source.label);
-                // Each source's options on a click; none while recording, which locks them.
-                let row = list_row(ui, icon, &source_text, !recording);
-                if !recording {
-                    row_menu(&row, |ui| {
-                        if ui.checkbox(&mut self.config.cursor, tr!("Capturar el cursor", "Capture Cursor")).changed() {
-                            self.restart_preview(&ctx);
-                        }
-                        // One checkbox: stretch a narrower source to the 16:9 frame, as in
-                        // OBS's Transform > Stretch to screen. A single global value, it stays
-                        // on when the source changes. The stretch is only applied when drawing,
-                        // so a repaint is enough, no restart of the preview. Not on macOS
-                        // yet, whose recordings do not stretch.
-                        #[cfg(not(target_os = "macos"))]
-                        if ui.checkbox(&mut self.config.stretch_16_9, tr!("Estirar a 16:9", "Stretch to 16:9")).changed() {
-                            ctx.request_repaint();
-                        }
-                        ui.separator();
-                        if ui.button(tr!("Seleccionar región…", "Select Region…")).clicked() {
-                            self.picking_region = true;
-                            ui.close();
-                        }
-                        let whole = Button::new(tr!("Grabar toda la fuente", "Record Whole Source"));
-                        if ui.add_enabled(self.config.region.is_some(), whole).clicked() {
-                            self.config.region = None;
-                            ui.close();
-                        }
-                    });
-                }
-                if let Some(exe) = self.config.app_audio.clone() {
-                    ui.add_space(2.0);
-                    let state = if self.app_audio.is_some() { "" } else { tr!(" (no se está ejecutando)", " (not running)") };
-                    let text = format!("{}  ·  {exe}{state}", tr!("Captura de audio de aplicación", "Application Audio Capture"));
-                    let row = list_row(ui, Icon::Speaker, &text, !recording);
-                    if !recording {
-                        row_menu(&row, |ui| {
-                            if ui.button(tr!("Quitar audio de aplicación", "Remove Application Audio")).clicked() {
-                                self.config.app_audio = None;
-                                self.restart_app_audio();
-                                ui.close();
-                            }
-                        });
-                    }
-                }
-                if let Some(name) = self.config.camera.as_ref().map(|c| c.name.clone()) {
-                    ui.add_space(2.0);
-                    let error = self.camera.as_ref().and_then(|c| c.shared.error.lock().unwrap().clone());
-                    let text = format!("{}  ·  {name}", tr!("Dispositivo de captura de vídeo", "Video Capture Device"));
-                    let mut row = list_row(ui, Icon::Camera, &text, !recording);
-                    if let Some(e) = error {
-                        row = row.on_hover_text(tr!("Error de la cámara: {}", "Camera error: {}", e));
-                    }
-                    if !recording {
-                        row_menu(&row, |ui| {
-                            if ui.button(tr!("Quitar cámara", "Remove Camera")).clicked() {
-                                self.config.camera = None;
-                                self.restart_camera(&ctx);
-                                ui.close();
-                            }
-                        });
-                    }
-                }
-            });
+    /// The button of the Sources dock's title that adds one; not while recording, which locks them.
+    fn add_source_button(&mut self, ui: &mut egui::Ui) {
+        ui.add_enabled_ui(!matches!(self.rec, RecState::Active { .. }), |ui| {
+            let text = RichText::new(format!("+  {}", tr!("Añadir fuente", "Add Source"))).size(12.5).color(LINK);
+            let button = Button::new(text).fill(Color32::TRANSPARENT).min_size(vec2(0.0, 22.0));
+            let (add, menu) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| self.add_source_menu(ui));
+            if add.clicked() {
+                self.refresh_add_menu();
+            }
+            if let Some(choice) = menu.and_then(|m| m.inner) {
+                self.add_source(ui.ctx(), choice);
+                ui.close();
+            }
         });
     }
 
+    fn sources_dock(&mut self, ui: &mut egui::Ui) {
+        let recording = matches!(self.rec, RecState::Active { .. });
+        let ctx = ui.ctx().clone();
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let Some(source) = self.selected_source() else {
+            ui.label(RichText::new(tr!("No hay ninguna fuente. Pulsa + para añadir una.", "No sources. Press + to add one.")).color(TEXT_MUTED));
+            return;
+        };
+        let (kind, icon) = match source.id {
+            SourceId::Monitor(_) => (tr!("Captura de pantalla", "Display Capture"), Icon::Display),
+            SourceId::Window(_) => (tr!("Captura de ventana", "Window Capture"), Icon::Window),
+            #[cfg(target_os = "linux")]
+            SourceId::Portal => (tr!("Captura de pantalla o ventana", "Screen or Window Capture"), Icon::Display),
+        };
+        // A window's program goes below its title, which is often too long to show in full.
+        let app = window_app(&source.label).filter(|_| matches!(source.id, SourceId::Window(_)));
+        let name = app.and_then(|app| source.label.strip_suffix(app)?.strip_suffix(" — ")).unwrap_or(&source.label);
+        let region = self.config.region.map(|r| format!("{} {}×{}", tr!("región", "region"), r.width, r.height));
+        let below = [Some(kind), region.as_deref(), app].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
+        // Each source's options on a click; none while recording, which locks them.
+        let row = list_row(ui, icon, name, &below, ROW, !recording);
+        if !recording {
+            row_menu(&row, |ui| {
+                if ui.checkbox(&mut self.config.cursor, tr!("Capturar el cursor", "Capture Cursor")).changed() {
+                    self.restart_preview(&ctx);
+                }
+                // One checkbox: stretch a narrower source to the 16:9 frame, as in
+                // OBS's Transform > Stretch to screen. A single global value, it stays
+                // on when the source changes. The stretch is only applied when drawing,
+                // so a repaint is enough, no restart of the preview. Not on macOS
+                // yet, whose recordings do not stretch.
+                #[cfg(not(target_os = "macos"))]
+                if ui.checkbox(&mut self.config.stretch_16_9, tr!("Estirar a 16:9", "Stretch to 16:9")).changed() {
+                    ctx.request_repaint();
+                }
+                ui.separator();
+                if ui.button(tr!("Seleccionar región…", "Select Region…")).clicked() {
+                    self.picking_region = true;
+                    ui.close();
+                }
+                let whole = Button::new(tr!("Grabar toda la fuente", "Record Whole Source"));
+                if ui.add_enabled(self.config.region.is_some(), whole).clicked() {
+                    self.config.region = None;
+                    ui.close();
+                }
+            });
+        }
+        if let Some(exe) = self.config.app_audio.clone() {
+            let running = self.app_audio.is_some();
+            let below = if running { tr!("Captura de audio de aplicación", "Application Audio Capture") } else { tr!("No se está ejecutando", "Not running") };
+            let row = list_row(ui, Icon::Speaker, &exe, below, CARD, !recording);
+            if !recording {
+                row_menu(&row, |ui| {
+                    if ui.button(tr!("Quitar audio de aplicación", "Remove Application Audio")).clicked() {
+                        self.config.app_audio = None;
+                        self.restart_app_audio();
+                        ui.close();
+                    }
+                });
+            }
+        }
+        if let Some(name) = self.config.camera.as_ref().map(|c| c.name.clone()) {
+            let error = self.camera.as_ref().and_then(|c| c.shared.error.lock().unwrap().clone());
+            let below = tr!("Dispositivo de captura de vídeo", "Video Capture Device");
+            let mut row = list_row(ui, Icon::Camera, &name, below, CARD, !recording);
+            if let Some(e) = error {
+                row = row.on_hover_text(tr!("Error de la cámara: {}", "Camera error: {}", e));
+            }
+            if !recording {
+                row_menu(&row, |ui| {
+                    if ui.button(tr!("Quitar cámara", "Remove Camera")).clicked() {
+                        self.config.camera = None;
+                        self.restart_camera(&ctx);
+                        ui.close();
+                    }
+                });
+            }
+        }
+    }
+
+    /// At the right of the mixer's title: the recording lowers the volume because the mix is too loud.
+    fn mixer_warning(&mut self, ui: &mut egui::Ui) {
+        if matches!(&self.rec, RecState::Active { mixer: Some(mixer), .. } if mixer.limiting()) {
+            let text = RichText::new(tr!("Mezcla al límite: baja algún volumen", "Mix at its limit: lower a volume")).small().color(ERROR_TEXT);
+            ui.add(egui::Label::new(text).truncate()).on_hover_text(tr!(
+                "Los canales juntos superan el máximo. Para que no se distorsione, la grabación baja el volumen en esos momentos.",
+                "The channels add up to more than the maximum. To keep it from distorting, the recording lowers the volume at those moments."
+            ));
+        }
+    }
+
     fn mixer_dock(&mut self, ui: &mut egui::Ui) {
-        // Three channels do not always fit the dock's height.
+        // Two channels and the microphone's row, or three channels, fit; an error may take more.
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.mixer_channels(ui));
     }
 
@@ -2517,7 +2529,12 @@ impl App {
         let dt = self.meter_last.elapsed().as_secs_f32().clamp(0.0, 0.1);
         self.meter_last = Instant::now();
         let mut any = false;
-        let mut turn_mic_on = false;
+        let mut switch_mic = false;
+        // Three channels fit without the numbers of their scales.
+        let numbers = [&self.system, &self.mic, &self.app_audio].into_iter().flatten().count() < 3;
+        ui.spacing_mut().item_spacing.y = if numbers { 3.0 } else { 1.0 };
+        ui.spacing_mut().interact_size.y = 20.0;
+        ui.spacing_mut().button_padding.y = 1.0;
         let session_active = self.is_session_active();
         for i in 0..3 {
             // Waiting for the push-to-talk hotkey: shown and mixed as muted, but the mute button
@@ -2526,13 +2543,13 @@ impl App {
             let c = &mut self.config;
             let (label, volume, muted, input) = match i {
                 0 => (tr!("Audio del escritorio", "Desktop Audio").to_owned(), &mut c.system_volume, &mut c.system_muted, &self.system),
-                1 => ("Mic/Aux".to_owned(), &mut c.mic_volume, &mut c.mic_muted, &self.mic),
+                1 => (microphone().to_owned(), &mut c.mic_volume, &mut c.mic_muted, &self.mic),
                 _ => (app_label.clone(), &mut c.app_volume, &mut c.app_muted, &self.app_audio),
             };
-            // Disabled devices are not shown, as in OBS, except Mic/Aux: it is off until turned on,
+            // Disabled devices are not shown, as in OBS, except the microphone: it is off until turned on,
             // and a recording without a voice is only noticed at the end.
             let Some(input) = input else {
-                turn_mic_on |= i == 1 && mic_off_row(ui, session_active);
+                switch_mic |= i == 1 && mic_off_row(ui, session_active);
                 self.meters[i] = 0.0;
                 self.meter_db[i] = [-60.0; 2];
                 self.meter_peak_db[i] = [-60.0; 2];
@@ -2580,15 +2597,21 @@ impl App {
             };
 
             ui.horizontal(|ui| {
+                let (place, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
+                paint_icon(ui.painter(), if i == 1 { Icon::Mic } else { Icon::Speaker }, place.center(), 6.5, TEXT_LIGHT);
                 ui.label(label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if i == 1 {
+                        switch_mic |= mic_switch(ui, true, session_active).clicked();
+                        ui.add_space(4.0);
+                    }
                     ui.label(RichText::new(vol_db_text).color(TEXT_MUTED));
                     if let Some(e) = input.shared.error() {
                         ui.label(RichText::new("Error").small().color(ERROR_TEXT)).on_hover_text(e);
                     }
                 });
             });
-            meter(ui, self.meter_db[i], self.meter_peak_db[i], *muted || waiting);
+            meter(ui, self.meter_db[i], self.meter_peak_db[i], *muted || waiting, numbers);
             ui.horizontal(|ui| {
                 let width = (ui.available_width() - 40.0).max(60.0);
                 let changed = volume_slider(ui, volume, *muted, width);
@@ -2601,20 +2624,13 @@ impl App {
                     input.shared.set_gain(channel_gain(*volume, *muted || waiting));
                 }
             });
-            ui.add_space(8.0);
-        }
-        let limiting = matches!(&self.rec, RecState::Active { mixer: Some(mixer), .. } if mixer.limiting());
-        if limiting {
-            ui.label(RichText::new(tr!("Mezcla al límite: baja algún volumen", "Mix at its limit: lower a volume")).small().color(ERROR_TEXT)).on_hover_text(tr!(
-                "Los canales juntos superan el máximo. Para que no se distorsione, la grabación baja el volumen en esos momentos.",
-                "The channels add up to more than the maximum. To keep it from distorting, the recording lowers the volume at those moments."
-            ));
+            ui.add_space(if numbers { 8.0 } else { 4.0 });
         }
         if !any {
             ui.label(RichText::new(tr!("No hay dispositivos de audio activos.\nActívalos en Ajustes › Audio.", "No active audio devices.\nEnable them in Settings › Audio.")).color(TEXT_MUTED));
         }
-        if turn_mic_on {
-            self.config.mic = true;
+        if switch_mic {
+            self.config.mic = !self.config.mic;
             self.restart_input(InputKind::Microphone);
         }
     }
@@ -3154,8 +3170,8 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 ui.label(tr!("Pistas de audio", "Audio Tracks"));
                 ui.checkbox(&mut c.separate_audio_tracks, tr!("Cada fuente en su pista, además de la mezcla", "Each source on its own track, plus the mix"))
                     .on_hover_text(tr!(
-                        "Para editar después: Audio del escritorio, Mic/Aux y la aplicación, las que estén en uso, cada una con su volumen, y la mezcla como última pista, que es la que suena en los reproductores.",
-                        "For editing later: Desktop Audio, Mic/Aux and the application, those in use, each at its volume, and the mix as the last track, which is what players play."
+                        "Para editar después: el audio del escritorio, el micrófono y la aplicación, los que estén en uso, cada una con su volumen, y la mezcla como última pista, que es la que suena en los reproductores.",
+                        "For editing later: desktop audio, the microphone and the application, those in use, each at its volume, and the mix as the last track, which is what players play."
                     ));
                 ui.end_row();
             });
@@ -3173,7 +3189,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 ui.label(tr!("Audio del escritorio", "Desktop Audio"));
                 device_combo(ui, "sysdev", &mut c.system_audio, &mut c.system_device, system);
                 ui.end_row();
-                ui.label(tr!("Dispositivo de audio Mic/auxiliar", "Mic/Auxiliary Audio"));
+                ui.label(microphone());
                 device_combo(ui, "micdev", &mut c.mic, &mut c.mic_device, mic);
                 ui.end_row();
                 ui.label("");
@@ -3626,8 +3642,7 @@ fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -
         painter.rect_filled(rail, corner, GREY7);
         painter.rect_filled(Rect::from_min_max(rail.min, pos2(x, rail.max.y)), corner, if muted { GREY3 } else { PRIMARY_LIGHT });
         let lit = grab.is_some() || on_handle || response.has_focus();
-        let (fill, stroke, grow) = if lit { (GREY6, Stroke::new(1.5, Color32::WHITE), 1.0) } else { (GREY7, Stroke::new(1.0, TEXT_LIGHT), 0.0) };
-        painter.circle(pos2(x, y), radius + grow, fill, stroke);
+        painter.circle_filled(pos2(x, y), radius + if lit { 1.0 } else { 0.0 }, if lit { Color32::WHITE } else { TEXT_LIGHT });
     }
     *volume != old
 }
@@ -3748,56 +3763,68 @@ fn paste_camera(rgba: &mut [u8], width: u32, height: u32, frame: &CameraFrame, p
 
 /// An OBS-style dock: a titled panel, set apart from the window by its lighter fill and from its
 /// darker title strip.
-fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, content: impl FnOnce(&mut egui::Ui)) {
+/// One of the three panels at the bottom, `size` big: `beside` goes at the right of its title.
+fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, app: &mut App, beside: impl FnOnce(&mut App, &mut egui::Ui), content: impl FnOnce(&mut App, &mut egui::Ui)) {
     ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-        egui::Frame::new().fill(DOCK).corner_radius(4).show(ui, |ui| {
+        egui::Frame::new().fill(DOCK).corner_radius(CORNER).show(ui, |ui| {
             ui.set_min_size(size);
             ui.set_max_width(size.x);
-            egui::Frame::new().fill(GREY7).corner_radius(CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(title_text(ui, title, 13.0));
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let round = CORNER as u8;
+            let top = CornerRadius { nw: round, ne: round, sw: 0, se: 0 };
+            egui::Frame::new().fill(GREY7).corner_radius(top).inner_margin(Margin { left: 8, right: 4, top: 0, bottom: 0 }).show(ui, |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 28.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_size(ui.available_size());
+                    ui.label(title_text(ui, title, 13.0));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| beside(app, ui));
+                });
             });
             egui::Frame::new().inner_margin(Margin::same(8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_height(ui.available_height());
-                content(ui);
+                ui.spacing_mut().item_spacing.y = 4.0;
+                content(app, ui);
             });
         });
     });
 }
 
-/// A row of the Sources list: what it is, as an icon and text. `menu`: a click opens its options.
-fn list_row(ui: &mut egui::Ui, icon: Icon, text: &str, menu: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+/// A row of the Sources list: an icon for what it is, its name, and `below` it the rest. `menu`: a
+/// click opens its options, as the dots at its end say.
+fn list_row(ui: &mut egui::Ui, icon: Icon, name: &str, below: &str, fill: Color32, menu: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, menu, name));
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
-    let fill = if open {
-        PRIMARY
-    } else if menu && response.hovered() {
-        ROW_HOVER
-    } else {
-        ROW
-    };
     let painter = ui.painter();
-    painter.rect_filled(rect, 4.0, fill);
-    let icon_at = pos2(rect.left() + 17.0, rect.center().y);
-    paint_icon(painter, icon, icon_at, 6.0, TEXT_LIGHT);
-    let left = rect.left() + 32.0;
-    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(13.5), Color32::WHITE);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.right() - 8.0 - left);
-    let galley = painter.layout_job(job);
-    let top = rect.center().y - galley.size().y / 2.0;
-    painter.galley(pos2(left, top), galley, Color32::WHITE);
+    painter.rect_filled(rect, CORNER, if menu && (open || response.hovered()) { fill.lerp_to_gamma(PRIMARY_LIGHT, 0.25) } else { fill });
+    focus_ring(painter, rect, &response);
+    paint_icon(painter, icon, pos2(rect.left() + 20.0, rect.center().y), 8.0, TEXT_LIGHT);
+    let left = rect.left() + 38.0;
     if menu {
-        response.on_hover_text(format!("{text}\n{}", tr!("Haz clic para ver sus opciones", "Click for its options")))
+        for x in [-5.0, 0.0, 5.0] {
+            painter.circle_filled(pos2(rect.right() - 18.0 + x, rect.center().y), 1.6, if response.hovered() { Color32::WHITE } else { TEXT_SOFT });
+        }
+    }
+    let room = rect.right() - if menu { 32.0 } else { 10.0 } - left;
+    two_lines(ui, pos2(left, rect.center().y), room, name, below, TEXT_SOFT);
+    if menu {
+        response.on_hover_text(format!("{name}\n{below}\n{}", tr!("Haz clic para ver sus opciones", "Click for its options")))
     } else {
-        response.on_hover_text(text)
+        response.on_hover_text(format!("{name}\n{below}"))
     }
 }
 
-/// The options of a row of the Sources list, opened by a click or a right-click where it was clicked.
+/// The options of a row of the Sources list, opened next to it by a click or a right-click.
 fn row_menu(row: &egui::Response, content: impl FnOnce(&mut egui::Ui)) {
-    let open = (row.clicked() || row.secondary_clicked()).then_some(egui::SetOpenCommand::Bool(true));
-    egui::Popup::context_menu(row).open_memory(open).show(content);
+    let open = (row.clicked() || row.secondary_clicked()).then_some(egui::SetOpenCommand::Toggle);
+    egui::Popup::menu(row).open_memory(open).show(content);
+}
+
+/// A menu's entry that opens another, with an icon before its name.
+fn icon_menu(ui: &mut egui::Ui, icon: Icon, text: &str, content: impl FnOnce(&mut egui::Ui)) {
+    let place = egui::Atom::custom(egui::IdSalt::new("icon"), vec2(18.0, 14.0));
+    let entry = ui.menu_button((place, text), content).response;
+    paint_icon(ui.painter(), icon, pos2(entry.rect.left() + ui.spacing().button_padding.x + 6.0, entry.rect.center().y), 6.5, TEXT_LIGHT);
 }
 
 /// A text that does something when clicked, such as a link: it shows the pointing hand, as links
@@ -3823,9 +3850,10 @@ fn title_family(ui: &egui::Ui) -> egui::FontFamily {
 }
 
 /// OBS-style stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
-fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool) {
+/// `numbers`: under the scale's marks, the dB they stand for.
+fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool, numbers: bool) {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, if numbers { 22.0 } else { 12.0 }), Sense::hover());
     let bars_top = rect.top();
     let bar_h = 4.0;
     let gap = 1.0;
@@ -3851,9 +3879,13 @@ fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool) {
         let level = x_of(db[ch]);
         for (from, to, dim, lit) in zones {
             let zone = Rect::from_x_y_ranges(x_of(from)..=x_of(to), bar.y_range());
-            painter.rect_filled(zone, 0.0, dim);
+            // The bar's two ends are round.
+            let left = if from == -60.0 { 2 } else { 0 };
+            let right = if to == 0.0 { 2 } else { 0 };
+            painter.rect_filled(zone, CornerRadius { nw: left, sw: left, ne: right, se: right }, dim);
             if level > zone.left() {
-                painter.rect_filled(Rect::from_x_y_ranges(zone.left()..=level.min(zone.right()), bar.y_range()), 0.0, lit);
+                let right = if level >= bar.right() { right } else { 0 };
+                painter.rect_filled(Rect::from_x_y_ranges(zone.left()..=level.min(zone.right()), bar.y_range()), CornerRadius { nw: left, sw: left, ne: right, se: right }, lit);
             }
         }
         if !muted && peak_db[ch] > -60.0 {
@@ -3876,6 +3908,9 @@ fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool) {
             0 => Align2::RIGHT_TOP,
             _ => Align2::CENTER_TOP,
         };
+        if !numbers {
+            continue;
+        }
         painter.text(pos2(x, bars_bottom + 3.0), align, tick.to_string(), FontId::proportional(9.0), TEXT_MUTED);
     }
 }
@@ -3892,6 +3927,7 @@ enum Icon {
     Window,
     Camera,
     Speaker,
+    Mic,
     Photo,
     Folder,
     Sliders,
@@ -3952,6 +3988,19 @@ fn paint_icon(painter: &egui::Painter, icon: Icon, c: egui::Pos2, s: f32, color:
                 })
                 .collect();
             painter.add(egui::Shape::line(arc, Stroke::new(1.2, color)));
+        }
+        // A microphone on its stand.
+        Icon::Mic => {
+            let line = Stroke::new(1.3, color);
+            painter.rect_filled(Rect::from_center_size(c - vec2(0.0, s * 0.35), vec2(s * 0.7, s * 1.3)), s * 0.35, color);
+            let holder: Vec<egui::Pos2> = (0..=12)
+                .map(|i| {
+                    let a = std::f32::consts::PI * i as f32 / 12.0;
+                    c + vec2(a.cos() * s * 0.68, a.sin() * s * 0.6)
+                })
+                .collect();
+            painter.add(egui::Shape::line(holder, line));
+            painter.line_segment([c + vec2(0.0, s * 0.6), c + vec2(0.0, s)], line);
         }
         // A photo camera.
         Icon::Photo => {
@@ -4087,30 +4136,50 @@ fn paint_switch(ui: &egui::Ui, id: egui::Id, rect: Rect, on: bool, enabled: bool
     ui.painter().circle_filled(pos2(x, rect.center().y), radius - 3.0, knob);
 }
 
-/// Speaker button that turns red with a cross when muted.
-/// Mic/Aux in the mixer while it is off: one line, with a button that turns it on. Returns whether
-/// it was pressed. A recording or the replay buffer keeps the sounds it started with.
-fn mic_off_row(ui: &mut egui::Ui, session_active: bool) -> bool {
-    let mut pressed = false;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Mic/Aux").color(TEXT_MUTED));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let button = ui.add_enabled(!session_active, Button::new(tr!("Activar", "Turn on")));
-            pressed = button
-                .on_hover_text(tr!("Graba también el micrófono. Se cambia en Ajustes › Audio.", "Records the microphone too. Change it in Settings › Audio."))
-                .on_disabled_hover_text(tr!("Detén la grabación y el búfer de repetición primero.", "Stop the recording and the replay buffer first."))
-                .clicked();
-            ui.label(RichText::new(tr!("Desactivado", "Off")).color(TEXT_MUTED));
-        });
-    });
-    ui.add_space(8.0);
-    pressed
+/// What the microphone is called everywhere.
+fn microphone() -> &'static str {
+    tr!("Micrófono", "Microphone")
 }
 
+/// The microphone in the mixer while it is off: one line, with the switch that turns it on. Returns
+/// whether it was pressed.
+fn mic_off_row(ui: &mut egui::Ui, session_active: bool) -> bool {
+    let pressed = ui.horizontal(|ui| {
+        let (place, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
+        paint_icon(ui.painter(), Icon::Mic, place.center(), 6.5, TEXT_MUTED);
+        ui.label(RichText::new(microphone()).color(TEXT_MUTED));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let pressed = mic_switch(ui, false, session_active).clicked();
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr!("Desactivado", "Off")).color(TEXT_MUTED));
+            pressed
+        })
+        .inner
+    });
+    ui.add_space(8.0);
+    pressed.inner
+}
+
+/// The switch of the microphone. A recording or the replay buffer keeps the sounds it started with.
+fn mic_switch(ui: &mut egui::Ui, on: bool, session_active: bool) -> egui::Response {
+    ui.add_enabled_ui(!session_active, |ui| {
+        let (rect, response) = ui.allocate_exact_size(SWITCH, Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, !session_active, on, microphone()));
+        // The same one on and off, wherever it is drawn: it slides from one to the other.
+        paint_switch(ui, egui::Id::unique("microphone"), rect, on, !session_active);
+        focus_ring(ui.painter(), rect.expand(3.0), &response);
+        response
+            .on_hover_text(tr!("Graba también el micrófono. Se cambia en Ajustes › Audio.", "Records the microphone too. Change it in Settings › Audio."))
+            .on_disabled_hover_text(tr!("Detén la grabación y el búfer de repetición primero.", "Stop the recording and the replay buffer first."))
+    })
+    .inner
+}
+
+/// Speaker button that turns red with a cross when muted.
 fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
     let response = ui.add(
         Button::new("")
-            .min_size(vec2(28.0, 22.0))
+            .min_size(vec2(28.0, 20.0))
             .corner_radius(CornerRadius::same(4))
             .fill(if muted { RED_DIM } else { GREY4 }),
     );
@@ -4567,7 +4636,7 @@ fn new_window(sources: &[Source], known: &[SourceId], label: Option<&str>, owner
 
 /// What the status bar says while push-to-talk is off for want of a key (see `App::talk_keyless`).
 fn talk_without_a_key() -> &'static str {
-    tr!("Pulsar para hablar no tiene tecla en el escritorio: Mic/Aux se oye siempre", "Push-to-Talk has no key on the desktop: Mic/Aux is always heard")
+    tr!("Pulsar para hablar no tiene tecla en el escritorio: el micrófono se oye siempre", "Push-to-Talk has no key on the desktop: the microphone is always heard")
 }
 
 fn source_gone() -> &'static str {
@@ -5225,14 +5294,14 @@ mod tests {
             app.status.take().map(|s| s.text)
         };
         // There is no output on this computer to miss (`system_devices` is empty).
-        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Mic/Aux: unplugged"));
+        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Micrófono: unplugged"));
         assert_eq!(told(&mut app), None, "once");
         // A recording started while the replay buffer runs has no microphone either.
         assert!(app.start_session(&ctx));
-        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Mic/Aux: unplugged"));
+        assert_eq!(told(&mut app).as_deref(), Some("Sin sonido de Micrófono: unplugged"));
         // Plugged in again.
         app.mic = Some(Input::idle(InputKind::Microphone));
-        assert_eq!(told(&mut app).as_deref(), Some("Vuelve el sonido de Mic/Aux."));
+        assert_eq!(told(&mut app).as_deref(), Some("Vuelve el sonido de Micrófono."));
         assert_eq!(told(&mut app), None, "once");
         // The only output is unplugged, and then Settings is opened, which lists the devices again.
         app.system_devices = vec![audio::Device { id: "usb".into(), name: "USB".into() }];
@@ -6623,8 +6692,8 @@ mod tests {
                 ("record", "Start / Stop Recording", "Ctrl+Alt+R"),
                 ("record-2", "Start / Stop Recording (2)", "F9"),
                 ("pause", "Pause / Resume Recording", "Ctrl+Alt+P"),
-                ("push-to-talk", "Push-to-Talk Mic/Aux", "F10"),
-                ("push-to-talk-2", "Push-to-Talk Mic/Aux (2)", "ControlLeft"),
+                ("push-to-talk", "Push-to-Talk", "F10"),
+                ("push-to-talk-2", "Push-to-Talk (2)", "ControlLeft"),
             ]
         );
         assert!(matches!(actions[..], [Action::ToggleRecording, Action::ToggleRecording, Action::TogglePause, Action::Talk(0, _), Action::Talk(1, _)]));
@@ -6784,7 +6853,7 @@ mod tests {
         for language in Language::ALL {
             i18n::set(language);
             let ctx = egui::Context::default();
-            let turn_on = tr!("Activar", "Turn on");
+            let off = tr!("Desactivado", "Off");
             let texts = |app: &mut App, width: f32| {
                 let shapes = dialog_shapes(&ctx, |ctx| {
                     egui::Area::new(egui::Id::unique("mixer")).fixed_pos(egui::Pos2::ZERO).show(ctx, |ui| {
@@ -6802,13 +6871,37 @@ mod tests {
             // The dock's width in the smallest window (900 points), less its margins.
             let drawn = texts(&mut app, 370.0);
             let rect = |text: &str| drawn.iter().find(|(t, _)| t == text).unwrap_or_else(|| panic!("{language:?}: {text} not drawn")).1;
-            let (name, off, button) = (rect("Mic/Aux"), rect(tr!("Desactivado", "Off")), rect(turn_on));
-            assert!(name.max.x < off.min.x && off.max.x < button.min.x && button.max.x <= 370.0, "{language:?}: the texts overlap");
-            // On, it is a channel like the others.
+            // Its name, "Off" and the switch, in the row's last 36 points.
+            assert!(rect(microphone()).max.x < rect(off).min.x && rect(off).max.x < 370.0 - SWITCH.x, "{language:?}: the texts overlap");
+            // On, it is a channel like the others, with the volume in dB instead.
             app.mic = Some(Input::idle(InputKind::Microphone));
-            assert!(!texts(&mut app, 370.0).iter().any(|(t, _)| t == turn_on), "{language:?}: still offered");
+            let drawn = texts(&mut app, 370.0);
+            assert!(!drawn.iter().any(|(t, _)| t == off), "{language:?}: still said to be off");
+            assert!(drawn.iter().any(|(t, _)| t == microphone()) && drawn.iter().any(|(t, _)| t == "0.0 dB"), "{language:?}: no channel");
         }
         i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn three_channels_fit_in_the_mixer_without_scrolling() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        app.config.app_audio = Some("game.exe".into());
+        (app.system, app.mic, app.app_audio) = (Some(Input::idle(InputKind::System)), Some(Input::idle(InputKind::Microphone)), Some(Input::idle(InputKind::Application(1))));
+        let ctx = egui::Context::default();
+        apply_theme(&ctx);
+        apply_language(&ctx, None, crate::platform::sys::ui_fonts(), crate::platform::sys::cjk_font);
+        let mut height = 0.0;
+        drawn(&ctx, vec2(1180.0, DOCK_HEIGHT), |ui| {
+            egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(Margin::same(4))).show(ui, |ui| {
+                dock(ui, "Mixer", ui.available_size(), &mut app, |_, _| (), |app, ui| {
+                    let room = ui.available_height();
+                    app.mixer_channels(ui);
+                    height = ui.min_rect().height() - room;
+                });
+            });
+        });
+        assert!(height <= 0.5, "{height} points too tall");
     }
 
     #[test]

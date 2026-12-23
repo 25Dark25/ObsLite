@@ -714,7 +714,7 @@ mod tests {
 
     #[test]
     fn a_track_recorded_apart_turned_up_past_full_scale_is_limited_not_clipped() {
-        // Mic/Aux at +12 dB (a gain of 4) with peaks at 0.5: 2.0 on its own track.
+        // The microphone at +12 dB (a gain of 4) with peaks at 0.5: 2.0 on its own track.
         let samples = sine(0.5, 0.5).len();
         let inputs = [input_with(&sine(0.5, 0.5), 4.0), input_with(&sine(0.1, 0.5), 1.0)];
         let (mut mix, mut sources) = (Vec::new(), vec![Vec::new(); 2]);

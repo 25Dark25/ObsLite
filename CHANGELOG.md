@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Closing Obs Lite while it records asks first, however it is closed (the window's button, *Exit*,
   the tray), and brings the window back if it was minimized. It stopped the recording, which was
   saved, and closed at once, also after a click by mistake.
-- The Audio Mixer shows *Mic/Aux* while the microphone is off, with a button that turns it on. It
+- The Audio Mixer shows the microphone while it is off, with a switch that turns it on. It
   was off by default and nowhere to be seen, so a recording could end up without a voice; it could
   only be turned on in *Settings › Audio*.
 - A screenshot also goes to the clipboard, to paste it into a chat or an e-mail, and is saved as
@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recording *Stop* shows the time, which was small in the status bar. The replay buffer is a
   switch, and *Screenshot* and *Recordings*, only in the *File* menu before, have a button next to
   *Settings*. *Exit* is in the *File* menu, no longer next to them.
+- Each source is a row with its name and, below, what it is; the name, cut before in most windows,
+  has nearly the whole row, and the dots at its end say that a click opens its options.
+  *Add Source* is in the title of the dock, and its menu has icons.
+- The microphone has a switch in the Audio Mixer, to turn it on and off without going to Settings.
+  It is called *Microphone* everywhere (*Mic/Aux* before). Three channels fit without scrolling.
 - The preview has a red frame while recording, yellow while paused.
 - The message of a saved file gives its name; its folder, which often left no room for the name,
   shows with the pointer on it. Links and error messages are lighter, to read better.
