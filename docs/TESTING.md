@@ -31,6 +31,7 @@ cargo test --locked
 | `media::a_recording_without_frames_is_an_error` | Stopping a recording before any frame reports an error instead of an empty file. |
 | `media::audio_waiting_for_the_first_keyframe_reports_a_write_failure` | A write failure in audio buffered before the first keyframe fails the recording immediately and is reported at stop even if later writes recover; the partial file is still finalized. |
 | `media::a_saved_replay_is_interleaved_by_time` | A saved replay writes video and audio in time order, relative to its first keyframe, from another thread. |
+| `win::encoder::a_hardware_encoder_that_fails_at_once_gives_way_to_the_software_one` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test -- --ignored`): the hardware encoder is shut down before its first frame, as a driver that fails; the recording goes on with the software encoder, without an error, and its MP4 is saved. |
 | `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
 | `win::encoder::a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` | Windows only: when the canvas has not changed, the frame producer queues the last conversion's slot again; a new conversion never takes a slot that is still queued or that the encoder may still be reading, and the queue keeps its limit, also when the encoder falls behind. |
 | `win::encoder::an_encoder_that_keeps_up_uses_only_the_slots_in_flight_and_one_more` | Windows only: when the encoder takes each frame as soon as it is queued, only the first five NV12 slots are ever handed out (the four the encoder may still be reading and one more), so only their textures are made. |
@@ -44,6 +45,7 @@ cargo test --locked
 | `win::capture::a_window_fills_its_screen_only_alone_on_it` | Windows only, skipped where no window can show on top: a window is taken as filling its screen (so the screen is duplicated instead of it) only when its rectangle is exactly the screen's and no other window shows over it there; its own dialog and a click-through overlay over it do not count. Not when another window shows over it, even small and in a corner, nor when it reaches past the screen (into another one, or as a maximized window does), nor minimized, hidden or closed. A full-screen window flashes for a moment. |
 | `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
 | `win::capture::a_window_gives_at_least_the_frames_asked_for` | Windows: on screens of 59.94 to 360 Hz, the time asked for between two frames of a window lets through at least 5, 30, 60 or 120 of them a second (or all the screen shows), and less than twice as many; also at least that many where Windows does not know the rate. |
+| `win::capture::a_capture_starts_without_what_windows_refuses` | Windows: a capture that Windows refuses to start without the yellow border, with a limit of frames or with a choice of pointer starts without just that; one that cannot start at all says why. |
 | `win::capture::a_closed_window_ends_its_capture` | Windows only, skipped where windows cannot be captured: Window Capture runs while its window is open and ends without an error once it is closed, so the window can look for a new one of the same name. |
 | `win::capture::a_lost_graphics_device_ends_the_wait_for_messages` | Windows: the thread of Window Capture, which looks four times a second, stops waiting for frames once its graphics device is lost, and not as if the window filled its screen. |
 | `win::capture::a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive` | Windows only, skipped without a D3D11 device: a blue preview is hidden, the capture gets a single green frame, and the shown preview turns green even though no more frames arrive. A frame that comes before the next picture is due is shown too once no more have come for that long, and not before. |
@@ -333,6 +335,13 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-23, Window Capture where Windows refuses part of what is asked (0x80004002, reported on
+Windows 10): checked by the automated test, with a simulated Windows that refuses each call, and on
+Windows 11, where nothing is refused, by the tests that capture a real window. Not verified: Windows 10
+itself.
+2026-12-23, Windows 11, Intel UHD with Quick Sync, debug build. A hardware encoder that fails before
+its first packet: Quick Sync was shut down on purpose in the test above, and the recording went on
+with Windows' software encoder and was saved. Not verified: a graphics driver that fails by itself.
 2026-12-23, Linux Mint 22.3 in a VirtualBox VM, Flatpak 1.14.6. A Flatpak repository with a test key,
 made from the released bundles: 1.0.0 installed from its new bundle updated to 1.1.0 with
 `flatpak update`; so did 0.9.13, from its original bundle, once the new bundle of 1.0.0 was installed

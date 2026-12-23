@@ -630,6 +630,11 @@ impl Config {
 /// Writes `path` through a new file next to it, so a crash or a full disk midway leaves the old
 /// contents rather than a cut-short file (which would load as the defaults).
 fn write_replacing(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    // Through a link (settings kept with dotfiles, say), the file it points to is the one
+    // replaced: renaming over the link would leave a plain file in its place.
+    let linked = fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink());
+    let target = linked.then(|| fs::canonicalize(path).ok()).flatten();
+    let path = target.as_deref().unwrap_or(path);
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -1127,6 +1132,23 @@ mod tests {
         }
         #[cfg(unix)]
         assert!(fs::symlink_metadata(dir.join("file-alias.json")).unwrap().file_type().is_symlink(), "a file alias is kept intact");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_through_a_linked_settings_file_keeps_the_link() {
+        let dir = std::env::temp_dir().join(format!("obs-lite-linked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("dotfiles")).unwrap();
+        let (link, kept) = (dir.join("settings.json"), dir.join("dotfiles").join("obs-lite.json"));
+        fs::write(&kept, br#"{"fps": 30}"#).unwrap();
+        std::os::unix::fs::symlink("dotfiles/obs-lite.json", &link).unwrap();
+        let mut config = Config::load_from(&link);
+        config.fps = 60;
+        config.save_to(&link).unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link became a plain file");
+        assert_eq!(Config::load_from(&kept).fps, 60, "the file linked to has the new settings");
         fs::remove_dir_all(dir).unwrap();
     }
 

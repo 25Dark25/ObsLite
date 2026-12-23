@@ -76,12 +76,17 @@ impl Tray {
         let recording_icon = Icon::from_rgba(rgba.to_vec(), size, size).map_err(|e| e.to_string())?;
         let replay_icon = Icon::from_rgba(translucent(rgba), size, size).map_err(|e| e.to_string())?;
         let idle_icon = Icon::from_rgba(desaturate(rgba), size, size).map_err(|e| e.to_string())?;
-        let icon = TrayIconBuilder::new()
+        // The same id every start: Linux desktops keep the choice to show or hide an icon by it,
+        // and the default one has the process number in it.
+        let builder = TrayIconBuilder::new()
+            .with_id("obs-lite")
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
-            .with_icon(idle_icon.clone())
-            .build()
-            .map_err(|e| e.to_string())?;
+            .with_icon(idle_icon.clone());
+        // The name they list it by (on macOS a title would be drawn next to the icon).
+        #[cfg(target_os = "linux")]
+        let builder = builder.with_title("Obs Lite");
+        let icon = builder.build().map_err(|e| e.to_string())?;
 
         let on_command = std::sync::Arc::new(on_command);
         let repaint = ctx.clone();
@@ -134,7 +139,9 @@ impl Tray {
             (false, _, true) => tr!("Obs Lite · Búfer de repetición", "Obs Lite · Replay Buffer"),
             _ => "Obs Lite",
         };
-        let _ = self.icon.set_tooltip(Some(tooltip));
+        // Linux desktops show the title, the app's name, above this text: idle, it would say it twice.
+        let repeats_title = cfg!(target_os = "linux") && tooltip == "Obs Lite";
+        let _ = self.icon.set_tooltip((!repeats_title).then_some(tooltip));
         let icon = if state.recording {
             &self.recording_icon
         } else if state.replay {
@@ -179,5 +186,30 @@ mod tests {
     #[test]
     fn replay_icon_keeps_color_with_half_alpha() {
         assert_eq!(translucent(&[255, 0, 0, 200, 10, 20, 30, 0]), [255, 0, 0, 100, 10, 20, 30, 0]);
+    }
+
+    /// A desktop's tray keeps its choice for an icon (always shown, hidden) by the icon's `Id`,
+    /// and lists it by its `Title`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_desktop_knows_the_icon_as_the_same_one_every_start() {
+        use ashpd::zbus;
+        // Without a session bus there is no tray.
+        let Ok(mut tray) = Tray::new(&egui::Context::default(), &[255; 16], 2, |_| {}) else { return };
+        tray.update(TrayState { recording: false, paused: false, replay: false, saving: false, can_pause: false, can_save_replay: false, language: crate::i18n::Language::English });
+        let (id, title, hover) = pollster::block_on(async {
+            let bus = zbus::Connection::session().await.unwrap();
+            let names = zbus::fdo::DBusProxy::new(&bus).await.unwrap().list_names().await.unwrap();
+            let prefix = format!("org.kde.StatusNotifierItem-{}-", std::process::id());
+            let name = names.iter().find(|name| name.starts_with(&prefix)).expect("the tray's bus name").to_string();
+            let item = zbus::Proxy::new(&bus, name, "/StatusNotifierItem", "org.kde.StatusNotifierItem").await.unwrap();
+            type ToolTip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
+            let hover = item.get_property::<ToolTip>("ToolTip").await.unwrap();
+            (item.get_property::<String>("Id").await.unwrap(), item.get_property::<String>("Title").await.unwrap(), (hover.2, hover.3))
+        });
+        drop(tray);
+        assert_eq!((id.as_str(), title.as_str()), ("obs-lite", "Obs Lite"));
+        // The name once when idle, not again as the hover text's second line.
+        assert_eq!(hover, ("Obs Lite".to_string(), String::new()));
     }
 }
