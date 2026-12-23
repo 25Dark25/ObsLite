@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before. *Settings › General* turns it off. Not under Wayland, which lets only the window in use
   copy.
 - *Open*, next to *Show in folder*, once a recording, a replay or a screenshot is saved.
+- *Vertical Region 9:16…*, in the options of the source, for TikTok, Shorts or Reels: a frame as tall
+  as the source follows the mouse and a click places it; a drag draws a smaller one, always 9:16.
+  Thanks to @HusnvUcil for asking (#426).
 
 ### Changed
 

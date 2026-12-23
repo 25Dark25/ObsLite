@@ -161,8 +161,9 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
   Obs Lite then uses about a third less CPU while the window is open.
 - **Sources**: *+ Add Source*, in the dock's title, adds a display, a window, the sound of one
   application or a webcam. Click a source (or right-click it) for its options: capture the cursor,
-  *Stretch to 16:9* to fill the 16:9 frame with a narrower source, *Select Region…* (with a region
-  selected, Stretch does nothing), or remove the application audio or the webcam.
+  *Stretch to 16:9* to fill the 16:9 frame with a narrower source, *Select Region…* or *Vertical
+  Region 9:16…* (with a region selected, Stretch does nothing), or remove the application audio or
+  the webcam.
 - **Audio Mixer**: each channel has a stereo meter that holds its peaks, a mute button (also while
   recording) and a volume slider in dB: 100 % in the middle, up to +12 dB for a quiet source. The
   slider moves only when dragged by its handle, and a double click goes back to 100 %. The
@@ -197,6 +198,9 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
   full screen; windows go through Windows Graphics Capture, and a window that fills its screen alone
   (a game in full screen) is recorded by duplicating that screen.
 - **Region recording**: drag a rectangle on the preview to record only that part.
+- **Vertical 9:16 recording** for TikTok, Shorts or Reels: *Vertical Region 9:16…*, in the options of
+  the source, gives a frame of that shape; click on the preview to place it (608×1080 on a 1080p
+  screen), or drag to draw a smaller one.
 - **Webcam overlay** (picture-in-picture): drag it on the preview to move it, or its corner to
   resize it, also while recording. It stays there for the next start.
 - **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
