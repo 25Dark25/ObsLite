@@ -60,8 +60,8 @@ app)
    They are signed with OpenPGP instead: [check your download](#verifying-a-release), then choose
    *More info* and *Run anyway*.
 3. Press *Start Recording*, or `Ctrl+Alt+R`. By default it records the main display and desktop
-   audio at 60 fps to your *Videos* folder. The microphone is off at first; turn it on in *Settings
-   › Audio*. On Linux, most desktops first ask which screen or window to share.
+   audio at 60 fps to your *Videos* folder. The microphone is off at first; turn it on with its
+   switch in the *Audio Mixer*. On Linux, most desktops first ask which screen or window to share.
 
 ## Requirements
 
@@ -159,14 +159,14 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
 - **Preview** on top, with a red frame while recording, yellow while paused. Right-click it to take a screenshot, or untick *Enable Preview* to stop
   drawing it: with something moving on the screen, Obs Lite then uses about a third less CPU while
   the window is open.
-- **Sources**: *+ Add Source* adds a display, a window, the sound of one application or a webcam.
+- **Sources**: *+ Add Source*, in the dock's title, adds a display, a window, the sound of one application or a webcam.
   Click a source (or right-click it) for its options: capture the cursor, *Stretch to 16:9* to fill
   the 16:9 frame with a narrower source, *Select Region…* (with a region selected, Stretch does
   nothing), or remove the application audio or the webcam.
 - **Audio Mixer**: each channel has a stereo meter that holds its peaks, a mute button (also while
   recording) and a volume slider in dB: 100 % in the middle, up to +12 dB for a quiet source. The
   slider moves only when dragged by its handle, and a double click goes back to 100 %. The
-  microphone is off at first: *Turn on*, next to *Mic/Aux*, records it too.
+  microphone is off at first: its switch turns it on, and off again.
 - **Controls**: *Start Recording*, in blue; while recording, *Stop* with the elapsed time and a
   pause button. Below, the replay buffer's switch (with a *Save Replay* button while it runs),
   *Screenshot*, *Recordings* (opens their folder) and *Settings*. Closing Obs Lite while it records
@@ -217,7 +217,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
   its child processes), e.g. a game without Discord, as its own mixer channel. Desktop audio then
   leaves that application out, so it is heard once.
 - **Separate audio tracks** for editing (*Settings › Output*, off by default): each source on its
-  own track at its volume (Desktop Audio, Mic/Aux, then the application), and the mix as the last
+  own track at its volume (Desktop Audio, Microphone, then the application), and the mix as the last
   track, which is what players play. Each extra track is another AAC encoder (192 kbps).
 - **Microphone noise suppression** with RNNoise, like OBS's filter.
 
@@ -239,7 +239,7 @@ Same layout as OBS Studio and its dark *Yami* palette, with OBS's wording, in th
 ### Around it
 
 - **Global hotkeys** for start/stop (`Ctrl+Alt+R`), pause/resume (`Ctrl+Alt+P`), the replay buffer,
-  saving a replay, screenshot, muting Mic/Aux and push-to-talk (Mic/Aux heard only while the hotkey
+  saving a replay, screenshot, muting the microphone and push-to-talk (heard only while the hotkey
   is held; on Windows it can be Ctrl, Alt, Shift or Caps Lock alone). They work from any
   application, and each can have a second combination.
 - **Hidden from capture** (Windows): like OBS's option, the Obs Lite window never appears in
@@ -273,8 +273,8 @@ The same interface and recordings, with what Linux desktops allow:
   preview's while not recording.
 - **Global hotkeys** go through the desktop, which keeps them: Obs Lite proposes its combinations
   and GNOME asks to confirm them; they can be changed in the system's keyboard settings.
-  Push-to-talk needs a desktop that tells when a shortcut is let go; otherwise Mic/Aux stays on
-  after the first press.
+  Push-to-talk needs a desktop that tells when a shortcut is let go; otherwise the
+  microphone stays on after the first press.
 - **Webcam**: the desktop asks for permission the first time a camera is chosen.
 - **Encoding** with GStreamer: VA-API (Intel/AMD) or NVENC if the GPU has them, otherwise x264.
   With VA-API the desktop's frames go to the encoder without leaving the GPU, the region and the

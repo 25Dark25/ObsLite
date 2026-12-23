@@ -251,7 +251,7 @@ type LastEvent = (Duration, bool, Instant);
 /// Whether an event of shortcut `id` at `time`, which comes `now`, is newer than the last one
 /// passed on for it, and so is passed on. Presses and releases come in two streams, and a quick
 /// tap can have both waiting at once, in either order: a release overtaken by its press would keep
-/// Mic/Aux on. So for push-to-talk a release wins a tie, but only with a press that comes right
+/// the microphone on. So for push-to-talk a release wins a tie, but only with a press that comes right
 /// after it: KDE Plasma gives every event the time 0, and Hyprland whole seconds.
 fn in_order(last: &mut HashMap<String, LastEvent>, id: &str, time: Duration, down: bool, now: Instant) -> bool {
     const TOGETHER: Duration = Duration::from_millis(30);
@@ -308,7 +308,7 @@ async fn listen(state: &State, generation: u64, shortcuts: &[NewShortcut], propo
     }
     let pressed = portal.receive_activated().await?.map(|event| Event::Key(event.shortcut_id().to_owned(), event.timestamp(), true));
     let released = portal.receive_deactivated().await?.map(|event| Event::Key(event.shortcut_id().to_owned(), event.timestamp(), false));
-    // A portal that ends says nothing on the streams above: they would wait for ever, with Mic/Aux
+    // A portal that ends says nothing on the streams above: they would wait for ever, with the microphone
     // silent if it was push-to-talk's.
     let restarted = portal.receive_owner_changed().await?.map(|_| Event::End(End::PortalRestarted));
     let closed = super::portal::closed_signal(portal.connection(), &session).await?.map(|_| Event::End(End::Closed));

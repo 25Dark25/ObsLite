@@ -202,7 +202,7 @@ pub struct Hotkeys {
     pub pause: Option<String>,
     pub screenshot: Option<String>,
     pub mute_mic: Option<String>,
-    /// Held down, Mic/Aux is heard; while one is set, Mic/Aux is silent otherwise.
+    /// Held down, the microphone is heard; while one is set, it is silent otherwise.
     pub push_to_talk: Option<String>,
     pub replay: Option<String>,
     pub save_replay: Option<String>,
