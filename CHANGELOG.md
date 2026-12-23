@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Controls dock puts first what is used most: *Start Recording* is large and blue, and while
+  recording *Stop* shows the time, which was small in the status bar. The replay buffer is a
+  switch, and *Screenshot* and *Recordings*, only in the *File* menu before, have a button next to
+  *Settings*. *Exit* is in the *File* menu, no longer next to them.
+- The preview has a red frame while recording, yellow while paused.
 - The message of a saved file gives its name; its folder, which often left no room for the name,
   shows with the pointer on it. Links and error messages are lighter, to read better.
 
