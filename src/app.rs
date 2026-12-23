@@ -2495,6 +2495,8 @@ impl App {
         let dt = self.meter_last.elapsed().as_secs_f32().clamp(0.0, 0.1);
         self.meter_last = Instant::now();
         let mut any = false;
+        let mut turn_mic_on = false;
+        let session_active = self.is_session_active();
         for i in 0..3 {
             // Waiting for the push-to-talk hotkey: shown and mixed as muted, but the mute button
             // keeps saying what it was set to.
@@ -2505,8 +2507,10 @@ impl App {
                 1 => ("Mic/Aux".to_owned(), &mut c.mic_volume, &mut c.mic_muted, &self.mic),
                 _ => (app_label.clone(), &mut c.app_volume, &mut c.app_muted, &self.app_audio),
             };
-            // Disabled devices are not shown, as in OBS.
+            // Disabled devices are not shown, as in OBS, except Mic/Aux: it is off until turned on,
+            // and a recording without a voice is only noticed at the end.
             let Some(input) = input else {
+                turn_mic_on |= i == 1 && mic_off_row(ui, session_active);
                 self.meters[i] = 0.0;
                 self.meter_db[i] = [-60.0; 2];
                 self.meter_peak_db[i] = [-60.0; 2];
@@ -2586,6 +2590,10 @@ impl App {
         }
         if !any {
             ui.label(RichText::new(tr!("No hay dispositivos de audio activos.\nActívalos en Ajustes › Audio.", "No active audio devices.\nEnable them in Settings › Audio.")).color(TEXT_MUTED));
+        }
+        if turn_mic_on {
+            self.config.mic = true;
+            self.restart_input(InputKind::Microphone);
         }
     }
 
@@ -3924,6 +3932,25 @@ fn icon_button(ui: &mut egui::Ui, icon: Icon, size: f32, enabled: bool, checked:
 }
 
 /// Speaker button that turns red with a cross when muted.
+/// Mic/Aux in the mixer while it is off: one line, with a button that turns it on. Returns whether
+/// it was pressed. A recording or the replay buffer keeps the sounds it started with.
+fn mic_off_row(ui: &mut egui::Ui, session_active: bool) -> bool {
+    let mut pressed = false;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Mic/Aux").color(TEXT_MUTED));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let button = ui.add_enabled(!session_active, Button::new(tr!("Activar", "Turn on")));
+            pressed = button
+                .on_hover_text(tr!("Graba también el micrófono. Se cambia en Ajustes › Audio.", "Records the microphone too. Change it in Settings › Audio."))
+                .on_disabled_hover_text(tr!("Detén la grabación y el búfer de repetición primero.", "Stop the recording and the replay buffer first."))
+                .clicked();
+            ui.label(RichText::new(tr!("Desactivado", "Off")).color(TEXT_MUTED));
+        });
+    });
+    ui.add_space(8.0);
+    pressed
+}
+
 fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
     let response = ui.add(
         Button::new("")
@@ -6560,6 +6587,39 @@ mod tests {
         }
         std::fs::remove_file(&file).unwrap();
         assert!(app.status.is_some_and(|s| s.error));
+    }
+
+    #[test]
+    fn the_microphone_is_turned_on_from_the_mixer() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            let ctx = egui::Context::default();
+            let turn_on = tr!("Activar", "Turn on");
+            let texts = |app: &mut App, width: f32| {
+                let shapes = dialog_shapes(&ctx, |ctx| {
+                    egui::Area::new(egui::Id::unique("mixer")).fixed_pos(egui::Pos2::ZERO).show(ctx, |ui| {
+                        ui.set_width(width);
+                        app.mixer_channels(ui);
+                    });
+                });
+                let texts = shapes.iter().filter_map(|s| match s {
+                    egui::Shape::Text(t) => Some((t.galley.text().to_owned(), s.visual_bounding_rect())),
+                    _ => None,
+                });
+                texts.collect::<Vec<_>>()
+            };
+            let mut app = test_app();
+            // The dock's width in the smallest window (900 points), less its margins.
+            let drawn = texts(&mut app, 370.0);
+            let rect = |text: &str| drawn.iter().find(|(t, _)| t == text).unwrap_or_else(|| panic!("{language:?}: {text} not drawn")).1;
+            let (name, off, button) = (rect("Mic/Aux"), rect(tr!("Desactivado", "Off")), rect(turn_on));
+            assert!(name.max.x < off.min.x && off.max.x < button.min.x && button.max.x <= 370.0, "{language:?}: the texts overlap");
+            // On, it is a channel like the others.
+            app.mic = Some(Input::idle(InputKind::Microphone));
+            assert!(!texts(&mut app, 370.0).iter().any(|(t, _)| t == turn_on), "{language:?}: still offered");
+        }
+        i18n::set(Language::Spanish);
     }
 
     #[test]

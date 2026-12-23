@@ -99,6 +99,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Desktop Audio", "桌面音訊"),
     ("Unmute", "取消靜音"),
     ("Mute", "靜音"),
+    ("Turn on", "開啟"),
+    ("Off", "已關閉"),
+    ("Records the microphone too. Change it in Settings › Audio.", "同時錄製麥克風。可在「設定 › 音訊」中變更。"),
     ("Mix at its limit: lower a volume", "混音已達上限：請調低某個音量"),
     (
         "The channels add up to more than the maximum. To keep it from distorting, the recording lowers the volume at those moments.",

@@ -105,6 +105,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Desktop Audio", "Audio du bureau"),
     ("Unmute", "Rétablir le son"),
     ("Mute", "Couper le son"),
+    ("Turn on", "Activer"),
+    ("Off", "Désactivé"),
+    ("Records the microphone too. Change it in Settings › Audio.", "Enregistre aussi le micro. Modifiable dans Paramètres › Audio."),
     ("Mix at its limit: lower a volume", "Mixage à la limite : baissez un volume"),
     (
         "The channels add up to more than the maximum. To keep it from distorting, the recording lowers the volume at those moments.",

@@ -102,6 +102,9 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Desktop Audio", "デスクトップ音声"),
     ("Unmute", "ミュート解除"),
     ("Mute", "ミュート"),
+    ("Turn on", "オンにする"),
+    ("Off", "オフ"),
+    ("Records the microphone too. Change it in Settings › Audio.", "マイクも録音します。設定 › 音声で変更できます。"),
     ("Mix at its limit: lower a volume", "ミックスが上限です: 音量を下げてください"),
     (
         "The channels add up to more than the maximum. To keep it from distorting, the recording lowers the volume at those moments.",
