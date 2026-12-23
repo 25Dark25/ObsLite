@@ -306,9 +306,10 @@ impl Encoder {
             }
         };
         let h264 = Com(h264);
+        let (gpu, bitrate) = (Com(device.clone()), s.bitrate);
         spawn(&mut threads, "video-encoder", Box::new({
             let inner = inner.clone();
-            move || encode_video(&inner, h264)
+            move || encode_video(&inner, h264, &gpu, bitrate)
         }))?;
         spawn(&mut threads, "video-frames", Box::new({
             let inner = inner.clone();
@@ -679,23 +680,44 @@ fn next_frame(inner: &Inner) -> Option<(u64, usize)> {
     }
 }
 
-/// Feeds queued frames to the hardware encoder and passes its packets on.
-fn encode_video(inner: &Inner, h264: Com<H264>) {
+/// The video-encoder thread. A hardware encoder can start and then fail at its first frames (a
+/// graphics driver that says it can encode and cannot): nothing is recorded yet, so Windows'
+/// software encoder goes on in its place.
+fn encode_video(inner: &Inner, h264: Com<H264>, device: &Com<ID3D11Device>, bitrate: u32) {
     let h264 = h264.0;
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     // Time starts now, so encoder start-up is not counted as lag.
     inner.clock.restart();
     inner.started.store(true, Ordering::Release);
+    let Err(failed) = feed(inner, &h264) else { return };
+    let software = if failed.recorded { None } else { h264.software_instead(&device.0, inner.fps as u32, bitrate) };
+    // Shut down first: a failed one could hold on to the frames.
+    drop(h264);
+    let failed = match software {
+        Some(software) => feed(inner, &software).err(),
+        None => Some(failed),
+    };
+    if let Some(failed) = failed {
+        inner.output.lock().unwrap().record_error(failed.error);
+    }
+}
+
+/// Why an encoder stopped before it was told to.
+struct Failed {
+    error: String,
+    /// Whether it had encoded anything: another encoder could not go on with the same file.
+    recorded: bool,
+}
+
+/// Feeds queued frames to the encoder and passes its packets on, until the end of the recording.
+fn feed(inner: &Inner, h264: &H264) -> Result<(), Failed> {
     let fps = inner.fps as i64;
     let mut draining = false;
+    let mut recorded = false;
     loop {
-        let event = match h264.next_event() {
-            Ok(event) => event,
-            Err(e) => {
-                inner.output.lock().unwrap().record_error(e.to_string());
-                break;
-            }
-        };
+        // The encoder would not ask again after an error: stop, keeping what was encoded.
+        let failed = |e: windows::core::Error| Failed { error: e.to_string(), recorded };
+        let event = h264.next_event().map_err(failed)?;
         match event {
             VideoEvent::NeedInput if !draining => match next_frame(inner) {
                 Some((n, slot)) => {
@@ -703,30 +725,26 @@ fn encode_video(inner: &Inner, h264: Com<H264>) {
                         h264.force_keyframe();
                     }
                     let texture = inner.canvas.converter.0.texture(slot);
-                    // The encoder would not ask again: stop, keeping what was encoded.
-                    if let Err(e) = h264.push(texture, n as i64 * TICKS_PER_SECOND / fps, TICKS_PER_SECOND / fps) {
-                        inner.output.lock().unwrap().record_error(e.to_string());
-                        break;
-                    }
+                    h264.push(texture, n as i64 * TICKS_PER_SECOND / fps, TICKS_PER_SECOND / fps).map_err(failed)?;
                     inner.encoded.fetch_add(1, Ordering::Relaxed);
                 }
                 None => {
                     draining = true;
                     if h264.drain().is_err() {
-                        break;
+                        return Ok(());
                     }
                 }
             },
             VideoEvent::HaveOutput => match h264.pull() {
-                Ok(Some(packet)) => inner.output.lock().unwrap().video(packet, || h264.format()),
+                Ok(Some(packet)) => {
+                    recorded = true;
+                    inner.output.lock().unwrap().video(packet, || h264.format());
+                }
                 Ok(None) => {}
                 // Asking again would fail the same way, forever on the software encoder.
-                Err(e) => {
-                    inner.output.lock().unwrap().record_error(e.to_string());
-                    break;
-                }
+                Err(e) => return Err(failed(e)),
             },
-            VideoEvent::Drained => break,
+            VideoEvent::Drained => return Ok(()),
             _ => {}
         }
     }
@@ -926,6 +944,59 @@ mod tests {
         assert_eq!(rect(fit((1280, 1440), canvas)), (320, 0, 960, 720), "taller: bands at the sides");
         assert_eq!(rect(fit((640, 360), canvas)), (320, 180, 960, 540), "smaller: centred, not enlarged");
         assert_eq!(rect(fit((1600, 500), canvas)), (0, 160, 1280, 560), "wider than the canvas only: 1280 × 400");
+    }
+
+    /// A hardware encoder that starts and then fails before its first packet: the recording goes on
+    /// with Windows' software encoder. Needs a GPU with a hardware H.264 encoder:
+    /// `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn a_hardware_encoder_that_fails_at_once_gives_way_to_the_software_one() {
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+        use windows::Win32::Graphics::Direct3D11::{D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice};
+        const SIZE: (u32, u32) = (640, 360);
+        let _alone = crate::win::mf::tests::HARDWARE.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let _media = Media::start().unwrap();
+        let mut device = None;
+        let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, Default::default(), flags, None, D3D11_SDK_VERSION, Some(&mut device), None, None) }.unwrap();
+        let device = device.unwrap();
+        let h264 = H264::new(&device, SIZE, 30, 2_000_000).unwrap();
+        if !h264.break_it() {
+            return eprintln!("skipped, no hardware H.264 encoder");
+        }
+        let output = Arc::new(Mutex::new(Outputs::default()));
+        let path = std::env::temp_dir().join(format!("obs-lite-test-fallback-{}.mp4", std::process::id()));
+        output.lock().unwrap().start_file(path.clone());
+        let inner = Arc::new(Inner {
+            canvas: create_canvas(&device, SIZE, SIZE).unwrap(),
+            clock: Arc::new(Clock::new()),
+            started: Arc::default(),
+            encoded: AtomicU64::new(0),
+            lagged: AtomicU64::new(0),
+            stop: AtomicBool::new(false),
+            fps: 30,
+            queue: Mutex::new(FrameQueue::default()),
+            queued: Condvar::new(),
+            output: output.clone(),
+        });
+        inner.canvas.ready.store(true, Ordering::Release);
+        let (h264, gpu) = (Com(h264), Com(device));
+        thread::scope(|s| {
+            s.spawn(|| encode_video(&inner, h264, &gpu, 2_000_000));
+            s.spawn(|| produce_frames(&inner));
+            thread::sleep(Duration::from_secs(1));
+            inner.stop.store(true, Ordering::Release);
+        });
+        assert_eq!(output.lock().unwrap().encoder_error(), None);
+        let saved = output.lock().unwrap().take_file().unwrap().finish();
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(saved, Ok(path));
+        assert!(size > 1000, "{size} bytes");
+        let encoded = inner.encoded.load(Ordering::Relaxed);
+        assert!(encoded >= 15, "only {encoded} frames of the second were encoded");
     }
 
     #[test]

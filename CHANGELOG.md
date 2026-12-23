@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A graphics card whose video encoder starts and then fails at its first frames no longer ruins the
+  recording: Windows' software encoder takes over, as it already did when the graphics card's could
+  not start.
+
 ## [1.1.0] - 2026-12-23
 
 A new look for the whole window, with what is used most first, and vertical recording.

@@ -408,6 +408,20 @@ impl H264 {
         Err(last_error)
     }
 
+    /// Makes a hardware encoder fail as soon as it is asked for anything.
+    #[cfg(test)]
+    pub fn break_it(&self) -> bool {
+        self.events.is_some() && unsafe { self._activated.0.ShutdownObject() }.is_ok()
+    }
+
+    /// Windows' software encoder in place of `self`, a hardware one that started and then failed at
+    /// its first frames; `None` if `self` is a software one already, or none starts.
+    pub fn software_instead(&self, device: &ID3D11Device, fps: u32, bitrate: u32) -> Option<Self> {
+        self.events.as_ref()?;
+        let encoders = unsafe { software_encoders() }.ok()?;
+        encoders.iter().find_map(|activate| unsafe { Self::open(device, activate, false, self.size, fps, bitrate) }.ok())
+    }
+
     unsafe fn open(
         device: &ID3D11Device,
         activate: &IMFActivate,
@@ -1141,7 +1155,7 @@ impl Aac {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
     use windows::Win32::Graphics::Direct3D11::{
@@ -1292,7 +1306,7 @@ mod tests {
     }
 
     /// Held by the tests that use the hardware encoder: one measures its memory, one its list.
-    static HARDWARE: Mutex<()> = Mutex::new(());
+    pub static HARDWARE: Mutex<()> = Mutex::new(());
 
     /// Every recording makes a new D3D device (its capture session's) and a new hardware
     /// encoder on it: once a recording is over, the encoder must let the device go, and with it
