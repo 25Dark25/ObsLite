@@ -44,6 +44,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Screenshot", "截图"),
     ("Close Settings to start.", "请关闭设置后再开始。"),
     ("Screenshot saved to '{}'", "截图已保存到“{}”"),
+    ("Screenshot copied and saved to '{}'", "截图已复制并保存到“{}”"),
+    ("Screenshot not copied ({}), saved to '{}'", "截图未复制（{}），已保存到“{}”"),
     ("Could not save the screenshot: {}", "无法保存截图：{}"),
     (
         "The source is no longer available. Add another one with the + button.",
@@ -254,6 +256,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "无法导出设置：{}"),
     ("Notifications", "通知"),
     ("Show notifications", "显示通知"),
+    ("Screenshots", "截图"),
+    ("Also copy them to the clipboard", "同时复制到剪贴板"),
     ("Enable Preview", "启用预览"),
     ("Preview disabled · right-click to enable it", "预览已禁用 · 右键单击以启用"),
 

@@ -44,6 +44,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Screenshot", "Screenshot"),
     ("Close Settings to start.", "Schließe die Einstellungen, um zu starten."),
     ("Screenshot saved to '{}'", "Screenshot gespeichert unter „{}“"),
+    ("Screenshot copied and saved to '{}'", "Screenshot kopiert und gespeichert unter „{}“"),
+    ("Screenshot not copied ({}), saved to '{}'", "Screenshot nicht kopiert ({}), gespeichert unter „{}“"),
     ("Could not save the screenshot: {}", "Der Screenshot konnte nicht gespeichert werden: {}"),
     (
         "The source is no longer available. Add another one with the + button.",
@@ -272,6 +274,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "Die Einstellungen konnten nicht exportiert werden: {}"),
     ("Notifications", "Benachrichtigungen"),
     ("Show notifications", "Benachrichtigungen anzeigen"),
+    ("Screenshots", "Screenshots"),
+    ("Also copy them to the clipboard", "Auch in die Zwischenablage kopieren"),
     ("Enable Preview", "Vorschau aktivieren"),
     ("Preview disabled · right-click to enable it", "Vorschau deaktiviert · Rechtsklick zum Aktivieren"),
 

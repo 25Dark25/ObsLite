@@ -290,6 +290,7 @@ cargo test --locked
 | `app::closing_the_window_while_recording_asks_first` | Windows only: closing the window while recording is called off and opens the question, each time; not when nothing is recorded, only the replay buffer runs or Exit was chosen in it; a recording that stops meanwhile takes the question away. |
 | `app::the_exit_dialog_fits_in_every_language` | In every language, nothing in the question asked when closing during a recording starts left of its title or ends beyond the dialog's maximum width (440 points). |
 | `app::the_microphone_is_turned_on_from_the_mixer` | In every language, with Mic/Aux off the mixer draws its name, *Off* and *Turn on* side by side within the dock of the smallest window, without overlap; once it is on, the button is gone. |
+| `app::a_saved_screenshot_says_whether_it_was_copied` | The message of a saved screenshot says whether it was copied to the clipboard and, if it could not be, why; the link to the file is there in every case. |
 | `app::settings_page_names_and_the_general_heading_are_translated` | The Settings dialog rendered in Russian contains the translated General button, General heading and Audio button, with neither hardcoded label left. The existing table-completeness and dialog-width tests check every language. |
 | `app::the_settings_dialog_keeps_its_width_on_every_page_in_every_language` | In every language, with the system's font (Segoe UI on Windows), the Settings dialog is as wide on every page as on General, also while a hotkey row or a second combination being added waits for a key, and no text in it is cut short. |
 | `app::the_preview_keeps_one_size_and_is_drawn_pixel_for_pixel` | For 1920×1080, 2560×1440, 1366×768 and 1280×1024 sources at screen scales 1, 1.25 and 1.5 in preview areas 300 to 700 points high: the width asked for the preview is the same once its picture comes, the picture fits the area, and one as wide as asked is drawn pixel for pixel on whole pixels; a source smaller than the preview is scaled up to fill it. With the shape taken from the picture first (as before), it fails. |
@@ -338,6 +339,11 @@ without gaps. Not verified by hand: Linux and macOS (automated tests and clippy 
 the microphone off, its line shows below Desktop Audio; *Turn on* is greyed out while recording and
 works once it stops: the channel appears with its meter moving, and the settings file has the
 microphone on. Not verified by hand: Linux and macOS (automated tests and clippy only).
+
+2026-12-23, Windows 11, 1920x1080, debug build. Copying screenshots: *File › Take Screenshot*
+saved the PNG, said "Captura copiada y guardada en …", and the clipboard had a 1920x1080 picture
+with the same pixels as the file (compared after decoding both). No new library: `arboard` was
+already built in for the text fields. Not verified by hand: X11 and macOS (clippy only there).
 
 2026-12-21, a chosen audio device plugged in or out between recordings (Windows, Linux, macOS):
 starting a recording or the replay buffer lists the devices again when a device is chosen in

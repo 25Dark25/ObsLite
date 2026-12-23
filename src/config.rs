@@ -336,6 +336,8 @@ pub struct Config {
     pub minimize_to_tray: bool,
     /// A desktop notification when a recording, a replay or a screenshot has been saved, or failed.
     pub notifications: bool,
+    /// A screenshot also goes to the clipboard (see `capture::can_copy_pictures`).
+    pub copy_screenshots: bool,
     /// Show the capture in the preview; off, no preview pictures are made, as when minimized.
     pub preview: bool,
     /// Preview pictures a second: more is smoother and uses more CPU. Recordings are not affected.
@@ -405,6 +407,7 @@ impl Default for Config {
             hide_from_capture: true,
             minimize_to_tray: false,
             notifications: false,
+            copy_screenshots: true,
             preview: true,
             preview_fps: 5,
             check_updates: true,

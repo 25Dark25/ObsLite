@@ -249,6 +249,21 @@ pub fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -
     result
 }
 
+/// Whether pictures can be put on the clipboard: Wayland lets only the window in use do so, and a
+/// screenshot is mostly taken with a hotkey from another one.
+pub fn can_copy_pictures() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::platform::x11::session();
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
+/// Puts an RGBA image on the clipboard.
+pub fn copy_picture(width: u32, height: u32, rgba: Vec<u8>) -> Result<(), String> {
+    let image = arboard::ImageData { width: width as usize, height: height as usize, bytes: rgba.into() };
+    arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_image(image)).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

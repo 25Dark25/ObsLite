@@ -9,7 +9,7 @@ mod gpu;
 pub mod hotkeys;
 mod portal;
 pub mod sys;
-mod x11;
+pub mod x11;
 
 use crate::i18n::tr;
 

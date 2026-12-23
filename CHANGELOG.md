@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Audio Mixer shows *Mic/Aux* while the microphone is off, with a button that turns it on. It
   was off by default and nowhere to be seen, so a recording could end up without a voice; it could
   only be turned on in *Settings › Audio*.
+- A screenshot also goes to the clipboard, to paste it into a chat or an e-mail, and is saved as
+  before. *Settings › General › Screenshots* turns it off. Not under Wayland, which lets only the
+  window in use copy.
 
 ## [1.0.0] - 2026-12-23
 
