@@ -419,9 +419,10 @@ verified: GNOME Software, KDE Discover and Mint's Update Manager.
 2026-12-24, from Obs Lite to Tinycorder, on GitHub's runners. Windows: Obs Lite 1.2.0, installed from
 its release with a desktop shortcut, updated to this build: one entry in *Installed apps*, both
 shortcuts with the new name and none with the former one, `obs-lite.exe` still there as the new
-program, also after one more update, and nothing left once uninstalled. Linux: Obs Lite 1.2.0 from a
-repository with a test key was replaced by `flatpak update`, and the new application reads the
-settings of the former one. On Windows 11, starting the `obs-lite.exe` left at the former path opened
+program, also after one more update, and nothing left once uninstalled. Linux: Obs Lite 1.2.0,
+installed from its released bundle and pointed at a test repository, was replaced by `flatpak
+update`, and the new application reads the settings of the former one. macOS: the install script
+puts Tinycorder in place of the former application. On Windows 11, starting the `obs-lite.exe` left at the former path opened
 Tinycorder and closed itself. Not verified: GNOME Software, KDE Discover and Mint's Update Manager.
 
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Vertical region:
@@ -2423,3 +2424,19 @@ draws the pointer into the duplicated picture and says that there is no separate
 
 Not verified: Windows 10 (where Windows shows its yellow border around the screen during the drag),
 HDR, a second screen and other graphics cards.
+
+2026-12-24, release 1.3.0, Windows 11 (the release build of that branch), same PC as release 1.2.0,
+encoding on its Intel GPU (Quick Sync), against the published 1.2.0:
+
+| Step | Result |
+|---|---|
+| Self-test 6 s 1080p60, 2 runs each alternating with 1.2.0 | Quick Sync, 0 lagged in every run; 1.2.0 257 and 322 frames encoded, 1.3.0 322 and 319 (the first run of a series gives fewer frames, as before) |
+| Self-test 6 s with pause, 720p, `replay`, `preview` and `shot` | 327 frames, 0 lagged; replay saved; 27 preview pictures, the last 640×360; a screenshot |
+| Everything changed since 1.2.0 read again | Two faults, both of the new name and fixed before this release: the macOS install script looked for the source under a folder name it does not have, and the settings of Obs Lite were not brought if another program held their file at the first start |
+| Executable | 8,112,128 bytes (1.2.0 as published: 8,679,936) |
+| Automated tests and clippy | 312 passed (seven ignored) on Windows; clippy clean for the three systems |
+
+Not verified for this release: Windows 10, other graphics cards, a second screen or other display
+scales, Linux and macOS outside CI, *Update now* from 1.2.0 and `flatpak update` from the published
+repository (both only possible once 1.3.0 is published; the installer and a test repository were
+checked, see above).

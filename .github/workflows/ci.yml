@@ -184,7 +184,12 @@ jobs:
           TINYCORDER_SOURCE: ${{ github.workspace }}
         run: |
           /bin/dash -n packaging/macos/install.sh
+          # The app with the former name, which the script removes.
+          former="/Applications/Obs Lite.app"
+          mkdir -p "$former/Contents"
+          sed 's/<string>io.github.25Dark25.Tinycorder</<string>io.github.25Dark25.ObsLite</' packaging/macos/Info.plist > "$former/Contents/Info.plist"
           sh packaging/macos/install.sh
+          [ ! -e "$former" ]
           app="/Applications/Tinycorder.app"
           [ -s "$app/Contents/Resources/tinycorder.icns" ]
           codesign --verify --strict "$app"
