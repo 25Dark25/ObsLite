@@ -15,7 +15,7 @@ DATE=$(echo "$release" | sed -n 2p)
 
 # Prints "size-in-MB sha256" of the release file ending in $1, or fails.
 asset() {
-  line=$(echo "$release" | grep "^obs-lite-$VERSION-$1 ") || { echo "missing release file: $1" >&2; exit 1; }
+  line=$(echo "$release" | grep "^tinycorder-$VERSION-$1 ") || { echo "missing release file: $1" >&2; exit 1; }
   echo "$line" | awk '{ if ($3 == "") exit 1; printf "%.1f %s\n", $2 / 1048576, $3 }' \
     || { echo "no SHA-256 for $1" >&2; exit 1; }
 }

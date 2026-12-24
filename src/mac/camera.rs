@@ -48,8 +48,8 @@ fn access(shared: &CameraShared) -> Result<(), String> {
     super::media_access(
         video,
         tr!(
-            "Obs Lite no tiene acceso a la cámara: actívalo en Ajustes del Sistema > Privacidad y seguridad > Cámara",
-            "Obs Lite has no access to the camera: turn it on in System Settings > Privacy & Security > Camera"
+            "Tinycorder no tiene acceso a la cámara: actívalo en Ajustes del Sistema > Privacidad y seguridad > Cámara",
+            "Tinycorder has no access to the camera: turn it on in System Settings > Privacy & Security > Camera"
         ),
         || shared.stopped(),
     )
@@ -65,7 +65,7 @@ type OnFrame = Box<dyn Fn(Picture) + Send + Sync>;
 define_class!(
     /// Receives the camera's pictures.
     #[unsafe(super(NSObject))]
-    #[name = "ObsLiteCameraOutput"]
+    #[name = "TinycorderCameraOutput"]
     #[ivars = OnFrame]
     struct Output;
 
@@ -171,7 +171,7 @@ pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egu
     let receiver = Output::new(Box::new(move |picture| {
         let _ = tx.try_send(picture);
     }));
-    let queue = DispatchQueue::new("io.github.25dark25.obslite.camera", None);
+    let queue = DispatchQueue::new("io.github.25dark25.tinycorder.camera", None);
     unsafe {
         output.setSampleBufferDelegate_queue(Some(ProtocolObject::from_ref(&*receiver)), Some(&queue));
         if !session.canAddOutput(&output) {

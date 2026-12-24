@@ -1,18 +1,18 @@
-# Contributing to Obs Lite
+# Contributing to Tinycorder
 
-Thanks for helping. I maintain Obs Lite on my own, on a best-effort basis, so answers can take a
+Thanks for helping. I maintain Tinycorder on my own, on a best-effort basis, so answers can take a
 few days.
 
 ## Reporting a bug
 
 Open an issue with the *Bug report* form. The version, the system, how it was installed and the
-steps that make it happen save a lot of back-and-forth. *Report a bug* at the bottom of Obs Lite's
+steps that make it happen save a lot of back-and-forth. *Report a bug* at the bottom of Tinycorder's
 Settings opens the form with the version, the system and how it was installed already filled in. Security problems go privately through
 [SECURITY.md](SECURITY.md), never in a public issue.
 
 ## Proposing a feature
 
-Obs Lite's purpose is to record the screen with as little CPU, memory and disk as possible, so
+Tinycorder's purpose is to record the screen with as little CPU, memory and disk as possible, so
 some features are declined on purpose: streaming, scenes, AV1 and H.265, a virtual camera,
 multistreaming, on-screen overlays and, for now, new interface languages. Small fixes can go
 straight to a pull request. For a new feature, setting or part of the interface, open an issue
@@ -42,8 +42,8 @@ measurements you cannot make.
 - New behaviour comes with a test where it can be tested without a screen or a device, named
   after what it checks. Changes that only a person can check (capture, encoding, the interface)
   say what was tried by hand.
-- Obs Lite is meant to stay light. If a change runs on every frame or audio packet, say so, and
-  if you can, measure CPU and memory while recording, and the size of `obs-lite.exe`, before and
+- Tinycorder is meant to stay light. If a change runs on every frame or audio packet, say so, and
+  if you can, measure CPU and memory while recording, and the size of `tinycorder.exe`, before and
   after. If you cannot, say that too: I measure it before merging.
 - Every text in the interface goes through `tr!` with Spanish and English (if you do not speak
   Spanish, write the English text in both and say so). The other languages are in the tables in
@@ -57,7 +57,7 @@ measurements you cannot make.
 - New dependencies need a good reason, as they add to the size and to what has to be trusted;
   their licenses must be accepted by `deny.toml`.
 
-Code written with an AI assistant is welcome on the same terms (most of Obs Lite was): you have
+Code written with an AI assistant is welcome on the same terms (most of Tinycorder was): you have
 read it, built it and tested it, and you say so in the pull request. If you have not reviewed it
 yourself yet, open the pull request as a draft and mark it ready once you have.
 

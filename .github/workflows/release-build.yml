@@ -80,9 +80,9 @@ jobs:
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory pkg, unsigned | Out-Null
-          Copy-Item target/release/obs-lite.exe, LICENSE, THIRD-PARTY-LICENSES.html pkg
-          Copy-Item target/release/obs-lite.exe unsigned
-          installer/build.ps1 -BinDir pkg -Out "unsigned/obs-lite-$version-windows-x64.msi" -Version $version
+          Copy-Item target/release/tinycorder.exe, LICENSE, THIRD-PARTY-LICENSES.html pkg
+          Copy-Item target/release/tinycorder.exe unsigned
+          installer/build.ps1 -BinDir pkg -Out "unsigned/tinycorder-$version-windows-x64.msi" -Version $version
           Get-ChildItem unsigned | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
           }
@@ -168,9 +168,9 @@ jobs:
           $extracted = New-Item -ItemType Directory msi-content
           $setup = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/a', "`"$($msi[0].FullName)`"", '/qn', "TARGETDIR=`"$($extracted.FullName)`""
           if ($setup.ExitCode) { throw "msiexec /a failed with exit code $($setup.ExitCode)" }
-          $inner = @(Get-ChildItem $extracted -Recurse -Filter obs-lite.exe)
-          if ($inner.Count -ne 1) { throw "expected one obs-lite.exe in the MSI, found $($inner.Count)" }
-          foreach ($file in @(Get-Item files/obs-lite.exe) + $msi + $inner) {
+          $inner = @(Get-ChildItem $extracted -Recurse -Filter tinycorder.exe)
+          if ($inner.Count -ne 1) { throw "expected one tinycorder.exe in the MSI, found $($inner.Count)" }
+          foreach ($file in @(Get-Item files/tinycorder.exe) + $msi + $inner) {
             $sig = Get-AuthenticodeSignature $file.FullName
             "{0}: {1}, {2}, timestamp {3}" -f $file.Name, $sig.Status, $sig.SignerCertificate.Subject, $sig.TimeStamperCertificate.Subject
             $ok = $sig.Status -eq 'Valid' -or ($env:SIGNPATH_POLICY -eq 'test-signing' -and $sig.Status -eq 'UnknownError')
@@ -183,13 +183,15 @@ jobs:
         shell: pwsh
         run: |
           $msi = (Get-ChildItem files/*.msi).Name
-          if ($msi -notmatch '^obs-lite-(.+)-windows-x64\.msi$') { throw "unexpected MSI name $msi" }
+          if ($msi -notmatch '^tinycorder-(.+)-windows-x64\.msi$') { throw "unexpected MSI name $msi" }
           $version = $Matches[1]
           New-Item -ItemType Directory pkg, dist | Out-Null
-          Copy-Item files/obs-lite.exe, licenses/LICENSE, licenses/THIRD-PARTY-LICENSES.html pkg
-          $zip = "dist/obs-lite-$version-portable-windows-x64.zip"
+          Copy-Item files/tinycorder.exe, licenses/LICENSE, licenses/THIRD-PARTY-LICENSES.html pkg
+          $zip = "dist/tinycorder-$version-portable-windows-x64.zip"
           Compress-Archive -Path pkg/* -DestinationPath $zip
           Copy-Item "files/$msi" dist
+          # Versions up to 1.2.0 look for the installer under the application's former name.
+          Copy-Item "files/$msi" "dist/obs-lite-$version-windows-x64.msi"
           Get-ChildItem dist | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
           }
@@ -227,14 +229,14 @@ jobs:
       - name: Build
         run: >-
           flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean
-          --repo=flatpak-repo build-flatpak packaging/flatpak/io.github._25Dark25.ObsLite.yml
+          --repo=flatpak-repo build-flatpak packaging/flatpak/io.github._25Dark25.Tinycorder.yml
       # The bundle names Flathub as the place to get the runtime from.
       - name: Bundle
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           mkdir dist
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-            flatpak-repo "dist/obs-lite-$version-linux-x86_64.flatpak" io.github._25Dark25.ObsLite
+            flatpak-repo "dist/tinycorder-$version-linux-x86_64.flatpak" io.github._25Dark25.Tinycorder
           sha256sum dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -274,7 +276,9 @@ jobs:
           printf '%s\n' "$KEY" | gpg --batch --quiet --import
           unset KEY
           # Fails if the secret holds another key.
-          packaging/flatpak/sign-repo.sh unsigned/*.flatpak "$FLATPAK_KEY" "$FLATPAK_URL" dist
+          curl -sSfL --retry 5 --retry-all-errors -o former.flatpak https://github.com/25Dark25/ObsLite/releases/download/v1.2.0/obs-lite-1.2.0-linux-x86_64.flatpak
+          echo "e1ee63a0a94170fbd7eef4189c46a14ea61b2ac806e35e1948072c2ba46c01f3  former.flatpak" | sha256sum --check
+          packaging/flatpak/sign-repo.sh unsigned/*.flatpak "$FLATPAK_KEY" "$FLATPAK_URL" dist former.flatpak
           sha256sum dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -299,7 +303,7 @@ jobs:
           mkdir dist
           for pair in x86_64-pc-windows-msvc:windows-x64 x86_64-unknown-linux-gnu:linux-x86_64; do
             target=${pair%%:*}
-            name="obs-lite-$version-${pair#*:}.cdx"
+            name="tinycorder-$version-${pair#*:}.cdx"
             cargo cyclonedx --format json --spec-version 1.5 --target "$target" --override-filename "$name"
             mv "$name.json" dist/
           done
@@ -356,10 +360,10 @@ jobs:
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
-          version=$(ls dist/*.msi | sed -n 's/.*obs-lite-\(.*\)-windows-x64\.msi$/\1/p')
-          cp "$BUNDLE" "dist/obs-lite-$version.sigstore.json"
+          version=$(ls dist/*.msi | sed -n 's/.*tinycorder-\(.*\)-windows-x64\.msi$/\1/p')
+          cp "$BUNDLE" "dist/tinycorder-$version.sigstore.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: obs-lite-${{ github.sha }}
+          name: tinycorder-${{ github.sha }}
           path: dist/
           if-no-files-found: error

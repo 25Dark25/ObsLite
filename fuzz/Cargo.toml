@@ -1,5 +1,5 @@
 [package]
-name = "obs-lite-fuzz"
+name = "tinycorder-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2024"
@@ -10,7 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4.13"
 
-# Its own workspace: not part of obs-lite's build.
+# Its own workspace: not part of tinycorder's build.
 [workspace]
 
 [[bin]]

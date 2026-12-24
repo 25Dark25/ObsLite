@@ -111,7 +111,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The base and good plugins (videoconvert, appsrc, videoflip…) are what obs-lite needs at run
+      # The base and good plugins (videoconvert, appsrc, videoflip…) are what tinycorder needs at run
       # time; the tests build real pipelines with them. PipeWire also exercises the camera
       # provider's disconnected-connection regression test, without needing a desktop.
       - name: Install GStreamer
@@ -181,19 +181,19 @@ jobs:
         if: matrix.toolchain == 'stable'
         shell: bash
         env:
-          OBSLITE_SOURCE: ${{ github.workspace }}
+          TINYCORDER_SOURCE: ${{ github.workspace }}
         run: |
           /bin/dash -n packaging/macos/install.sh
           sh packaging/macos/install.sh
-          app="/Applications/Obs Lite.app"
-          [ -s "$app/Contents/Resources/obs-lite.icns" ]
+          app="/Applications/Tinycorder.app"
+          [ -s "$app/Contents/Resources/tinycorder.icns" ]
           codesign --verify --strict "$app"
           codesign -d -r- "$app" 2>/dev/null | grep 'designated => cdhash'
           sh packaging/macos/install.sh | tee second.log
           codesign --verify --strict "$app"
           if grep -q 'asks again' second.log; then exit 1; fi
           status=0
-          perl -e 'alarm 30; exec @ARGV or die "exec: $!"' "$app/Contents/MacOS/obs-lite" --selftest 1 "$RUNNER_TEMP/run.mp4" || status=$?
+          perl -e 'alarm 30; exec @ARGV or die "exec: $!"' "$app/Contents/MacOS/tinycorder" --selftest 1 "$RUNNER_TEMP/run.mp4" || status=$?
           echo "exit status: $status"
           [ "$status" -ne 137 ]
 
@@ -308,15 +308,17 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory pkg | Out-Null
-          Copy-Item target/release/obs-lite.exe, LICENSE pkg
+          Copy-Item target/release/tinycorder.exe, LICENSE pkg
           # The licenses job checks the real file; the installer only needs one to package.
           Set-Content pkg/THIRD-PARTY-LICENSES.html '<p>placeholder</p>'
-          installer/build.ps1 -BinDir pkg -Out obs-lite.msi
-          installer/build.ps1 -BinDir pkg -Out obs-lite-newer.msi -Version 255.0.0
-          wix msi validate obs-lite.msi
+          installer/build.ps1 -BinDir pkg -Out tinycorder.msi
+          installer/build.ps1 -BinDir pkg -Out tinycorder-newer.msi -Version 255.0.0
+          wix msi validate tinycorder.msi
       - name: Install, upgrade and uninstall
         shell: pwsh
-        run: installer/test.ps1 -Msi obs-lite.msi -UpgradeMsi obs-lite-newer.msi
+        run: |
+          curl.exe -sSfL --retry 5 --retry-all-errors -o former.msi https://github.com/25Dark25/ObsLite/releases/download/v1.2.0/obs-lite-1.2.0-windows-x64.msi
+          installer/test.ps1 -Msi tinycorder.msi -UpgradeMsi tinycorder-newer.msi -FormerMsi former.msi
 
   flatpak:
     name: flatpak
@@ -336,28 +338,29 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Validate desktop entry and metainfo
         run: |
-          desktop-file-validate packaging/flatpak/io.github._25Dark25.ObsLite.desktop
-          appstreamcli validate --no-net packaging/flatpak/io.github._25Dark25.ObsLite.metainfo.xml
+          desktop-file-validate packaging/flatpak/io.github._25Dark25.Tinycorder.desktop
+          appstreamcli validate --no-net packaging/flatpak/io.github._25Dark25.Tinycorder.metainfo.xml
       # The Flatpak build has no network; it reads the crates from ./vendor.
       - name: Vendor crates
         run: cargo vendor --locked vendor > /dev/null
       - name: Build
         run: >-
           flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean
-          build-flatpak packaging/flatpak/io.github._25Dark25.ObsLite.yml
-      # What the Flatpak takes once installed, as Flatpak itself counts it, for the README's
-      # comparison with OBS Studio.
+          build-flatpak packaging/flatpak/io.github._25Dark25.Tinycorder.yml
+      # What the Flatpak takes once installed, as Flatpak itself counts it, for the README.
       - name: Installed size
         run: |
           flatpak build-export repo build-flatpak
           flatpak remote-add --user --no-gpg-verify local repo
-          flatpak install --user --noninteractive local io.github._25Dark25.ObsLite
-          flatpak info --user --show-size io.github._25Dark25.ObsLite
+          flatpak install --user --noninteractive local io.github._25Dark25.Tinycorder
+          flatpak info --user --show-size io.github._25Dark25.Tinycorder
       # The repository of a release, signed with a key made here: a clean install from its
-      # .flatpakref, an update of a copy installed from the bundle, and a refusal once somebody
-      # else signs it.
+      # .flatpakref, an update of a copy installed from the bundle and of one with the
+      # application's former name, and a refusal once somebody else signs it.
       - name: Signed repository
-        run: packaging/flatpak/test-repo.sh repo
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors -o former.flatpak https://github.com/25Dark25/ObsLite/releases/download/v1.2.0/obs-lite-1.2.0-linux-x86_64.flatpak
+          packaging/flatpak/test-repo.sh repo former.flatpak
 
   # Single stable check for the branch ruleset: fails if any job above failed or was cancelled,
   # or was skipped when the changes job said it should run.

@@ -25,7 +25,7 @@ pub fn process_cpu_time() -> Option<u64> {
     Some((micros(usage.ru_utime) + micros(usage.ru_stime)) * 10)
 }
 
-/// The space free for Obs Lite on the disk of `dir`, a folder that exists, in bytes. None where
+/// The space free for Tinycorder on the disk of `dir`, a folder that exists, in bytes. None where
 /// the system does not tell, as a portal's folder may not.
 pub fn free_space(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
@@ -50,7 +50,7 @@ pub fn local_time() -> [u32; 6] {
     [t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec].map(|v| v.max(0) as u32)
 }
 
-/// The first language in the user's list of preferred languages that Obs Lite has; English if
+/// The first language in the user's list of preferred languages that Tinycorder has; English if
 /// none.
 pub fn system_language() -> Language {
     let preferred = objc2_foundation::NSLocale::preferredLanguages();
@@ -79,7 +79,7 @@ pub fn cjk_font(language: Language) -> Option<(eframe::egui::epaint::text::Blob,
     files.iter().find_map(|&(file, index)| std::fs::read(fonts.join(file)).ok().map(|bytes| (std::sync::Arc::new(bytes) as _, index)))
 }
 
-/// Files are written where the user chose: nothing is lost when Obs Lite closes.
+/// Files are written where the user chose: nothing is lost when Tinycorder closes.
 pub fn volatile(_path: &Path) -> bool {
     false
 }
@@ -93,7 +93,7 @@ pub fn notify(text: &str) {
     if cfg!(test) {
         return;
     }
-    let script = format!("display notification {} with title \"Obs Lite\"", applescript_text(text));
+    let script = format!("display notification {} with title \"Tinycorder\"", applescript_text(text));
     std::thread::spawn(move || {
         let _ = Command::new("osascript").arg("-e").arg(script).output();
     });
@@ -159,7 +159,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_first_language_obs_lite_has_is_used() {
+    fn the_first_language_tinycorder_has_is_used() {
         let list = |l: &[&str]| first_supported(l.iter().map(|s| s.to_string()));
         assert_eq!(list(&["sv-SE", "de-DE", "en-US"]), Language::German);
         assert_eq!(list(&["zh-Hant-TW"]), Language::ChineseTraditional);

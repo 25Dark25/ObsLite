@@ -147,7 +147,7 @@ impl Grabber {
             self.conn.shm_attach(seg, id as u32, false).ok()?.check().ok()?;
             Some(seg)
         });
-        // Freed once both sides let go of it, also if Obs Lite ends without detaching.
+        // Freed once both sides let go of it, also if Tinycorder ends without detaching.
         unsafe { libc::shmctl(id, libc::IPC_RMID, std::ptr::null_mut()) };
         match attached {
             Some(Some(seg)) => Some(Shm { seg, addr: addr.cast(), size }),

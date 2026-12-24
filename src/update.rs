@@ -1,16 +1,17 @@
-//! Looks up the latest obs-lite release on GitHub at start-up or from Help › Check for updates.
+//! Looks up the latest tinycorder release on GitHub at start-up or from Help › Check for updates.
 //! Settings › General can turn the start-up check off. The user is told, with a link to the
 //! website; a copy installed with the installer can
 //! also update itself, when the user asks: the new installer is downloaded, checked against its
-//! SHA-256 from GitHub and run once Obs Lite has closed.
+//! SHA-256 from GitHub and run once Tinycorder has closed.
 
 use std::path::Path;
 #[cfg(windows)]
 use std::path::PathBuf;
 
-const LATEST: &str = "https://api.github.com/repos/25Dark25/ObsLite/releases/latest";
-/// Where every release file is downloaded from: an installer link is taken only if it is one.
-const DOWNLOADS: &str = "https://github.com/25Dark25/ObsLite/releases/download/";
+/// By the repository's number, which stays the same if its name changes.
+const LATEST: &str = "https://api.github.com/repositories/1422007849/releases/latest";
+/// Every release file is downloaded from here: an installer link is taken only if it is one.
+const DOWNLOADS: &str = "https://github.com/25Dark25/";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -54,16 +55,33 @@ pub fn installed() -> bool {
     }
 }
 
-/// Whether `exe` is where the installer puts it: `%LOCALAPPDATA%\Programs\obs-lite`.
+/// Whether `exe` is where the installer puts it: `%LOCALAPPDATA%\Programs\tinycorder`.
 fn is_installed(exe: &Path, local_app_data: &Path) -> bool {
-    let folder = local_app_data.join("Programs").join("obs-lite");
+    let folder = local_app_data.join("Programs").join("tinycorder");
     exe.parent().is_some_and(|dir| dir.as_os_str().eq_ignore_ascii_case(folder.as_os_str()))
+}
+
+/// The installed program, if this copy is the one its installer leaves under the name the
+/// application had up to 1.2.0 when it updates such a version: that version opens it by that name
+/// after updating, and so do shortcuts pinned to the taskbar.
+#[cfg(windows)]
+pub fn renamed_to() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let installed = renamed(&exe, Path::new(&std::env::var_os("LOCALAPPDATA")?))?;
+    installed.is_file().then_some(installed)
+}
+
+#[cfg(any(windows, test))]
+fn renamed(exe: &Path, local_app_data: &Path) -> Option<std::path::PathBuf> {
+    let programs = local_app_data.join("Programs");
+    let former = programs.join("obs-lite").join("obs-lite.exe");
+    exe.as_os_str().eq_ignore_ascii_case(former.as_os_str()).then(|| programs.join("tinycorder").join("tinycorder.exe"))
 }
 
 /// Where a downloaded installer waits to be run. Removed at the next start.
 #[cfg(windows)]
 pub fn installer_path() -> PathBuf {
-    std::env::temp_dir().join("obs-lite-update.msi")
+    std::env::temp_dir().join("tinycorder-update.msi")
 }
 
 /// Downloads `installer` to [`installer_path`] and checks it against its SHA-256.
@@ -88,7 +106,7 @@ pub fn install_on_exit(msi: PathBuf) {
     *PENDING.lock().unwrap() = Some(msi);
 }
 
-/// Runs the installer set by [`install_on_exit`], if any, and Obs Lite again after it. Called
+/// Runs the installer set by [`install_on_exit`], if any, and Tinycorder again after it. Called
 /// last thing before exiting, so that nothing of this copy is in use any more.
 #[cfg(windows)]
 pub fn run_pending_install() {
@@ -108,7 +126,7 @@ fn hex(bytes: &[u8]) -> String {
 fn parse(json: &str) -> Option<Release> {
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
     let version = value.get("tag_name")?.as_str()?.trim_start_matches('v').to_owned();
-    let name = format!("obs-lite-{version}-windows-x64.msi");
+    let name = format!("tinycorder-{version}-windows-x64.msi");
     let installer = value.get("assets").and_then(|a| a.as_array()).and_then(|assets| {
         let asset = assets.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some(name.as_str()))?;
         let url = asset.get("browser_download_url")?.as_str().filter(|u| u.starts_with(DOWNLOADS))?;
@@ -154,26 +172,26 @@ mod tests {
     const SHA: &str = "96fe2c45db29a4a758f426757d07f2d4b4025a63f5066c53dd473f1c80db23ae";
 
     fn with_asset(name: &str, url: &str, digest: &str) -> String {
-        let zip = serde_json::json!({"name": "obs-lite-0.3.0-portable-windows-x64.zip", "browser_download_url": "https://github.com/25Dark25/ObsLite/releases/download/v0.3.0/obs-lite-0.3.0-portable-windows-x64.zip", "digest": format!("sha256:{SHA}")});
+        let zip = serde_json::json!({"name": "tinycorder-0.3.0-portable-windows-x64.zip", "browser_download_url": "https://github.com/25Dark25/ObsLite/releases/download/v0.3.0/tinycorder-0.3.0-portable-windows-x64.zip", "digest": format!("sha256:{SHA}")});
         let asset = serde_json::json!({"name": name, "browser_download_url": url, "digest": digest});
         serde_json::json!({"tag_name": "v0.3.0", "assets": [zip, asset]}).to_string()
     }
 
     #[test]
     fn the_installer_and_its_sha256_are_read_from_the_github_response() {
-        let url = "https://github.com/25Dark25/ObsLite/releases/download/v0.3.0/obs-lite-0.3.0-windows-x64.msi";
-        let release = parse(&with_asset("obs-lite-0.3.0-windows-x64.msi", url, &format!("sha256:{SHA}"))).unwrap();
+        let url = "https://github.com/25Dark25/ObsLite/releases/download/v0.3.0/tinycorder-0.3.0-windows-x64.msi";
+        let release = parse(&with_asset("tinycorder-0.3.0-windows-x64.msi", url, &format!("sha256:{SHA}"))).unwrap();
         assert_eq!(release.installer, Some(Installer { url: url.into(), sha256: SHA.into() }));
     }
 
     #[test]
     fn an_installer_is_offered_only_from_this_repository_with_a_valid_sha256() {
-        let url = "https://github.com/25Dark25/ObsLite/releases/download/v0.3.0/obs-lite-0.3.0-windows-x64.msi";
-        let name = "obs-lite-0.3.0-windows-x64.msi";
+        let url = "https://github.com/25Dark25/ObsLite/releases/download/v0.3.0/tinycorder-0.3.0-windows-x64.msi";
+        let name = "tinycorder-0.3.0-windows-x64.msi";
         for (name, url, digest) in [
-            ("obs-lite-0.2.0-windows-x64.msi", url, format!("sha256:{SHA}")), // another version's
-            (name, "https://example.com/obs-lite-0.3.0-windows-x64.msi", format!("sha256:{SHA}")),
-            (name, "http://github.com/25Dark25/ObsLite/releases/download/v0.3.0/obs-lite-0.3.0-windows-x64.msi", format!("sha256:{SHA}")),
+            ("tinycorder-0.2.0-windows-x64.msi", url, format!("sha256:{SHA}")), // another version's
+            (name, "https://example.com/tinycorder-0.3.0-windows-x64.msi", format!("sha256:{SHA}")),
+            (name, "http://github.com/25Dark25/ObsLite/releases/download/v0.3.0/tinycorder-0.3.0-windows-x64.msi", format!("sha256:{SHA}")),
             (name, url, String::new()),
             (name, url, format!("sha512:{SHA}")),
             (name, url, format!("sha256:{}", &SHA[1..])),
@@ -199,13 +217,24 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_under_the_former_name_opens_the_installed_one() {
+        let local = Path::new("Users").join("Ana").join("AppData").join("Local");
+        let programs = local.join("Programs");
+        let installed = programs.join("tinycorder").join("tinycorder.exe");
+        assert_eq!(renamed(&programs.join("obs-lite").join("obs-lite.exe"), &local), Some(installed.clone()));
+        assert_eq!(renamed(&programs.join("Obs-Lite").join("OBS-LITE.EXE"), &local), Some(installed.clone()));
+        assert_eq!(renamed(&installed, &local), None);
+        assert_eq!(renamed(&Path::new("Downloads").join("obs-lite.exe"), &local), None, "a portable copy stays one");
+    }
+
+    #[test]
     fn installed_copies_are_told_apart_from_portable_ones() {
         // Built with join so the separators are right on every platform the tests run on.
         let local = Path::new("Users").join("Ana").join("AppData").join("Local");
         let under = |parts: &[&str]| parts.iter().fold(local.clone(), |path, part| path.join(part));
-        assert!(is_installed(&under(&["Programs", "obs-lite", "obs-lite.exe"]), &local));
-        assert!(is_installed(&under(&["programs", "OBS-LITE", "obs-lite.exe"]), &local), "Windows paths ignore case");
-        assert!(!is_installed(&under(&["Programs", "obs-lite", "sub", "obs-lite.exe"]), &local));
-        assert!(!is_installed(&Path::new("Users").join("Ana").join("Downloads").join("obs-lite.exe"), &local));
+        assert!(is_installed(&under(&["Programs", "tinycorder", "tinycorder.exe"]), &local));
+        assert!(is_installed(&under(&["programs", "TINYCORDER", "tinycorder.exe"]), &local), "Windows paths ignore case");
+        assert!(!is_installed(&under(&["Programs", "tinycorder", "sub", "tinycorder.exe"]), &local));
+        assert!(!is_installed(&Path::new("Users").join("Ana").join("Downloads").join("tinycorder.exe"), &local));
     }
 }

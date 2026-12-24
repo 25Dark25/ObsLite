@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github._25Dark25.ObsLite</id>
+  <id>io.github._25Dark25.Tinycorder</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Obs Lite</name>
+  <name>Tinycorder</name>
   <summary>Record the screen using few resources</summary>
   <description>
     <p>
-      A lightweight screen recorder whose interface follows OBS Studio, so OBS users find
-      everything where they expect it. It is not affiliated with the OBS Project.
+      A lightweight screen recorder with everything in one window: the preview, the sources, the
+      audio mixer and the recording controls.
     </p>
     <ul>
       <li>Records the screen or a window, chosen in the desktop's sharing dialog</li>
@@ -23,7 +23,7 @@
       Polish, Brazilian Portuguese, Russian, Japanese or Chinese.
     </p>
   </description>
-  <launchable type="desktop-id">io.github._25Dark25.ObsLite.desktop</launchable>
+  <launchable type="desktop-id">io.github._25Dark25.Tinycorder.desktop</launchable>
   <developer id="io.github._25dark25">
     <name>25Dark25</name>
   </developer>
@@ -51,17 +51,17 @@
   <releases>
     <release version="1.2.0" date="2026-12-24">
       <description>
-        <p>Obs Lite now updates with flatpak update, or a software centre that updates Flatpaks, from a signed repository of its own. The tray icon has a name in the desktop's tray settings and is the same one at every start, so the choice to show or hide it is kept. Settings kept in a linked file, with dotfiles, stay linked when they are saved.</p>
+        <p>Tinycorder now updates with flatpak update, or a software centre that updates Flatpaks, from a signed repository of its own. The tray icon has a name in the desktop's tray settings and is the same one at every start, so the choice to show or hide it is kept. Settings kept in a linked file, with dotfiles, stay linked when they are saved.</p>
       </description>
     </release>
     <release version="1.1.0" date="2026-12-23">
       <description>
-        <p>A new look for the whole window, with what is used most first: a large Start Recording button that shows the time while recording, a switch for the replay buffer, buttons for screenshots and recordings, each source with its name in full view, and a switch for the microphone in the mixer. Settings has the resolution, the FPS and the quality on one page, and says how much a minute of recording takes. A vertical 9:16 region, for TikTok, Shorts or Reels, is placed with one click. Screenshots are also copied to the clipboard on X11, a saved file can be opened from the status bar, and closing Obs Lite while it records asks first.</p>
+        <p>A new look for the whole window, with what is used most first: a large Start Recording button that shows the time while recording, a switch for the replay buffer, buttons for screenshots and recordings, each source with its name in full view, and a switch for the microphone in the mixer. Settings has the resolution, the FPS and the quality on one page, and says how much a minute of recording takes. A vertical 9:16 region, for TikTok, Shorts or Reels, is placed with one click. Screenshots are also copied to the clipboard on X11, a saved file can be opened from the status bar, and closing Tinycorder while it records asks first.</p>
       </description>
     </release>
     <release version="1.0.0" date="2026-12-23">
       <description>
-        <p>The first stable release. Each audio source can be recorded on its own track, besides the mix, for editing. When the replay buffer stops by itself, because a game crashed or closed its window, what it had can still be saved. All the code was gone through part by part to look for faults. On Wayland the recording gets every new picture of the screen, a single window chosen on GNOME is recorded on its own, and recording with VA-API no longer ends in an error or in garbage. Hotkeys work again after the desktop's portal restarts, and Push-to-Talk works every time on KDE Plasma. On X11, a screen whose resolution changes goes on being recorded. In Japanese or Chinese, Obs Lite no longer closes at the start on Fedora. A microphone or webcam that fails while recording comes back in the same recording, and a recording cut short by a power cut is repaired more safely.</p>
+        <p>The first stable release. Each audio source can be recorded on its own track, besides the mix, for editing. When the replay buffer stops by itself, because a game crashed or closed its window, what it had can still be saved. All the code was gone through part by part to look for faults. On Wayland the recording gets every new picture of the screen, a single window chosen on GNOME is recorded on its own, and recording with VA-API no longer ends in an error or in garbage. Hotkeys work again after the desktop's portal restarts, and Push-to-Talk works every time on KDE Plasma. On X11, a screen whose resolution changes goes on being recorded. In Japanese or Chinese, Tinycorder no longer closes at the start on Fedora. A microphone or webcam that fails while recording comes back in the same recording, and a recording cut short by a power cut is repaired more safely.</p>
       </description>
     </release>
     <release version="0.9.13" date="2026-12-19">
@@ -76,17 +76,17 @@
     </release>
     <release version="0.9.11" date="2026-12-14">
       <description>
-        <p>Experimental macOS support, built from source with one Terminal command. Obs Lite uses less memory and CPU: on Windows the preview pictures are made small on the graphics card, the picture is turned into the encoder's format by shaders, Obs Lite writes the MP4 files itself (a saved replay no longer keeps memory in use), and the audio meters rest while another window covers Obs Lite. Fixes: the webcam is in a recording from its first frame; a screenshot that cannot be written no longer leaves a partial file; a recording no longer overwrites a file created after its name was chosen; on Linux, the camera list no longer sometimes waits forever.</p>
+        <p>Experimental macOS support, built from source with one Terminal command. Tinycorder uses less memory and CPU: on Windows the preview pictures are made small on the graphics card, the picture is turned into the encoder's format by shaders, Tinycorder writes the MP4 files itself (a saved replay no longer keeps memory in use), and the audio meters rest while another window covers Tinycorder. Fixes: the webcam is in a recording from its first frame; a screenshot that cannot be written no longer leaves a partial file; a recording no longer overwrites a file created after its name was chosen; on Linux, the camera list no longer sometimes waits forever.</p>
       </description>
     </release>
     <release version="0.9.10" date="2026-12-12">
       <description>
-        <p>A Stretch to 16:9 checkbox for a source narrower than 16:9, and two more recording quality presets. Obs Lite uses less CPU: the preview no longer redraws a screen where nothing moves, the webcam costs much less, and on Windows no preview is made while another window covers Obs Lite. Fixes: closing Obs Lite while a recording is being saved waits for the save; settings that cannot be read, or damaged ones that cannot be set aside, are no longer saved over; push-to-talk keeps working after its hotkey is changed; Settings no longer saves a hotkey with the Super key as one without it; the Settings page names follow the chosen language; on Windows, starting Obs Lite again brings back the open window instead of a second copy.</p>
+        <p>A Stretch to 16:9 checkbox for a source narrower than 16:9, and two more recording quality presets. Tinycorder uses less CPU: the preview no longer redraws a screen where nothing moves, the webcam costs much less, and on Windows no preview is made while another window covers Tinycorder. Fixes: closing Tinycorder while a recording is being saved waits for the save; settings that cannot be read, or damaged ones that cannot be set aside, are no longer saved over; push-to-talk keeps working after its hotkey is changed; Settings no longer saves a hotkey with the Super key as one without it; the Settings page names follow the chosen language; on Windows, starting Tinycorder again brings back the open window instead of a second copy.</p>
       </description>
     </release>
     <release version="0.9.9" date="2026-12-07">
       <description>
-        <p>Every hotkey can have a second combination, and the window opens as big as it was when Obs Lite last closed, maximized if it was. The icon is on the app's blue, and the docks lose their outlines. Fixes: the preview no longer goes back and forth between two sizes a pixel apart, which made it seem to pulse and look blurry, and keeps the rate set in Preview FPS when frames come a little late; the Settings dialog keeps its width on every page; OK in Settings says so when the settings file cannot be written. serde_json is updated for two security problems.</p>
+        <p>Every hotkey can have a second combination, and the window opens as big as it was when Tinycorder last closed, maximized if it was. The icon is on the app's blue, and the docks lose their outlines. Fixes: the preview no longer goes back and forth between two sizes a pixel apart, which made it seem to pulse and look blurry, and keeps the rate set in Preview FPS when frames come a little late; the Settings dialog keeps its width on every page; OK in Settings says so when the settings file cannot be written. serde_json is updated for two security problems.</p>
       </description>
     </release>
     <release version="0.9.8" date="2026-12-06">
@@ -96,7 +96,7 @@
     </release>
     <release version="0.9.7" date="2026-12-05">
       <description>
-        <p>Obs Lite wakes up less often while recording, so it uses less CPU, and a folder path can be pasted into the Recording Path with Ctrl+V. The interface library is updated. On Windows, recording a screen that keeps changing no longer loses frames, and a recording starts as soon as it is started.</p>
+        <p>Tinycorder wakes up less often while recording, so it uses less CPU, and a folder path can be pasted into the Recording Path with Ctrl+V. The interface library is updated. On Windows, recording a screen that keeps changing no longer loses frames, and a recording starts as soon as it is started.</p>
       </description>
     </release>
     <release version="0.9.6" date="2026-12-05">
@@ -121,12 +121,12 @@
     </release>
     <release version="0.9.2" date="2026-11-28">
       <description>
-        <p>The interface is also in Brazilian Portuguese. File › Export Settings saves a copy of the settings wherever you choose, and on Windows a settings.json next to obs-lite.exe keeps the portable version's settings in its own folder.</p>
+        <p>The interface is also in Brazilian Portuguese. File › Export Settings saves a copy of the settings wherever you choose, and on Windows a settings.json next to tinycorder.exe keeps the portable version's settings in its own folder.</p>
       </description>
     </release>
     <release version="0.9.1" date="2026-11-23">
       <description>
-        <p>On Windows, the new-version notice links to the website, which offers the same kind of file as the installed or portable copy, and a copy installed with the installer can update itself with Update now: the new installer is downloaded, checked against its SHA-256 and installed, and Obs Lite opens again. Nothing changes on Linux.</p>
+        <p>On Windows, the new-version notice links to the website, which offers the same kind of file as the installed or portable copy, and a copy installed with the installer can update itself with Update now: the new installer is downloaded, checked against its SHA-256 and installed, and Tinycorder opens again. Nothing changes on Linux.</p>
       </description>
     </release>
     <release version="0.9.0" date="2026-11-23">
@@ -136,7 +136,7 @@
     </release>
     <release version="0.8.0" date="2026-11-22">
       <description>
-        <p>Starting a recording no longer freezes the window, and the webcam works with older PipeWire. A recording whose finishing was cut short is repaired at the next start, an unreadable setting no longer resets the others, and the app is called Obs Lite everywhere.</p>
+        <p>Starting a recording no longer freezes the window, and the webcam works with older PipeWire. A recording whose finishing was cut short is repaired at the next start, an unreadable setting no longer resets the others, and the app is called Tinycorder everywhere.</p>
       </description>
     </release>
     <release version="0.7.0" date="2026-11-08">

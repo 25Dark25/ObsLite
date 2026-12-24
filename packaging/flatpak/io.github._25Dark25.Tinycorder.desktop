@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Obs Lite
+Name=Tinycorder
 GenericName=Screen Recorder
 GenericName[es]=Grabador de pantalla
 GenericName[de]=Bildschirmrekorder
@@ -21,9 +21,9 @@ Comment[ru]=Запись экрана с малым расходом ресур�
 Comment[ja]=少ないリソースで画面を録画
 Comment[zh_CN]=占用很少资源的屏幕录制
 Comment[zh_TW]=佔用很少資源的螢幕錄影
-Exec=obs-lite
-Icon=io.github._25Dark25.ObsLite
-StartupWMClass=io.github._25Dark25.ObsLite
+Exec=tinycorder
+Icon=io.github._25Dark25.Tinycorder
+StartupWMClass=io.github._25Dark25.Tinycorder
 Terminal=false
 Categories=AudioVideo;Video;Recorder;
 Keywords=screen;recorder;record;capture;screencast;video;

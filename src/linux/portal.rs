@@ -40,7 +40,7 @@ impl Drop for Cast {
 }
 
 fn token_path() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("obs-lite").join("screencast-token"))
+    Some(dirs::config_dir()?.join("tinycorder").join("screencast-token"))
 }
 
 /// Whether `text` can be a restore token, which are UUIDs. The portal refuses anything else, such

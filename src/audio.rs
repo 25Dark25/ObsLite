@@ -285,7 +285,7 @@ impl Drop for Input {
     }
 }
 
-/// RNNoise noise suppression (as in OBS's filter). It works on mono 10 ms frames at 48 kHz,
+/// RNNoise noise suppression. It works on mono 10 ms frames at 48 kHz,
 /// so stereo input is downmixed and the result duplicated to both channels.
 struct Denoiser {
     state: Box<DenoiseState<'static>>,

@@ -119,7 +119,7 @@ pub fn window_owner(hwnd: isize) -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
-/// Applications with a visible window (one entry per executable), excluding obs-lite.
+/// Applications with a visible window (one entry per executable), excluding tinycorder.
 pub fn list_audio_apps() -> Vec<AudioApp> {
     let own_pid = std::process::id();
     let mut apps: Vec<AudioApp> = Vec::new();
@@ -945,7 +945,7 @@ pub struct Session {
 impl Session {
     pub fn start(opts: SessionOptions, repaint: Option<eframe::egui::Context>) -> Result<Self, String> {
         let shared = Arc::new(Shared::new(repaint));
-        // A screen is duplicated, as OBS Studio does: Windows Graphics Capture shows a game in
+        // A screen is duplicated: Windows Graphics Capture shows a game in
         // exclusive full screen as one frozen picture. It is used where duplication cannot start.
         if let SourceId::Monitor(monitor) = opts.source {
             let mut sink = Sink::new(flags(&opts, &shared));

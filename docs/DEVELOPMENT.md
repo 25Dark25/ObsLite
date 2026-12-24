@@ -1,4 +1,4 @@
-# Building and developing Obs Lite
+# Building and developing Tinycorder
 
 Before a pull request, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
@@ -8,7 +8,7 @@ Requires Rust 1.95 or later and the MSVC Build Tools with the Windows SDK (used 
 
 ```powershell
 cargo build --release
-.\target\release\obs-lite.exe
+.\target\release\tinycorder.exe
 ```
 
 The installer is built from a release build
@@ -22,11 +22,11 @@ remote (the build has no network, so the crates are vendored first):
 ```sh
 cargo vendor --locked vendor > /dev/null
 flatpak-builder --user --install-deps-from=flathub --force-clean --install \
-  build-flatpak packaging/flatpak/io.github._25Dark25.ObsLite.yml
+  build-flatpak packaging/flatpak/io.github._25Dark25.Tinycorder.yml
 ```
 
 A build outside Flatpak needs the GStreamer development files, and a desktop entry named
-`io.github._25Dark25.ObsLite.desktop` in `~/.local/share/applications` for global hotkeys (the
+`io.github._25Dark25.Tinycorder.desktop` in `~/.local/share/applications` for global hotkeys (the
 desktop identifies apps by it; `packaging/flatpak` has one). Ubuntu/Debian package names:
 
 ```sh
@@ -43,17 +43,17 @@ NVENC, x264, then OpenH264.
 
 Only Rust and the Xcode Command Line Tools (`xcode-select --install`) are needed (the
 [README's macOS section](../README.md#macos-experimental) has one command that installs them and
-builds the app). `packaging/macos/bundle.sh` builds `target/release/Obs Lite.app`, signed ad hoc so
+builds the app). `packaging/macos/bundle.sh` builds `target/release/Tinycorder.app`, signed ad hoc so
 that macOS remembers its permissions (`--universal` builds one for Apple silicon and Intel, though
 the Intel half is not tested; it needs `rustup target add x86_64-apple-darwin`):
 
 ```sh
 cargo build --release
 packaging/macos/bundle.sh
-open "target/release/Obs Lite.app"
+open "target/release/Tinycorder.app"
 ```
 
-A bare `target/release/obs-lite` also runs: its Info.plist (the permission texts) is embedded in
+A bare `target/release/tinycorder` also runs: its Info.plist (the permission texts) is embedded in
 the executable, and macOS then asks for the permissions on behalf of the terminal it runs from.
 
 ## Self-test
@@ -61,9 +61,9 @@ the executable, and macOS then asks for the permissions on behalf of the termina
 `--selftest` records the primary display plus desktop audio through the same pipeline as the app:
 
 ```powershell
-.\target\release\obs-lite.exe --selftest 6 test.mp4            # 6 s at 1080p60
-.\target\release\obs-lite.exe --selftest 6 test.mp4 pause 720  # pauses the middle third, 720p output
-.\target\release\obs-lite.exe --selftest 6 test.mp4 replay     # also saves the last 3 s as test-replay.mp4
+.\target\release\tinycorder.exe --selftest 6 test.mp4            # 6 s at 1080p60
+.\target\release\tinycorder.exe --selftest 6 test.mp4 pause 720  # pauses the middle third, 720p output
+.\target\release\tinycorder.exe --selftest 6 test.mp4 replay     # also saves the last 3 s as test-replay.mp4
 ```
 
 It prints captured, encoded and dropped frame counts.

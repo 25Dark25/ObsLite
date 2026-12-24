@@ -247,11 +247,11 @@ fn main() {
         installer_pictures(&out);
         let mut res = winresource::WindowsResource::new();
         res.set_icon(ico_path.to_str().unwrap());
-        res.set("FileDescription", "obs-lite");
-        res.set("ProductName", "obs-lite");
+        res.set("FileDescription", "tinycorder");
+        res.set("ProductName", "tinycorder");
         res.compile().expect("embed Windows resources");
         // Loaded when first used: Windows N and KN come without them, and Windows would not start
-        // obs-lite.exe at all there (see `Media::start`).
+        // tinycorder.exe at all there (see `Media::start`).
         for dll in ["mfplat.dll", "mf.dll", "mfreadwrite.dll"] {
             println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
         }

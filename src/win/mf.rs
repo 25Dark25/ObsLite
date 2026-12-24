@@ -75,7 +75,7 @@ impl Drop for Media {
 
 /// Whether this Windows has Media Foundation: the N and KN editions come without it. To be asked
 /// before the first call to it, which would end the process there: its DLLs are loaded when first
-/// used (see build.rs), so that Obs Lite starts and can say this.
+/// used (see build.rs), so that Tinycorder starts and can say this.
 fn available() -> Result<()> {
     static LOADED: OnceLock<bool> = OnceLock::new();
     if *LOADED.get_or_init(|| [w!("mfplat.dll"), w!("mf.dll"), w!("mfreadwrite.dll")].into_iter().all(load)) { Ok(()) } else { Err(missing()) }
@@ -1391,7 +1391,7 @@ pub mod tests {
 
     #[test]
     fn a_windows_without_media_foundation_says_what_to_install() {
-        assert!(load(w!("kernel32.dll")) && !load(w!("obs-lite-has-no-such.dll")));
+        assert!(load(w!("kernel32.dll")) && !load(w!("tinycorder-has-no-such.dll")));
         let text = missing().to_string();
         assert!(text.contains("Media Feature Pack") && text.contains("0x8007007E"), "{text}");
     }
@@ -1478,7 +1478,7 @@ pub mod tests {
             let mut audio = aac.encode(&vec![0; AUDIO_RATE as usize * 4 * 3]).unwrap();
             audio.extend(aac.drain().unwrap());
 
-            let dir = std::env::temp_dir().join(format!("obs-lite-mf-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("tinycorder-mf-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("out.mp4");
             let file = Mp4::create(&path, &format, Some(&crate::media::Audio { format: Format::aac(AAC_BITRATE), tracks: 1 }), 0).unwrap();
