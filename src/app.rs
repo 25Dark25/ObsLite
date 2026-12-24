@@ -1,8 +1,7 @@
 //! UI and recording lifecycle.
 //!
-//! The layout follows OBS Studio (preview on top; Sources, Audio Mixer and Controls
-//! docks below; status bar; Settings dialog) and uses its Yami palette and Spanish
-//! wording, so OBS users find everything where they expect it.
+//! Everything is in one window: preview on top; Sources, Audio Mixer and Controls docks
+//! below; status bar; Settings dialog.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -29,7 +28,7 @@ use crate::update::{self, Release};
 
 const DOCK_HEIGHT: f32 = 236.0;
 
-// OBS "Yami" theme palette.
+// Palette of the dark theme.
 const GREY1: Color32 = Color32::from_rgb(0x5B, 0x62, 0x73);
 const GREY3: Color32 = Color32::from_rgb(0x46, 0x4B, 0x59);
 const GREY4: Color32 = Color32::from_rgb(0x3C, 0x40, 0x4D);
@@ -267,7 +266,7 @@ struct WindowGone {
     error: Option<String>,
 }
 
-/// Process CPU usage as a share of all cores, like the OBS status bar.
+/// Process CPU usage as a share of all cores.
 struct CpuMeter {
     last: Option<(Instant, u64)>,
     percent: f64,
@@ -2533,8 +2532,8 @@ impl App {
                 if ui.checkbox(&mut self.config.cursor, tr!("Capturar el cursor", "Capture Cursor")).changed() {
                     self.restart_preview(&ctx);
                 }
-                // One checkbox: stretch a narrower source to the 16:9 frame, as in
-                // OBS's Transform > Stretch to screen. A single global value, it stays
+                // One checkbox: stretch a narrower source to the 16:9 frame.
+                // A single global value, it stays
                 // on when the source changes. The stretch is only applied when drawing,
                 // so a repaint is enough, no restart of the preview. Not on macOS
                 // yet, whose recordings do not stretch.
@@ -2630,7 +2629,7 @@ impl App {
                 1 => (microphone().to_owned(), &mut c.mic_volume, &mut c.mic_muted, &self.mic),
                 _ => (app_label.clone(), &mut c.app_volume, &mut c.app_muted, &self.app_audio),
             };
-            // Disabled devices are not shown, as in OBS, except the microphone: it is off until turned on,
+            // Disabled devices are not shown, except the microphone: it is off until turned on,
             // and a recording without a voice is only noticed at the end.
             let Some(input) = input else {
                 switch_mic |= i == 1 && mic_off_row(ui, session_active);
@@ -2645,7 +2644,7 @@ impl App {
             // Unseen, they stay at silence (and so do not keep the window drawing).
             let (pl, pr) = if self.meters_shown { input.shared.stereo_peaks() } else { (0.0, 0.0) };
             let stereo_peaks = [pl * gain, pr * gain];
-            // OBS-style smooth exponential ballistics (magnitude integration) + peak hold per channel.
+            // Smooth exponential ballistics (magnitude integration) + peak hold per channel.
             const ATTACK_TAU: f32 = 0.045;
             const RELEASE_TAU: f32 = 0.25;
             const PEAK_FALLOFF_DB_PER_SEC: f32 = 23.53;
@@ -4074,7 +4073,7 @@ fn title_family(ui: &egui::Ui) -> egui::FontFamily {
     if loaded { family } else { egui::FontFamily::Proportional }
 }
 
-/// OBS-style stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
+/// Stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
 /// `numbers`: under the scale's marks, the dB they stand for.
 fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool, numbers: bool) {
     let width = ui.available_width();
@@ -4476,7 +4475,7 @@ fn fit(ui: &egui::Ui, wanted: f32, then: f32) -> f32 {
     wanted.min(room).max(0.0)
 }
 
-/// OBS-style device picker: "(Por defecto)", "Deshabilitado" or a specific device.
+/// Device picker: "(Por defecto)", "Deshabilitado" or a specific device.
 fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Option<String>, devices: &[Device]) {
     let default = tr!("(Por defecto)", "Default");
     let disabled = tr!("Deshabilitado", "Disabled");

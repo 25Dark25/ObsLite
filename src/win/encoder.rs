@@ -1,7 +1,7 @@
 //! Hardware H.264 encoder producing constant-frame-rate MP4.
 //!
 //! Windows Graphics Capture only delivers frames when the screen changes, so the capture side
-//! (and the webcam) just draw into a GPU "canvas" texture. Like OBS's video thread, a producer
+//! (and the webcam) just draw into a GPU "canvas" texture. A producer
 //! thread converts the canvas to NV12 at the output size every 1/fps of recording time and
 //! queues it; the hardware encoder of the same GPU takes frames from the queue (see `mf`), and
 //! the encoded packets are written to the MP4 (see `fmp4`). Pausing leaves the time out of the file
@@ -481,7 +481,7 @@ impl Drop for Encoder {
 
 /// Where a `size`-sized frame goes on a `canvas`-sized one: scaled down to fit, never
 /// up, centred (the current behaviour); with Stretch to 16:9 on, the whole canvas, stretching
-/// non-uniformly when the shapes differ, as in OBS's Transform > Stretch to 16:9, but only
+/// non-uniformly when the shapes differ, but only
 /// for the frame the recording was set up for (`area`). A window resized while recording
 /// no longer matches it, and filling the canvas would squash a widened window or blow up
 /// a shrunk one, so it is fitted like Fit instead and keeps its shape. The frame size is

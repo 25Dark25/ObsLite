@@ -545,8 +545,8 @@ the text is Segoe UI and the titles Segoe UI Semibold; the Display, Window, Appl
 and Camera icons of the Sources list and the stop square sit on whole pixels, with sharp edges;
 a left click on a source opens its options, as a right-click does, and the row stays blue while
 they are open; with the chosen window closed, the preview shows *+ Add Source*, whose menu adds a
-display; while recording, *Stop Recording* is red and the window title reads "● 00:00:06 · Obs
-Lite", "00:00:15 · Tinycorder · Paused" while paused, and "Tinycorder" again once stopped; the saved
+display; while recording, *Stop Recording* is red and the window title reads "● 00:00:06 · Tinycorder"
+, "00:00:15 · Tinycorder · Paused" while paused, and "Tinycorder" again once stopped; the saved
 recording shows a green check mark and a *Show in folder* link; the *Help* menu has *Check for
 updates…*, *Report a bug* and the version. The longest labels (German, Russian) fit the docks.
 Cost, main against this change, three alternating runs of each: idle with the preview on for 20
@@ -1104,7 +1104,6 @@ windows, dropping those with a crash of COSMIC's portal:
 | | Idle (preview + audio) | Recording |
 |---|---|---|
 | tinycorder | 3.4–3.6 % of a core (0.21–0.22 % of 16 threads), 115 MB, 4 windows | 11.0–11.2 % (0.69–0.70 %), 214–227 MB, 7 windows (2 dropped) |
-| OBS Studio 33.0 | 5.0–5.3 %, 279 MB, 4 windows | 8.7–9.0 % (0.54–0.56 %), 293–294 MB, 6 windows |
 
 The recording tinycorder made from the interface: 2 min 41 s, 1920×1080, 60 fps, 9663 frames, 0
 decode errors.
@@ -1377,8 +1376,7 @@ full-screen game was a small OpenGL program that goes full screen the way Minecr
 | Window Capture following a new window | A window "FollowTest" closed and another with the same title opened half a second later (as a game switching to full screen does): the preview went on with the new window. Not by hand: the same search after a recording of such a window stops (`app::saved_message_survives_a_source_that_is_gone` covers the waiting and the message) |
 | Executable | 7,777,280 bytes against 7,753,216 for `main` (+24 KB) |
 
-Not verified: Windows 10 itself (the reporter's system; OBS Studio's Display Capture uses the same
-duplication there by default), the real Minecraft, a rotated screen and a laptop running Tinycorder on
+Not verified: Windows 10 itself (the reporter's system), the real Minecraft, a rotated screen and a laptop running Tinycorder on
 its second GPU (both fall back to Windows Graphics Capture, as before), and a window closed and
 reopened by a real game.
 
@@ -1393,8 +1391,8 @@ encoding on its Intel GPU (Quick Sync):
 | Webcam moved while recording, self-test 20 s with `webcam`, 3 runs each alternating with `main` before that change (#142) | 3.83–5.12 s of CPU and 225–226 MB at the peak, against 2.72–4.94 s and 224 MB: the same within run-to-run noise |
 | Automated tests and clippy | 142 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
 
-Checked by hand with this release's changes: with the preview turned off (the build of #141), Obs
-Lite used about half the CPU with its window open (0.2–0.3 % instead of 0.5 %, a video playing on
+Checked by hand with this release's changes: with the preview turned off (the build of #141), Tinycorder
+used about half the CPU with its window open (0.2–0.3 % instead of 0.5 %, a video playing on
 screen). A real webcam moved and resized on the preview while recording, and the recording
 followed. The volume sliders showed 100 % in the middle, with a mark there; a click beside the
 handle did not move it, not even for a moment, a drag from the handle did, and a double click
@@ -2197,7 +2195,7 @@ Capture 1920×1080 at 60 fps, High quality, preview at 5 fps, alternating:
 | Automated tests and clippy | 237 passed (five ignored) on Windows; clippy clean |
 
 Chroma is taken as Intel's video processor takes it (the left column of each pair, the two rows
-averaged), so that the picture stays the same; averaging three columns, as OBS Studio does, was
+averaged), so that the picture stays the same; averaging three columns was
 tried and left out, as it darkened the 2 pixels next to a sharp colour edge. Not verified: NVIDIA
 and AMD cards (their video processor may have taken chroma differently; the shaders are the same
 on any card, checked by reading back a small picture once when a recording starts), and recordings
@@ -2212,7 +2210,7 @@ alternating:
 | Self-test 8 s 1080p60, 4 runs each alternating with 0.9.10 | Quick Sync, 0 lagged in every run; 0.9.10 377, 443, 442 and 443 frames encoded, 0.9.11 444, 444, 445 and 444. An earlier series of 0.9.11 alone gave 378, 443 and 444: the first run of a series gives fewer frames with either version. Both encode fewer than on 2026-12-12 (471), the same for both |
 | Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 329 frames, 0 lagged; replay saved; 28 preview pictures, the last 640×360; a 1920×1080 screenshot |
 | Window open, preview on (5 fps), desktop audio and microphone off, 15 s each, 3 runs each; CPU cycles of the process, millions a second | On a still screen: 0.9.10 43.6 / 42.4 / 42.7, 0.9.11 31.3 / 31.6 / 35.0, about a quarter less; 88–89 MB private for 0.9.10, 77 MB for 0.9.11. Above a window changing colour every 15 ms: 0.9.10 119.0 / 106.4 / 124.4, 0.9.11 79.4 / 86.2 / 91.0, about a quarter less; 96 MB private for 0.9.10, 84 MB for 0.9.11 |
-| The same, recording 1080p60 above that window | 0.9.10 691.2 / 583.4 / 593.2, 0.9.11 529.5 / 524.9 / 600.7, about a tenth less but within the noise. Private memory read about 3 s after the recording stopped (the script read it late, found later that day): 173–178 MB for 0.9.10, 108–111 MB for 0.9.11; while recording it is about 250 MB and 180 MB (measured again below, with the comparison with OBS Studio). Each run left an MP4 of 3.9 to 4.0 MB |
+| The same, recording 1080p60 above that window | 0.9.10 691.2 / 583.4 / 593.2, 0.9.11 529.5 / 524.9 / 600.7, about a tenth less but within the noise. Private memory read about 3 s after the recording stopped (the script read it late, found later that day): 173–178 MB for 0.9.10, 108–111 MB for 0.9.11; while recording it is about 250 MB and 180 MB (measured again below). Each run left an MP4 of 3.9 to 4.0 MB |
 | The same with *Enable Preview* unticked | Still screen: 0.9.10 26.3 / 28.2 / 28.2, 0.9.11 27.3 / 24.1 / 28.6. Changing window: 0.9.10 29.7 / 26.5 / 29.0, 0.9.11 28.5 / 27.9 / 26.3, the same. 77 MB private for 0.9.10, 64 MB for 0.9.11 |
 | Still screen with desktop audio on, preview on, 3 runs each | 0.9.10 60.0 / 52.1 / 58.1, 0.9.11 48.7 / 55.0 / 42.6; 89 MB private for 0.9.10, 78 MB for 0.9.11 (README ~80 MB). Both used less CPU than 0.9.10 did on 2026-12-12 (140 to 202), with no sound playing this time; the README's ~0.3 % is kept |
 | Recording 1080p60 with desktop audio on above the changing window, 3 runs each | 0.9.10 614.9 / 729.7 / 772.6, 0.9.11 614.0 / 650.4 / 548.3 (1.1 to 1.4 % of 16 threads by process time; README ~1.5 %); private memory read after the recording stopped, as above: 176–179 MB for 0.9.10, 108–109 MB for 0.9.11. Each run left an MP4 of 4.3 to 4.5 MB |
@@ -2226,28 +2224,17 @@ macOS outside CI (the install script is run twice in CI on a macOS runner; the a
 tested by a contributor on macOS 27), a hand test of this build by the owner, and *Update now* from
 0.9.10 to 0.9.11 (only possible once 0.9.11 is published).
 
-2026-12-14, Tinycorder 0.9.11 against OBS Studio 33.0.3 on Windows 11, the same laptop (Intel Core
-i7-13620H; the screen, 1920×1080 at 144 Hz, on the Intel UHD Graphics; RTX 4060), for the README
-and the website. The published 0.9.11 portable zip with default settings (preview at 5 fps,
-desktop audio on, Medium quality, 60 fps); the OBS Studio 33.0.3 portable zip with a profile and
-scene collection written before each run: Display Capture of the screen (capture method Automatic,
-which chose WGC) and Desktop Audio, Advanced output, hybrid MP4, 1920×1080 at 60 fps, VBR 12 Mbit/s
-(maximum 24), a keyframe every 2 s, no B-frames, High profile, FFmpeg AAC 192 kbit/s. OBS Studio
-renders on the RTX 4060 (adapter 0, its default) and records with NVENC: on the Intel GPU its
-Quick Sync encoder did not start (`MFX_ERR_NOT_FOUND`, with the new and the old Quick Sync encoder,
-VBR or CBR, normal or ultra-low latency), and on the RTX 4060 with DXGI capture the picture was
-black. Each run: a window changing colour every 15 ms or a still red window over the screen, the
-app's window on top, 3 runs each alternating; private memory at the end and CPU time of all of the
-app's processes over 15 s (only `obs64.exe` and `tinycorder.exe` ran; no browser or muxer process).
+2026-12-14, the published Tinycorder 0.9.11 portable zip with default settings on Windows 11, the
+same laptop, for the README and the website: private memory at the end and CPU time over 15 s, 3 runs
+each, in % of one core.
 
-| Check | Tinycorder 0.9.11 | OBS Studio 33.0.3 |
-|---|---|---|
-| Idle with the preview, still screen: CPU (% of one core) / private memory | 1.35 / 1.56 / 3.23 %, 78 MB | 13.65 / 20.21 / 19.17 %, 238–241 MB |
-| Idle with the preview, changing window | 3.02 / 2.81 / 3.65 %, 89 MB | 15.21 / 17.40 / 14.38 %, 238–239 MB |
-| Recording 1080p60 above the changing window | 19.58 / 19.48 / 17.60 %, 198 MB; MP4 5.4–5.5 MB | 13.85 / 15.42 / 25.83 %, 476–479 MB; MP4 5.3–5.6 MB |
-| CPU cycles, millions a second, the same runs | still 47.6 / 46.3 / 43.5; changing 108.2 / 111.3 / 107.4; recording 556.2 / 573.9 / 574.6 | still 442.7 / 632.4 / 626.5; changing 455.8 / 468.3 / 474.7; recording 624.0 / 630.9 / 661.8 |
-| Download | MSI 3,502,080 bytes | installer 193,809,816 bytes (portable zip 235,774,237) |
-| On disk | 8,738,126 bytes (what the MSI installs: the exe and two licence files) | 616,829,610 bytes (the portable zip unpacked, 2,404 files) |
+| Check | Tinycorder 0.9.11 |
+|---|---|
+| Idle with the preview, still screen | 1.35 / 1.56 / 3.23 %, 78 MB |
+| Idle with the preview, a window changing colour every 15 ms | 3.02 / 2.81 / 3.65 %, 89 MB |
+| Recording 1080p60 above the changing window | 19.58 / 19.48 / 17.60 %, 198 MB; MP4 5.4–5.5 MB |
+| Download | MSI 3,502,080 bytes |
+| On disk | 8,738,126 bytes (what the MSI installs: the exe and two licence files) |
 
 Tinycorder's memory while recording, sampled every 2 s from 2 s to 28 s into a recording: 191, then
 180 MB to the end without its window set on top; 197–198 MB with it set on top above the changing window

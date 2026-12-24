@@ -225,38 +225,6 @@ h3{font-size:18px;letter-spacing:-.01em;margin:0 0 8px;font-weight:620}
 .why p{margin:0;color:var(--text-2)}
 .why .n{font-family:var(--mono);font-size:12.5px;color:var(--rec);margin-bottom:18px;display:block}
 
-/* Compare */
-.cmp{display:grid;gap:30px;max-width:900px}
-.cmp-row{display:grid;grid-template-columns:220px 1fr;gap:24px;align-items:center}
-.cmp-row dt{font-weight:600;font-size:15.5px}
-.cmp-row dt span{display:block;color:var(--text-3);font-weight:400;font-size:13.5px}
-.cmp-row dd{margin:0;display:grid;gap:7px}
-.bar{display:grid;grid-template-columns:86px 1fr;align-items:center;gap:12px;font-size:13px;color:var(--text-2)}
-.bar-t{position:relative;height:22px}
-.bar-f{height:100%;border-radius:4px;display:flex;align-items:center;justify-content:flex-end;min-width:fit-content;padding:0 8px;font:600 12.5px var(--mono);white-space:nowrap}
-.bar.us .bar-f{background:var(--text);color:var(--bg)}
-.bar.them .bar-f{background:var(--surface-2);border:1px solid var(--line-2);color:var(--text-2)}
-.bar.us > span{color:var(--text);font-weight:600}
-.cmp-note{color:var(--text-3);font-size:13.5px;max-width:52em;margin:36px 0 0}
-.cmp-how{color:var(--text-3);font-size:13.5px;max-width:52em;margin:10px 0 0}
-.cmp-how summary{cursor:pointer;color:var(--text-2);font-weight:600;width:max-content}
-.cmp-how summary:hover{color:#fff}
-.cmp-how p{margin:8px 0 0}
-.table-wrap{overflow-x:auto;margin-top:72px;border:1px solid var(--line);border-radius:16px}
-table{border-collapse:collapse;width:100%;min-width:560px;font-size:15px}
-th,td{text-align:left;padding:14px 20px;border-bottom:1px solid var(--line);vertical-align:top}
-tr:last-child td{border-bottom:0}
-thead th{font-size:13px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;background:var(--bg-2)}
-td:first-child{color:var(--text-2)}
-td:not(:first-child),th:not(:first-child){width:24%}
-.y{color:var(--ok);font-weight:700}
-.no{color:var(--text-3)}
-.pick{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:56px}
-.pick > div{border:1px solid var(--line);border-radius:16px;padding:28px 30px;background:var(--bg-2)}
-.pick > div:first-child{border-color:#3a3f4b;background:var(--surface)}
-.pick ul{margin:12px 0 0;padding-left:1.15em;color:var(--text-2)}
-.pick li{margin:6px 0}
-
 /* Features */
 .feats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .feat{border:1px solid var(--line);border-radius:16px;padding:26px 26px 24px;background:var(--bg-2);transition:border-color .2s}
@@ -317,9 +285,8 @@ footer p{margin:0;max-width:44em}
   .ro-grid{grid-template-columns:1fr 1fr}
   .ro:nth-child(3){border-left:0;padding-left:0}
   .ro:nth-child(n+3){border-top:1px solid var(--line)}
-  .why,.pick,.reqs{grid-template-columns:1fr}
+  .why,.reqs{grid-template-columns:1fr}
   .steps{grid-template-columns:1fr;gap:28px}
-  .cmp-row{grid-template-columns:1fr;gap:10px}
   .sec{padding:80px 0}
   footer .wrap{grid-template-columns:1fr}
 }
@@ -338,7 +305,6 @@ footer p{margin:0;max-width:44em}
   .btn-primary{justify-content:flex-start!important}
   .ro{padding:22px 14px 20px}
   .why > div{padding:26px 22px}
-  .bar{grid-template-columns:74px 1fr}
 }
 @media (max-width:400px){
   .top .wrap{gap:6px;padding-inline:14px}
@@ -408,7 +374,6 @@ footer .langs a[aria-current]{color:var(--text-2)}
     <a class="brand" href="#main" aria-label="{{a:brand_top}}"><svg aria-hidden="true"><use href="#i-logo"/></svg>Tinycorder</a>
     <nav class="nav" aria-label="{{a:nav_label}}">
       <a href="#why">{{t:nav_why}}</a>
-      <a href="#compare">{{t:nav_compare}}</a>
       <a href="#features">{{t:nav_features}}</a>
       <a href="#faq">{{t:nav_faq}}</a>
     </nav>
@@ -545,69 +510,6 @@ footer .langs a[aria-current]{color:var(--text-2)}
   </div>
 </section>
 
-<section class="sec" id="compare" aria-labelledby="cmp-title">
-  <div class="wrap">
-    <p class="kicker">{{t:cmp_kicker}}</p>
-    <h2 id="cmp-title">{{t:cmp_title}}</h2>
-    <p class="sec-lead">{{t:cmp_lead}}</p>
-    <dl class="cmp">
-      <div class="cmp-row"><dt>{{t:cmp_download}}<span>Windows</span></dt><dd>
-        <div class="bar us"><span>Tinycorder</span><div class="bar-t"><div class="bar-f" style="width:1.81%">{{MSI_SIZE_NUM}}&nbsp;{{MB}}</div></div></div>
-        <div class="bar them"><span>OBS Studio</span><div class="bar-t"><div class="bar-f" style="width:100%">185&nbsp;{{MB}}</div></div></div></dd></div>
-      <div class="cmp-row"><dt>{{t:cmp_installed}}<span>Windows</span></dt><dd>
-        <div class="bar us"><span>Tinycorder</span><div class="bar-t"><div class="bar-f" style="width:1.42%">{{N:8.3}}&nbsp;{{MB}}</div></div></div>
-        <div class="bar them"><span>OBS Studio</span><div class="bar-t"><div class="bar-f" style="width:100%">588&nbsp;{{MB}}</div></div></div></dd></div>
-      <div class="cmp-row"><dt>{{t:cmp_mem_idle}}<span>{{t:cmp_mem_idle_sub}}</span></dt><dd>
-        <div class="bar us"><span>Tinycorder</span><div class="bar-t"><div class="bar-f" style="width:37.4%">89&nbsp;{{MB}}</div></div></div>
-        <div class="bar them"><span>OBS Studio</span><div class="bar-t"><div class="bar-f" style="width:100%">238&nbsp;{{MB}}</div></div></div></dd></div>
-      <div class="cmp-row"><dt>{{t:cmp_mem_rec}}<span>{{t:cmp_mem_rec_sub}}</span></dt><dd>
-        <div class="bar us"><span>Tinycorder</span><div class="bar-t"><div class="bar-f" style="width:41.5%">198&nbsp;{{MB}}</div></div></div>
-        <div class="bar them"><span>OBS Studio</span><div class="bar-t"><div class="bar-f" style="width:100%">477&nbsp;{{MB}}</div></div></div></dd></div>
-      <div class="cmp-row"><dt>{{t:cmp_cpu_idle}}<span>{{t:cmp_one_core}}</span></dt><dd>
-        <div class="bar us"><span>Tinycorder</span><div class="bar-t"><div class="bar-f" style="width:20.4%">{{N:3.2}} %</div></div></div>
-        <div class="bar them"><span>OBS Studio</span><div class="bar-t"><div class="bar-f" style="width:100%">{{N:15.7}} %</div></div></div></dd></div>
-      <div class="cmp-row"><dt>{{t:cmp_cpu_rec}}<span>{{t:cmp_one_core}}</span></dt><dd>
-        <div class="bar us"><span>Tinycorder</span><div class="bar-t"><div class="bar-f" style="width:100%">19 %</div></div></div>
-        <div class="bar them"><span>OBS Studio</span><div class="bar-t"><div class="bar-f" style="width:94.7%">18 %</div></div></div></dd></div>
-    </dl>
-    <p class="cmp-note">{{t:cmp_note}}</p>
-    <details class="cmp-how"><summary>{{t:cmp_how}}</summary><p>{{t:cmp_details}}</p></details>
-
-    <div class="table-wrap">
-      <table>
-        <caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">{{t:tbl_caption}}</caption>
-        <thead><tr><th scope="col">{{t:tbl_feature}}</th><th scope="col">Tinycorder</th><th scope="col">OBS Studio</th></tr></thead>
-        <tbody>
-          <tr><td>{{t:tbl_record}}</td><td class="y">✓</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_hw}}</td><td class="y">✓</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_replay}}</td><td class="y">✓</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_crash}}</td><td class="y">✓</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_noise}}</td><td class="y">✓</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_webcam}}</td><td>{{t:tbl_webcam_us}}</td><td>{{t:tbl_webcam_them}}</td></tr>
-          <tr><td>{{t:tbl_region}}</td><td class="y">✓</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_scenes}}</td><td class="no">—</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_streaming}}</td><td class="no">—</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_plugins}}</td><td class="no">—</td><td class="y">✓</td></tr>
-          <tr><td>{{t:tbl_formats}}</td><td>{{t:tbl_formats_us}}</td><td>{{t:tbl_formats_them}}</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="pick">
-      <div><h3>{{t:pick_us}}</h3><ul>
-        <li>{{t:pick_us_1}}</li>
-        <li>{{t:pick_us_2}}</li>
-        <li>{{t:pick_us_3}}</li>
-      </ul></div>
-      <div><h3>{{t:pick_them}}</h3><ul>
-        <li>{{t:pick_them_1}}</li>
-        <li>{{t:pick_them_2}}</li>
-        <li>{{t:pick_them_3}}</li>
-      </ul></div>
-    </div>
-  </div>
-</section>
-
 <section class="sec" id="features" aria-labelledby="feat-title">
   <div class="wrap">
     <p class="kicker">{{t:feat_kicker}}</p>
@@ -696,7 +598,6 @@ footer .langs a[aria-current]{color:var(--text-2)}
     </nav>
     <nav class="langs" aria-label="{{a:language}}">{{LANG_LINKS}}</nav>
     <div class="legal">
-      <p>{{t:legal}}</p>
       <p>{{t:page_weight}}</p>
     </div>
   </div>

@@ -7,8 +7,8 @@
   <summary>Record the screen using few resources</summary>
   <description>
     <p>
-      A lightweight screen recorder whose interface follows OBS Studio, so OBS users find
-      everything where they expect it. It is not affiliated with the OBS Project.
+      A lightweight screen recorder with everything in one window: the preview, the sources, the
+      audio mixer and the recording controls.
     </p>
     <ul>
       <li>Records the screen or a window, chosen in the desktop's sharing dialog</li>

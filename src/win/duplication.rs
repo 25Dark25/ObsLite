@@ -1,4 +1,4 @@
-//! Display capture through DXGI Desktop Duplication, as OBS Studio's Display Capture does. Unlike
+//! Display capture through DXGI Desktop Duplication. Unlike
 //! Windows Graphics Capture it also sees a game in exclusive full screen (an OpenGL game such as
 //! Minecraft Java), which Windows Graphics Capture shows as one frozen picture. Window Capture uses
 //! it too, while such a game fills its screen.
@@ -309,7 +309,7 @@ fn run(
         };
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut resource = None;
-        // Looked for without waiting, as OBS Studio does: waits one after another kept the device's
+        // Looked for without waiting: waits one after another kept the device's
         // lock, and the frame producer and the encoder, on the same device, waited for it, at times
         // for hundreds of milliseconds, and frames were lost.
         match unsafe { dup.AcquireNextFrame(0, &mut info, &mut resource) } {

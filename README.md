@@ -3,19 +3,15 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17716/badge)](https://www.bestpractices.dev/projects/17716)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/25Dark25/Tinycorder/badge)](https://scorecard.dev/viewer/?uri=github.com/25Dark25/Tinycorder)
 
-Lightweight screen recorder for Windows and Linux (macOS experimental), a small alternative to OBS
-Studio for recording: on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled
-browser. The interface has the layout of OBS Studio, so OBS users find their way around it at once.
+Lightweight screen recorder for Windows and Linux (macOS experimental): on Windows a single ~8 MB
+`.exe`, on Linux a ~4 MB Flatpak, with no bundled browser. It does one thing, record, and leaves out
+streaming, scenes and plugins, which would need a much larger program.
 
 On Windows, recording 1080p60 with audio takes about 200 MB of memory and 1.5 % of the CPU
 ([how it was measured](#resource-use)).
 
 **Website and downloads: <https://25dark25.github.io/Tinycorder/>** (in the same 11 languages as the
 app)
-
-> **Tinycorder is an independent project.** It is not affiliated with, endorsed by or sponsored by
-> the OBS Project or OBS Studio, and contains no OBS code. "OBS" and "OBS Studio" are trademarks of
-> their respective owners.
 
 <img src="docs/images/main-window.png" alt="Tinycorder recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer" width="838">
 
@@ -24,7 +20,6 @@ app)
 **Contents:** [Quick start](#quick-start) ·
 [Requirements](#requirements) ·
 [Resource use](#resource-use) ·
-[Tinycorder vs OBS Studio](#tinycorder-vs-obs-studio) ·
 [Interface](#interface) ·
 [Features](#features) ·
 [Linux](#linux) ·
@@ -54,7 +49,7 @@ app)
      downloading it first:
      `flatpak install --user https://25dark25.github.io/Tinycorder/flatpak/tinycorder.flatpakref`.
    - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
-     the steps in [tinycorder-arch](https://github.com/jaweed3/obslite-arch): they add its signing
+     the steps in [obslite-arch](https://github.com/jaweed3/obslite-arch): they add its signing
      key and its repository to `pacman`. To record it also needs an H.264 encoder, from
      `gst-plugins-bad` (VA-API, NVENC) or `gst-plugins-ugly` (x264).
    - **macOS**: experimental, one command builds and installs it; see [macOS](#macos-experimental).
@@ -114,52 +109,10 @@ integrated GPU, without a webcam; your numbers will vary. The CPU is a share of 
 
 </details>
 
-## Tinycorder vs OBS Studio
-
-Tinycorder does one thing, record, and leaves out what it would need a much larger program for.
-
-| | Tinycorder | OBS Studio |
-|---|---|---|
-| Windows installer: download / on disk | 3.3 MB / 8.3 MB | 185 MB / 588 MB |
-| Windows, idle: memory / CPU | 89 MB / 0.2 % | 238 MB / 1.0 % |
-| Windows, recording 1080p60: memory / CPU | 198 MB / 1.2 % | 477 MB / 1.1 % |
-| Record the screen or a window, with desktop audio and microphone | ✓ | ✓ |
-| Replay buffer | ✓ | ✓ |
-| Recording kept after a crash | ✓ (fragmented MP4, repaired at the next start) | ✓ (MKV, or hybrid MP4) |
-| Microphone noise suppression | ✓ (RNNoise) | ✓ (RNNoise, Speex, NVIDIA) |
-| Separate audio tracks | each source, plus the mix | up to 6, chosen per source |
-| Webcam | one, anywhere, any size | any number, anywhere |
-| Region of the source | ✓ | ✓ (crop filter) |
-| Scenes, several sources, filters, transitions | — | ✓ |
-| Streaming | — | ✓ |
-| Plugins, browser source | — | ✓ |
-| Formats | H.264 + AAC in MP4 | H.264, HEVC, AV1… in MP4, MKV, MOV… |
-| Interface languages | 11 | many |
-
-Tinycorder uses less than half the memory and much less CPU idle; recording, about the same CPU.
-These figures come from a separate test, with a window changing colour on the screen, so they differ
-a little from the ones in [Resource use](#resource-use).
-
-<details>
-<summary>How it was measured</summary>
-
-Measured on 2026-12-14 on the same Windows laptop, Tinycorder 0.9.11 and OBS Studio 33.0.3, 3 runs
-each, alternating: the private memory and CPU time of all of each app's processes over 15 s, with
-the window open and a window changing colour on the screen, desktop audio on, idle with the preview
-and then recording the whole 1920×1080 screen at 60 fps, 12 Mbit/s, a keyframe every 2 s and no
-B-frames. OBS Studio renders on the RTX 4060 and records with NVENC, its default on this laptop (its
-Quick Sync encoder does not start here: `MFX_ERR_NOT_FOUND`); Tinycorder records with Quick Sync on
-the Intel GPU that drives the screen. The sizes are the installers and the files each puts on disk
-(for OBS Studio, its portable zip unpacked). The CPU is a share of all 16 threads; as a share of one
-core, as the website gives it, it is 3.2 % (Tinycorder) and 15.7 % (OBS Studio) idle, and 19 % and 18
-% recording.
-
-</details>
-
 ## Interface
 
-The layout of OBS Studio, its dark *Yami* palette and most of its wording, in the system's language
-(change it in *Settings › General*):
+A dark window with everything in view, in the system's language (change it in *Settings ›
+General*):
 
 - **Preview** on top, with a thin red frame while recording, yellow while paused. Right-click it to take
   a screenshot, or untick *Enable Preview* to stop drawing it: with something moving on the screen,
@@ -198,8 +151,8 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
 
 ### Picture
 
-- **Display or window capture**, with or without the cursor. On Windows it uses the same APIs as OBS
-  Studio: a display is duplicated (DXGI Desktop Duplication), which also records a game in exclusive
+- **Display or window capture**, with or without the cursor. On Windows a
+  display is duplicated (DXGI Desktop Duplication), which also records a game in exclusive
   full screen; windows go through Windows Graphics Capture, and a window that fills its screen alone
   (a game in full screen) is recorded by duplicating that screen.
 - **Region recording**: drag a rectangle on the preview to record only that part.
@@ -228,7 +181,7 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
 - **Separate audio tracks** for editing (*Settings › Recording*, off by default): each source on its
   own track at its volume (Desktop Audio, Microphone, then the application), and the mix as the last
   track, which is what players play. Each extra track is another AAC encoder (192 kbps).
-- **Microphone noise suppression** with RNNoise, like OBS's filter.
+- **Microphone noise suppression** with RNNoise.
 
 ### Recording
 
@@ -239,7 +192,7 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
   the file keeps all but the last fraction of a second, and the next time Tinycorder starts it turns
   that file into a regular MP4.
 - **Pause and resume** without gaps: paused time never reaches the file, in video or audio.
-- **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in *Settings › Recording*) in memory,
+- **Replay buffer**: keeps the last 20 s (5–600, in *Settings › Recording*) in memory,
   and *Save Replay* writes them to a new MP4. It can run on its own or together with a recording;
   one started while it runs begins at once. When it stops by itself (the captured window was
   closed), what it held can still be saved. It takes about 30 MB of memory for 20 s at 1080p60 in
@@ -251,7 +204,7 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
   saving a replay, screenshot, muting the microphone and push-to-talk (heard only while the hotkey
   is held; on Windows it can be Ctrl, Alt, Shift or Caps Lock alone). They work from any
   application, and each can have a second combination.
-- **Hidden from capture** (Windows): like OBS's option, the Tinycorder window never appears in
+- **Hidden from capture** (Windows): the Tinycorder window never appears in
   recordings or in its own preview.
 - **11 languages**: English, Spanish, German, French, Italian, Polish, Brazilian Portuguese,
   Russian, Japanese and Chinese (Simplified and Traditional). Brazilian Portuguese was translated by
@@ -518,8 +471,8 @@ Those requests carry nothing but the program's name and version (`tinycorder/<ve
 your IP address like for any web page, under the [GitHub Privacy
 Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 Links in the app (the website, a release page) open in your browser. For no network at all on
-Windows, turn the update check off, or block Tinycorder in Windows Firewall. On Linux and macOS, Obs
-Lite makes no network requests, and the Flatpak has no network access at all: `flatpak update`, or
+Windows, turn the update check off, or block Tinycorder in Windows Firewall. On Linux and macOS, Tinycorder
+makes no network requests, and the Flatpak has no network access at all: `flatpak update`, or
 your desktop, asks GitHub Pages for its new versions, not Tinycorder.
 
 ## Security

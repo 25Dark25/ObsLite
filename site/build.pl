@@ -42,7 +42,7 @@ sub decode_json_text { JSON::PP->new->relaxed(0)->decode($_[0]) }
 
 # Every key the template and the FAQ use, in every language.
 my @keys = ($template =~ /\{\{[taj]:(\w+)\}\}/g);
-push @keys, qw(lang_name hint decimal mb), map { ("faq${_}_q", "faq${_}_a") } 1 .. 10;
+push @keys, qw(lang_name hint decimal mb), map { ("faq${_}_q", "faq${_}_a") } 1 .. 8;
 for my $l (@langs) {
     my @missing = grep { !exists $text{$l->[0]}{$_} } @keys;
     die "i18n/$l->[0].json lacks: @missing\n" if @missing;
@@ -65,7 +65,7 @@ for my $l (@langs) {
     my $faq_html = join "\n", map {
         my $open = $_ == 1 ? ' open' : '';
         qq(      <details$open>\n        <summary>$t->{"faq${_}_q"}</summary>\n        <div class="a"><p>$t->{"faq${_}_a"}</p></div>\n      </details>)
-    } 1 .. 10;
+    } 1 .. 8;
     my $faq_ld = $json->encode({
         '@context' => 'https://schema.org',
         '@type' => 'FAQPage',
@@ -74,7 +74,7 @@ for my $l (@langs) {
             '@type' => 'Question',
             name => plain($t->{"faq${_}_q"}),
             acceptedAnswer => { '@type' => 'Answer', text => plain($t->{"faq${_}_a"}) },
-        } } 1 .. 10],
+        } } 1 .. 8],
     });
     $faq_ld =~ s{</}{<\\/}g;
     chomp $faq_ld;

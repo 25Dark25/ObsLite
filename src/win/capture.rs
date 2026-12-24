@@ -945,7 +945,7 @@ pub struct Session {
 impl Session {
     pub fn start(opts: SessionOptions, repaint: Option<eframe::egui::Context>) -> Result<Self, String> {
         let shared = Arc::new(Shared::new(repaint));
-        // A screen is duplicated, as OBS Studio does: Windows Graphics Capture shows a game in
+        // A screen is duplicated: Windows Graphics Capture shows a game in
         // exclusive full screen as one frozen picture. It is used where duplication cannot start.
         if let SourceId::Monitor(monitor) = opts.source {
             let mut sink = Sink::new(flags(&opts, &shared));

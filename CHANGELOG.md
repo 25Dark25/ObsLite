@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Obs Lite is now called Tinycorder. It is the same program by the same people, with a name of its own.
+
 ### Changed
 
+- The application, its files, its website and its downloads are called Tinycorder. *Update now* in
+  Obs Lite brings it, and settings, hotkeys and recordings are kept. On Windows the installer
+  replaces Obs Lite, and a shortcut you pinned to the old program opens the new one.
 - On Windows, while Tinycorder is minimized and records nothing, it stops capturing the screen and the
   desktop audio, and starts again when its window comes back, with a hotkey or from the tray. In a
   test it used 56 MB of memory instead of 87 MB, and about a third of the CPU. A recording started
@@ -169,8 +174,8 @@ faults; most of the fixes below come from that.
   no longer leaves a gap in the sound or freezes the window: up to ten seconds of recording wait for
   it in memory.
 - Every recording cut short is repaired at the next start, not only the last one, in the
-  background: a slow or network drive no longer keeps the window from opening. A repair that Obs
-  Lite was closed in the middle of is done again at the next start, once.
+  background: a slow or network drive no longer keeps the window from opening. A repair that Tinycorder
+  was closed in the middle of is done again at the next start, once.
 - A recording that filled the 4 GB a file can have on a FAT32 drive is no longer tried to be made a
   regular MP4 at every start: its index does not fit. It plays as it is.
 - The replay buffer started during a recording now starts filling at once. It waited for the
@@ -463,8 +468,8 @@ faults; most of the fixes below come from that.
   Windows, while another window covers Tinycorder whole (a game in front, for example), the meters
   rest, as when it is minimized, and start again when it shows. Sound starting on a muted input,
   or on a microphone waiting for its push-to-talk key, no longer wakes the window, and sound
-  starting wakes it once instead of twice. In a test with the microphone on and a quiet room, Obs
-  Lite used 1.3 % of one core instead of 7.8 % while covered, 2.1 % instead of 8.0 % with
+  starting wakes it once instead of twice. In a test with the microphone on and a quiet room, Tinycorder
+  used 1.3 % of one core instead of 7.8 % while covered, 2.1 % instead of 8.0 % with
   push-to-talk waiting, and 9.0 % instead of 11.3 % in view. A meter turned up above 100 % now
   also wakes the window for a sound too quiet to show at 100 %.
 - On Windows, the frames waiting for the hardware encoder are made as they are needed, instead of
@@ -483,11 +488,11 @@ faults; most of the fixes below come from that.
   less memory in Japanese and 19 to 20 MB less in Chinese in a test, the same as in English.
 - On Windows, Tinycorder writes the MP4 files itself, as it already did on macOS, instead of
   through Media Foundation's MP4 writer. Each saved replay left Media Foundation holding on to
-  memory until the replay buffer was turned off: in a test with a 2-minute replay buffer, Obs
-  Lite used 279 MB after four saves instead of 372 MB, and at most 279 MB while saving instead of
+  memory until the replay buffer was turned off: in a test with a 2-minute replay buffer, Tinycorder
+  used 279 MB after four saves instead of 372 MB, and at most 279 MB while saving instead of
   392 MB. Recording uses 2 to 3 MB less memory and the same CPU; the files are the same size.
 - On Windows, when a recording is the screen's size, the picture is turned into the encoder's
-  format by two small shaders on the graphics card, as OBS Studio does, instead of the graphics
+  format by two small shaders on the graphics card instead of the graphics
   card's video processor, which took about 35 MB of memory. Recording 1080p60 used 208 to 213 MB
   instead of 242 to 248 MB in a test, and the replay buffer 220 to 223 MB instead of 255 to
   259 MB; the graphics card did less work, and the picture is the same. A recording of another
@@ -562,8 +567,8 @@ faults; most of the fixes below come from that.
   the window instead of one each. On a moving screen with the webcam on, the window is redrawn 5
   times a second instead of 10 (preview at 5 fps), and Tinycorder used 10.0 % of one core instead
   of 12.2 %. On a still screen the webcam's picture keeps its own clock, as before.
-- On Windows, no preview pictures are made while another program's window hides the whole Obs
-  Lite window, as a game or a maximized browser over it: as when it is minimized. On a moving
+- On Windows, no preview pictures are made while another program's window hides the whole Tinycorder
+  window, as a game or a maximized browser over it: as when it is minimized. On a moving
   screen with the window covered, Tinycorder used 37 million CPU cycles a second instead of 128
   (about 1.2 % of one core instead of 4.2 %). Only one window over all of it counts, and never
   one that can be seen through, so the preview never stops while any of it is in sight; it goes
@@ -691,8 +696,8 @@ faults; most of the fixes below come from that.
   line says so. On Linux it needs a desktop that tells when a shortcut is let go; otherwise
   Mic/Aux stays on after the first press.
 - On Windows, push-to-talk can be Right Alt or Right Ctrl alone: press and let go of the key in
-  its field. Windows cannot register a modifier key alone as a hotkey, so while one is set Obs
-  Lite is told of every key going down or up and looks only at that key (through Windows' raw
+  its field. Windows cannot register a modifier key alone as a hotkey, so while one is set Tinycorder
+  is told of every key going down or up and looks only at that key (through Windows' raw
   input, not a keyboard hook). While the key is held it is also checked every 50 ms, so the
   microphone still turns off when Windows does not send the release, as on a UAC prompt or
   Ctrl+Alt+Del. On Korean layouts, which give the key another code, that check does not work;
@@ -767,7 +772,7 @@ faults; most of the fixes below come from that.
   (Intel graphics, 144 Hz screen), recording 1080p60 while typing and scrolling in an editor lost
   about a quarter of the frames: Tinycorder waited for each new desktop picture holding the
   graphics device, and making and encoding the frames had to wait for it, at times for hundreds
-  of milliseconds. It now looks for the new picture without waiting, as OBS Studio does; the same
+  of milliseconds. It now looks for the new picture without waiting; the same
   test records every frame (1854 of 1854 in 31 s), and a screen changing every frame, where 28 %
   of the frames were lost, now loses none. Recording uses about 5-15 % more CPU, mostly to encode
   the frames that were lost before (per frame, a fifth to a quarter less); with the window open
@@ -809,14 +814,14 @@ faults; most of the fixes below come from that.
 
 - The webcam can be moved and resized on the preview also while recording or while the replay
   buffer runs; the recording follows at once.
-- The Audio Mixer looks more like OBS Studio's: each channel has a stereo meter (left and right)
+- The Audio Mixer is clearer: each channel has a stereo meter (left and right)
   that moves smoothly and holds its peaks for a moment, and the level next to it shows the volume
   set with the slider instead of the sound's level. Thanks to @moongetsu.
 
 ### Fixed
 
 - Display Capture records games in exclusive full screen, such as Minecraft Java, which were
-  recorded as one frozen picture on Windows 10. Like OBS Studio's, it now duplicates the screen
+  recorded as one frozen picture on Windows 10. It now duplicates the screen
   (DXGI Desktop Duplication); it uses the previous way only where that cannot start, and the CPU
   use stays the same or lower (#146).
 - Window Capture follows a game that closes its window and opens a new one with the same name
@@ -1269,7 +1274,7 @@ changes.
 ### Added
 
 - English interface, following the Windows display language or chosen in Settings › General.
-- Option to hide tinycorder from screen capture, like OBS Studio's (on by default).
+- Option to hide tinycorder from screen capture (on by default).
 - PNG screenshots of the source at full resolution: File menu, preview context menu or hotkey.
 - Configurable global hotkeys, including taking a screenshot and muting Mic/Aux.
 - Recording a region of the source, chosen by dragging on the preview.
@@ -1286,7 +1291,7 @@ changes.
 
 ### Added
 
-- Screen recorder for Windows with an OBS Studio-like interface (preview, Sources, Audio Mixer and
+- Screen recorder for Windows with everything in one window (preview, Sources, Audio Mixer and
   Controls docks, status bar, Settings dialog) in Spanish.
 - Display and window capture through Windows Graphics Capture, with optional cursor.
 - Hardware H.264 encoding to MP4 at a constant 30 or 60 fps, with optional downscaling to 1440p,
