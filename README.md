@@ -301,8 +301,8 @@ The same interface and recordings, with what Linux desktops allow:
 ## macOS (experimental)
 
 Experimental and built from source only: there is no signed or notarized app and no macOS
-release. The project's maintainer has no Mac to check it on, so reports that give the Mac model
-and the macOS version help a lot.
+release. I don't have a Mac to check it on, so reports that give the Mac model and the macOS
+version help a lot.
 
 To install it, paste this in *Terminal*. It installs the Xcode Command Line Tools (macOS asks
 first) and Rust when they are missing, builds the latest release (about 5 to 15 minutes, with

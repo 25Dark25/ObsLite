@@ -2,7 +2,7 @@
 
 ## What users will notice
 
-<!-- One or two sentences, or "nothing". The maintainer writes the changelog line from this. -->
+<!-- One or two sentences, or "nothing". I write the changelog line from this. -->
 
 ## How it was tested
 
