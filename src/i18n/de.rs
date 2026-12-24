@@ -210,6 +210,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ),
     ("the camera stopped sending pictures", "die Kamera sendet keine Bilder mehr"),
     ("the audio input stopped sending sound", "die Audioquelle sendet keinen Ton mehr"),
+    ("Low", "Niedrig"),
     ("Standard", "Standard"),
     ("Good", "Gut"),
     ("High", "Hoch"),

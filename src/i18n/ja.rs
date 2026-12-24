@@ -210,6 +210,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ),
     ("the camera stopped sending pictures", "カメラから映像が届かなくなりました"),
     ("the audio input stopped sending sound", "音声入力から音が届かなくなりました"),
+    ("Low", "低"),
     ("Standard", "標準"),
     ("Good", "良好"),
     ("High", "高"),
