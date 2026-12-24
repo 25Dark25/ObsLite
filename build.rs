@@ -64,9 +64,11 @@ fn shade(x: f32, y: f32) -> [f32; 4] {
     [0.0, 0.0, 0.0, 0.0]
 }
 
-/// Encodes RGBA images as an .ico with 32-bit BMP entries.
+/// Encodes RGBA images as an .ico: 32-bit BMP entries, and a PNG for 256 px, as Windows' own icons
+/// have it (uncompressed it was 270 KB of the program).
 fn ico(sizes: &[u32]) -> Vec<u8> {
-    let images: Vec<Vec<u8>> = sizes.iter().map(|&size| bmp_entry(size, &render(size))).collect();
+    let entry = |size| if size >= 256 { png(size) } else { bmp_entry(size, &render(size)) };
+    let images: Vec<Vec<u8>> = sizes.iter().map(|&size| entry(size)).collect();
     let mut out = Vec::new();
     out.extend_from_slice(&[0, 0, 1, 0]);
     out.extend_from_slice(&(sizes.len() as u16).to_le_bytes());
@@ -81,6 +83,15 @@ fn ico(sizes: &[u32]) -> Vec<u8> {
     for data in images {
         out.extend_from_slice(&data);
     }
+    out
+}
+
+fn png(size: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, size, size);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().unwrap().write_image_data(&render(size)).unwrap();
     out
 }
 
@@ -218,11 +229,7 @@ fn main() {
     fs::write(out.join("icon64.rgba"), render(64)).unwrap();
     let ico_path = out.join("icon.ico");
     fs::write(&ico_path, ico(&[16, 24, 32, 48, 64, 256])).unwrap();
-    let png = fs::File::create(out.join("icon256.png")).unwrap();
-    let mut encoder = png::Encoder::new(png, 256, 256);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header().unwrap().write_image_data(&render(256)).unwrap();
+    fs::write(out.join("icon256.png"), png(256)).unwrap();
 
     // macOS reads the camera and microphone permission texts (and the app's name) from the
     // executable's Info.plist, which a binary outside an app bundle carries in a section of its

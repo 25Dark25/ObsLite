@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   desktop audio, and starts again when its window comes back, with a hotkey or from the tray. In a
   test it used 56 MB of memory instead of 87 MB, and about a third of the CPU. A recording started
   with a hotkey starts as fast as before, with its sound from the first moment.
+- The program is smaller: on Windows `obs-lite.exe` takes 8.1 MB instead of 8.7 MB. A font that was
+  never shown is left out, and the largest icon is compressed. The window and the icon look the same.
 
 ### Fixed
 

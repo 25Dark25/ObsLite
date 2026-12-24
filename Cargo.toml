@@ -16,7 +16,9 @@ include = ["/src", "/build.rs", "/packaging/macos/Info.plist", "/README.md", "/C
 # Already used by the window (egui) for text; named here to copy screenshots off its thread.
 arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 dirs = "7.0.0"
-eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow", "default_fonts"] }
+eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow"] }
+# The fonts egui would bundle, one by one: only one of them is used (see `apply_language`).
+epaint_default_fonts = "0.38.0"
 nnnoiseless = { version = "0.5.2", default-features = false }
 png = "0.18.1"
 rfd = "0.18.0"
@@ -39,7 +41,7 @@ windows-future = "0.3.2"
 # handshake the xdg-dbus-proxy of Flatpak before 0.1.6 (Ubuntu 24.04, Linux Mint 22, Debian 12)
 # cuts off, so a Flatpak there reaches no portal.
 ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "camera", "documents", "global_shortcuts", "notification", "open_uri", "screencast"] }
-eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow", "default_fonts", "wayland", "x11"] }
+eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow", "wayland", "x11"] }
 futures-util = { version = "0.3.34", default-features = false }
 gstreamer = "0.25.4"
 gstreamer-app = "0.25.2"

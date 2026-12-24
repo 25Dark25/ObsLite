@@ -4504,6 +4504,17 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
     });
 }
 
+/// The font in the program, for what the system's do not have. Not egui's own set: its font for
+/// code, unused here, would be 0.3 MB of the program.
+fn bundled_fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::empty();
+    fonts.font_data.insert("bundled".into(), Arc::new(egui::FontData::from_static(epaint_default_fonts::UBUNTU_LIGHT)));
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts.families.insert(family, vec!["bundled".into()]);
+    }
+    fonts
+}
+
 /// Sets the interface language and the fonts it needs. The bundled fonts have no Chinese or
 /// Japanese characters, so those take the system's; without one the text would be empty boxes,
 /// so Obs Lite shows in English and says why.
@@ -4515,7 +4526,7 @@ fn apply_language(
     cjk_font: impl FnOnce(Language) -> Option<(egui::epaint::text::Blob, u32)>,
 ) -> Option<String> {
     let language = choice.unwrap_or_else(Language::system);
-    let mut fonts = egui::FontDefinitions::default();
+    let mut fonts = bundled_fonts();
     let mut titles = fonts.families[&egui::FontFamily::Proportional].clone();
     if let Some([(regular, regular_index), (semibold, semibold_index)]) = ui_fonts {
         fonts.font_data.insert("ui".into(), Arc::new(egui::FontData::from_blob(regular, regular_index)));
@@ -4997,6 +5008,13 @@ mod tests {
     /// The interface language is global; tests that depend on it take this lock.
     use crate::i18n::TEST_LOCK as LANGUAGE;
 
+    /// With the program's own font: without one, egui draws boxes of another width.
+    fn test_context() -> egui::Context {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(bundled_fonts());
+        ctx
+    }
+
     fn test_app() -> App {
         let mut app = App {
             config: Config::default(),
@@ -5028,7 +5046,7 @@ mod tests {
             meter_peak_hold: [[0.0; 2]; 3],
             meter_last: Instant::now(),
             meters_shown: true,
-            ctx: egui::Context::default(),
+            ctx: test_context(),
             last_drawn: Instant::now(),
             texture: None,
             texture_seq: None,
@@ -5117,7 +5135,7 @@ mod tests {
 
     #[test]
     fn a_region_starts_where_the_mouse_was_pressed() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.picking_region = true;
         let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0));
@@ -5175,7 +5193,7 @@ mod tests {
 
     #[test]
     fn a_click_places_the_vertical_region() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         (app.picking_region, app.picking_vertical) = (true, true);
         let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0));
@@ -5205,7 +5223,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("obs-lite-shot-{}", std::process::id()));
         let mut app = test_app();
         app.config.output_dir = dir.clone();
-        app.save_screenshot(&egui::Context::default(), 2, 2, vec![255; 2 * 2 * 4]);
+        app.save_screenshot(&test_context(), 2, 2, vec![255; 2 * 2 * 4]);
         // Exiting right after taking a screenshot left a PNG cut short: the thread writing it
         // was not one exit waits for.
         assert_eq!(app.jobs.len(), 1, "not a job exit waits for");
@@ -5336,7 +5354,7 @@ mod tests {
         // The dialog holds a copy while recording hotkeys remain active.
         let mut draft = app.config.clone();
         draft.notifications = true;
-        app.handle(&egui::Context::default(), Action::ToggleMicMute);
+        app.handle(&test_context(), Action::ToggleMicMute);
         assert!(app.config.mic_muted);
         app.apply_settings(draft);
         assert!(app.config.mic_muted, "OK restored the old mute state");
@@ -5416,7 +5434,7 @@ mod tests {
 
     #[test]
     fn push_to_talk_lets_the_mic_through_only_while_held() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.config.mic_volume = 0.5;
         app.mic = Some(Input::idle(InputKind::Microphone));
@@ -5514,7 +5532,7 @@ mod tests {
 
     #[test]
     fn the_camera_picture_is_put_on_screen_at_the_preview_rate() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         assert_eq!(app.config.preview_fps, 5);
         let camera = Camera::start_with(
@@ -5594,7 +5612,7 @@ mod tests {
     #[test]
     fn an_audio_input_that_fails_during_a_session_is_told() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.system = Some(Input::broken(InputKind::System, "no output"));
         app.mic = Some(Input::broken(InputKind::Microphone, "unplugged"));
@@ -5632,7 +5650,7 @@ mod tests {
     #[test]
     fn a_replay_buffer_that_stopped_by_itself_can_still_be_saved() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.config.output_dir = std::env::temp_dir().join(format!("obs-lite-kept-replay-{}", std::process::id()));
         // A session with nothing to capture (no such window), with half a second in its replay buffer.
@@ -5685,7 +5703,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             tx.send(Ok(PathBuf::from("rec.mp4"))).unwrap();
             (app.rec, app.capture_error) = (RecState::Saving(rx), error.map(str::to_owned));
-            app.poll(&egui::Context::default());
+            app.poll(&test_context());
             let status = app.status.take().expect("a status");
             assert!(status.text.starts_with(expected) && status.file.is_some(), "{}", status.text);
         }
@@ -5695,7 +5713,7 @@ mod tests {
     #[test]
     fn an_application_without_a_window_keeps_its_audio() {
         // This process has no window to list, as an application closed to the notification area.
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         let exe = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
         assert!(!capture::list_audio_apps().iter().any(|a| a.exe == exe));
@@ -5720,7 +5738,7 @@ mod tests {
     #[test]
     fn a_camera_that_stopped_is_left_out_and_the_user_told() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.config.camera = Some(CameraConfig { device: "cam".into(), name: "Cam".into(), place: Place { x: 1.0, y: 1.0, width: 0.2 } });
         app.camera = Some(Camera::start_with(|_, _| Err("unplugged".into()), true, None));
@@ -5762,7 +5780,7 @@ mod tests {
         app.refresh_source_list();
         assert!(app.selected.is_none(), "{:?} chosen without the user", app.selected);
         // Choosing one does away with what was said of the last (this one says something of its own).
-        app.select_source(&egui::Context::default(), SourceId::Window(1));
+        app.select_source(&test_context(), SourceId::Window(1));
         assert_ne!(app.status.map(|s| s.text).as_deref(), Some("gone"));
     }
 
@@ -5792,7 +5810,7 @@ mod tests {
     #[test]
     fn a_recording_saved_whole_is_not_repaired_at_the_next_start() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         for (result, kept) in [(Ok(PathBuf::from("rec.mp4")), false), (Err("disk full".to_owned()), true)] {
             let mut app = test_app();
             app.config.recording_started(PathBuf::from("rec.mp4"));
@@ -5886,14 +5904,14 @@ mod tests {
         assert!(app.on_saved_source());
         // Another one chosen: it is no longer wanted.
         app.config.absent_region = region;
-        app.select_source(&egui::Context::default(), SourceId::Window(0));
+        app.select_source(&test_context(), SourceId::Window(0));
         assert_eq!((app.config.region, app.config.absent_region), (None, None));
     }
 
     #[test]
     fn saved_message_survives_a_source_that_is_gone() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         // The recorded window was closed: its handle no longer exists.
         app.selected = Some(SourceId::Window(0));
@@ -5983,7 +6001,7 @@ mod tests {
         use crate::platform::capture::{display_id, list_displays};
         const NO_DISPLAY: isize = 0x7fff_fff0;
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         let Some(screen) = list_displays().into_iter().next() else { return eprintln!("skipped, no screen") };
         let SourceId::Monitor(handle) = screen.id else { unreachable!() };
@@ -6040,7 +6058,7 @@ mod tests {
     #[test]
     fn a_recording_does_not_start_on_a_window_that_is_gone() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.config.system_audio = false;
         app.selected = Some(SourceId::Window(0));
@@ -6057,7 +6075,7 @@ mod tests {
     #[test]
     fn a_failed_save_is_still_said_once_its_window_is_gone() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         for failed_after in [true, false] {
             let mut app = test_app();
             app.selected = Some(SourceId::Window(0));
@@ -6078,7 +6096,7 @@ mod tests {
     #[test]
     fn a_hotkey_that_cannot_start_says_why() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         // The recording just stopped is still being written: neither can start yet.
         let (_saving, rx) = mpsc::channel();
@@ -6102,7 +6120,7 @@ mod tests {
 
     #[test]
     fn a_file_saved_at_the_same_moment_does_not_hide_a_failed_save() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.spawn_job(&ctx, || failed("disk full".into()));
         app.spawn_job(&ctx, || saved("replay saved".into(), PathBuf::from("replay.mp4")));
@@ -6115,7 +6133,7 @@ mod tests {
 
     #[test]
     fn a_new_release_opens_the_dialog_unless_skipped() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let release = Release { version: "9.0.0".into(), installer: None };
         for (skipped, dialog) in [(None, true), (Some("8.0.0"), true), (Some("9.0.0"), false)] {
             let mut app = test_app();
@@ -6138,7 +6156,7 @@ mod tests {
     #[test]
     fn a_requested_update_check_reuses_a_pending_check_and_shows_a_skipped_release() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.config.check_updates = false;
         app.updating = Updating::Failed("previous download failed".into());
@@ -6159,7 +6177,7 @@ mod tests {
 
     #[test]
     fn an_update_check_answering_during_a_download_keeps_the_release_being_installed() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         let installing = Release { version: "9.0.0".into(), installer: None };
         (app.update, app.update_dialog) = (Some(installing.clone()), true);
@@ -6178,7 +6196,7 @@ mod tests {
     fn a_requested_update_check_reports_success_failure_and_a_stopped_worker() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         i18n::set(Language::English);
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         for (result, expected, error) in [
             (Some(Ok(None)), "Obs Lite is up to date.", false),
             (Some(Err("offline".into())), "Could not check for updates: offline", true),
@@ -6214,7 +6232,7 @@ mod tests {
     fn a_failed_update_download_is_told() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         i18n::set(Language::English);
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         let (tx, rx) = mpsc::channel();
         tx.send(Err("the file does not match its SHA-256".into())).unwrap();
@@ -6230,7 +6248,7 @@ mod tests {
     #[test]
     fn the_window_place_is_kept_while_shown_normally_and_not_while_minimized() {
         let mut app = test_app();
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         // A 1.5 screen scale: egui's points are the desktop's pixels / 1.5.
         // `outer` is None where the desktop does not tell where the window is (Wayland).
         let pass = |app: &mut App, minimized: bool, maximized: bool, outer: Option<Rect>, inner: Rect| {
@@ -6270,7 +6288,7 @@ mod tests {
         i18n::set(Language::Russian);
         let mut app = test_app();
         app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::General, capturing: None });
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let frame = eframe::Frame::_new_kittest();
         let mut shapes = Vec::new();
         for _ in 0..4 {
@@ -6308,7 +6326,7 @@ mod tests {
             for &(page, capturing) in &cases {
                 let mut app = test_app();
                 app.settings = Some(SettingsDialog { draft: Config::default(), page, capturing });
-                let ctx = egui::Context::default();
+                let ctx = test_context();
                 apply_theme(&ctx); // the spacing users see
                 // And the fonts: Segoe UI on Windows.
                 apply_language(&ctx, Some(language), crate::platform::sys::ui_fonts(), crate::platform::sys::cjk_font);
@@ -6353,7 +6371,7 @@ mod tests {
                     if update {
                         app.update = Some(Release { version: "10.10.10".into(), installer: None });
                     }
-                    let ctx = egui::Context::default();
+                    let ctx = test_context();
                     apply_language(&ctx, Some(language), fonts.clone(), crate::platform::sys::cjk_font);
                     let mut output = None;
                     // The fonts change at the second pass.
@@ -6411,7 +6429,7 @@ mod tests {
             let fonts = if cfg!(windows) { vec![None, crate::platform::sys::ui_fonts()] } else { vec![None] };
             // The smallest window and the usual one.
             for (width, fonts) in [900.0, 1180.0].into_iter().flat_map(|w| fonts.iter().map(move |f| (w, f.clone()))) {
-                let ctx = egui::Context::default();
+                let ctx = test_context();
                 apply_theme(&ctx);
                 apply_language(&ctx, Some(language), fonts, crate::platform::sys::cjk_font);
                 let mut app = test_app();
@@ -6439,7 +6457,7 @@ mod tests {
 
     /// The cursor with the pointer over `text`, drawn by `draw`.
     fn cursor_over(text: &str, mut draw: impl FnMut(&mut egui::Ui)) -> egui::CursorIcon {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         apply_theme(&ctx);
         let screen = Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1180.0, 800.0)));
         let mut place = None;
@@ -6503,7 +6521,7 @@ mod tests {
             let can_update = installer.is_some() && !failed;
             app.update = Some(Release { version: "10.10.10".into(), installer });
             app.update_dialog = true;
-            let ctx = egui::Context::default();
+            let ctx = test_context();
             let flat = dialog_shapes(&ctx, |ctx| app.update_dialog(ctx));
             assert_dialog_fits(language, tr!("Nueva versión disponible", "New version available"), &flat);
             let update_now = tr!("Actualizar ahora", "Update now");
@@ -6520,7 +6538,7 @@ mod tests {
             i18n::set(language);
             let mut app = test_app();
             app.exit_dialog = true;
-            let flat = dialog_shapes(&egui::Context::default(), |ctx| app.exit_dialog(ctx));
+            let flat = dialog_shapes(&test_context(), |ctx| app.exit_dialog(ctx));
             assert_dialog_fits(language, tr!("¿Salir mientras se graba?", "Exit while recording?"), &flat);
         }
         i18n::set(Language::Spanish);
@@ -6535,7 +6553,7 @@ mod tests {
         let close = |app: &mut App| {
             let mut input = egui::RawInput::default();
             input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
-            let mut output = egui::Context::default().run_ui(input, |ui| app.ask_before_exit(ui.ctx()));
+            let mut output = test_context().run_ui(input, |ui| app.ask_before_exit(ui.ctx()));
             output.textures_delta.clear(); // no renderer
             output.viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::CancelClose)
         };
@@ -6603,7 +6621,7 @@ mod tests {
     #[test]
     fn chinese_or_japanese_without_a_font_shows_in_english() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let warning = apply_language(&ctx, Some(Language::Japanese), None, |_| None);
         assert_eq!(i18n::current(), Language::English);
         assert!(warning.is_some_and(|w| w.contains("Japanese")));
@@ -6632,7 +6650,7 @@ mod tests {
         assert_eq!(crate::platform::sys::ui_fonts().is_some(), cfg!(windows));
         for fonts in [None, crate::platform::sys::ui_fonts()] {
             let system = fonts.is_some();
-            let ctx = egui::Context::default();
+            let ctx = test_context();
             apply_language(&ctx, Some(Language::Russian), fonts, |_| None);
             ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
             let definitions = ctx.fonts(|f| f.definitions().clone());
@@ -6654,7 +6672,7 @@ mod tests {
             let Some((font, face)) = crate::platform::sys::cjk_font(language) else { continue };
             // Also with the number of a style, as fontconfig gives with a variable font.
             for index in [face, face | 4 << 16] {
-                let ctx = egui::Context::default();
+                let ctx = test_context();
                 assert_eq!(apply_language(&ctx, Some(language), None, |_| Some((font.clone(), index))), None);
                 // Fonts change at the next pass.
                 ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
@@ -6765,7 +6783,7 @@ mod tests {
         app.sources = vec![Source { id: SourceId::Monitor(1), label: "Display 1".into() }];
         app.selected = Some(SourceId::Monitor(1));
         app.config.camera = Some(CameraConfig { device: "cam".into(), name: "Cam".into(), place: Place::default() });
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         sources_pass(&ctx, &mut app, Vec::new());
         let texts = sources_pass(&ctx, &mut app, Vec::new());
         let find = |texts: &[(String, egui::Pos2)], start: &str| texts.iter().find(|(t, _)| t.starts_with(start)).map(|(_, at)| *at);
@@ -6791,7 +6809,7 @@ mod tests {
         let mut app = test_app();
         app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(0) });
         let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         settings_pass(&ctx, &mut app, Vec::new());
         settings_pass(&ctx, &mut app, vec![escape.clone()]);
         let dialog = app.settings.as_ref().expect("still open");
@@ -6804,7 +6822,7 @@ mod tests {
     #[test]
     fn a_key_alone_is_taken_only_for_push_to_talk() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         // Rows: Start / Stop Recording is the first, push-to-talk the last (6).
         // Each row's hotkey before, and the one wanted after.
         for (lone, row, before, wanted) in [
@@ -6840,7 +6858,7 @@ mod tests {
         for super_key in [egui::Key::SuperLeft, egui::Key::SuperRight] {
             for held_before in [false, true] {
                 for key in [egui::Key::F9, egui::Key::R] {
-                    let ctx = egui::Context::default();
+                    let ctx = test_context();
                     let mut app = test_app();
                     app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: None });
                     let event = |key, pressed, modifiers| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
@@ -6877,7 +6895,7 @@ mod tests {
         use egui::Key::{Equals, Minus, Num0, Q};
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         for (key, alt, shift) in [(Q, false, false), (Q, true, false), (Q, false, true), (Minus, false, false), (Equals, false, false), (Num0, true, false)] {
-            let ctx = egui::Context::default();
+            let ctx = test_context();
             ctx.set_zoom_factor(1.2);
             let mut app = test_app();
             app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(0) });
@@ -6936,7 +6954,7 @@ mod tests {
                 cfg!(windows).then_some("ControlLeft"),
             ),
         ] {
-            let ctx = egui::Context::default();
+            let ctx = test_context();
             let mut app = test_app();
             app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(6) });
             settings_pass(&ctx, &mut app, Vec::new());
@@ -6948,7 +6966,7 @@ mod tests {
             assert_eq!(dialog.capturing, if wanted.is_some() { None } else { Some(6) });
         }
         // Shift pressed before the wait began, held until it repeats, then let go: not taken.
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: None });
         settings_pass(&ctx, &mut app, vec![key(ShiftLeft, true)]);
@@ -6967,7 +6985,7 @@ mod tests {
     fn clearing_a_waiting_hotkey_cancels_key_capture() {
         // The names column, and so where the × is, follows the language other tests change.
         let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(0) });
         let frame = eframe::Frame::_new_kittest();
@@ -7075,7 +7093,7 @@ mod tests {
     fn a_second_combination_is_added_and_moves_up_when_the_first_is_cleared() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         // + was clicked on the first row: its second combination waits for a key (row 7).
         app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::Hotkeys, capturing: Some(7) });
@@ -7119,7 +7137,7 @@ mod tests {
         let mut app = test_app();
         app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::General, capturing: None });
         app.tray_commands.lock().unwrap().push(TrayCommand::ToggleRecording);
-        app.poll(&egui::Context::default());
+        app.poll(&test_context());
         let status = app.status.as_ref().expect("a status");
         assert!(status.text.contains("ajustes"), "status: {}", status.text);
         assert!(matches!(app.rec, RecState::Idle));
@@ -7127,7 +7145,7 @@ mod tests {
 
     #[test]
     fn a_missing_tray_keeps_the_minimized_window_on_the_taskbar() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.config.minimize_to_tray = true;
         let mut input = egui::RawInput::default();
@@ -7139,7 +7157,7 @@ mod tests {
 
     #[test]
     fn turning_off_minimize_to_tray_restores_a_hidden_taskbar_button() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.config.minimize_to_tray = false;
         app.hidden = true;
@@ -7205,7 +7223,7 @@ mod tests {
     fn a_recordings_folder_that_cannot_be_opened_is_said() {
         let file = std::env::temp_dir().join(format!("obs-lite-not-a-folder-{}", std::process::id()));
         std::fs::write(&file, "").unwrap();
-        let (mut app, ctx) = (test_app(), egui::Context::default());
+        let (mut app, ctx) = (test_app(), test_context());
         app.config.output_dir = file.join("Videos");
         app.show_recordings(&ctx);
         assert!(app.status.is_none(), "the window does not wait for the answer");
@@ -7223,7 +7241,7 @@ mod tests {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         for language in Language::ALL {
             i18n::set(language);
-            let ctx = egui::Context::default();
+            let ctx = test_context();
             let off = tr!("Desactivado", "Off");
             let texts = |app: &mut App, width: f32| {
                 let shapes = dialog_shapes(&ctx, |ctx| {
@@ -7259,7 +7277,7 @@ mod tests {
         let mut app = test_app();
         app.config.app_audio = Some("game.exe".into());
         (app.system, app.mic, app.app_audio) = (Some(Input::idle(InputKind::System)), Some(Input::idle(InputKind::Microphone)), Some(Input::idle(InputKind::Application(1))));
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         apply_theme(&ctx);
         apply_language(&ctx, None, crate::platform::sys::ui_fonts(), crate::platform::sys::cjk_font);
         let mut height = 0.0;
@@ -7308,7 +7326,7 @@ mod tests {
     #[test]
     fn the_window_asks_for_textures_at_most_4096_wide() {
         use eframe::App as _;
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         for (card, asked) in [(Some(16384), 4096), (Some(2048), 2048), (None, 4096)] {
             let mut input = egui::RawInput { max_texture_side: card, ..Default::default() };
@@ -7319,7 +7337,7 @@ mod tests {
 
     #[test]
     fn meters_out_of_sight_stay_at_silence() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut app = test_app();
         app.mic = Some(Input::idle(InputKind::Microphone));
         app.mic.as_ref().unwrap().shared.deliver(vec![0.5; 960]);
@@ -7342,7 +7360,7 @@ mod tests {
 
     #[test]
     fn the_volume_slider_moves_only_when_dragged_by_its_handle() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let mut time = 0.0;
         let mut volume = 1.0;
         // One frame with these events; returns where the slider is.

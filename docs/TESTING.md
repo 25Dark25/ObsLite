@@ -362,6 +362,15 @@ Of what is left minimized, about 10 million cycles a second are a thread of Inte
 which wakes at the screen's rate, also without vertical sync. Not verified by hand: Window Capture, a
 display disconnected while minimized (only its test), Windows 10, and AMD and NVIDIA graphics cards.
 
+2026-12-24, a smaller program, Windows 11, Intel UHD, 1920x1080 at 100 %, the published 1.2.0 and a
+release build of the change: `obs-lite.exe` 8,679,936 bytes before, 8,106,496 now. The main window and
+the first page of Settings in Spanish, Russian and Japanese are the same pixel for pixel, but for the
+CPU figure. The icon Windows reads from the `.exe` is the same at 16, 24, 32, 48, 64, 128 and 256
+pixels. Window open with something moving on the screen, 2 runs each alternating: 97 and 102 million
+CPU cycles a second before, 99 and 103 now; 90 and 91 MB of private memory before, 90 and 92 now.
+The tests that lay out dialogs and the window now use the program's own font. Not verified by hand:
+Linux and macOS (automated tests and clippy only), and the installer's icon.
+
 2026-12-24, frames lost while a game fills an Intel graphics card (issue #447), Windows 11, Intel UHD
 with Quick Sync, 1920x1080, release builds of `main` and of the change, alternating. In place of a
 game, a full-screen window that draws a slow shader as fast as it can, with the number of its
