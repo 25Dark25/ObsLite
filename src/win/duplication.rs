@@ -10,6 +10,9 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
+use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, HMODULE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
@@ -22,17 +25,20 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED,
     DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTDUPL_POINTER_SHAPE_INFO,
     DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR, DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR, DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME, IDXGIFactory1,
-    DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIOutput, IDXGIOutput1, IDXGIOutput5, IDXGIOutputDuplication, IDXGISurface1,
+    DXGI_OUTPUT_DESC, IDXGIAdapter1, IDXGIDevice, IDXGIOutput, IDXGIOutput1, IDXGIOutput5, IDXGIOutputDuplication, IDXGISurface1,
 };
-use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject, HMONITOR};
+use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject, HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
+use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, CreateIconIndirect, DI_NORMAL, DestroyIcon, DrawIconEx, GetCursorInfo, GetIconInfo, HCURSOR, HICON,
     ICONINFO,
 };
-use windows::core::{HRESULT, Interface};
+use windows::core::{HRESULT, Interface, factory};
+use windows_capture::settings::MinimumUpdateIntervalSettings;
 
-use super::capture::display_connected;
+use super::capture::{display_connected, update_interval};
 use super::encoder::Com;
 use crate::i18n::tr;
 use super::preview::Converter;
@@ -271,6 +277,10 @@ fn run(
     let mut picture: Option<Com<ID3D11Texture2D>> = None;
     let mut converter = None;
     let mut pointer = Pointer::default();
+    let mut drawn = DrawnPointer::default();
+    // Where the pictures come from while they have the pointer and it is not wanted (none where it
+    // could not be started).
+    let mut without_pointer: Option<Option<WithoutPointer>> = None;
     let mut next = Instant::now();
     // Invalid calls since the last picture.
     let mut invalid_calls = 0;
@@ -307,6 +317,17 @@ fn run(
             // Looked for again a step later, on the same steady steps as the pictures (a step from
             // now if it fell behind).
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
+                if let Some((_frame, desktop)) = without_pointer.iter().flatten().find_map(WithoutPointer::newest) {
+                    if !keep() {
+                        return Ok(());
+                    }
+                    unsafe { output.lock.Enter() };
+                    let copied = copy(&output, &desktop, &mut picture, &mut converter);
+                    unsafe { output.lock.Leave() };
+                    if copied.map_err(|e| e.to_string())? {
+                        on_frame(&output.device, &output.context, &picture.as_ref().expect("set by copy").0).map_err(|e| e.to_string())?;
+                    }
+                }
                 next += interval;
                 if next <= now {
                     next = now + interval;
@@ -318,7 +339,7 @@ fn run(
             // can be lost again at once.
             Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST || (e.code() == DXGI_ERROR_INVALID_CALL && invalid_calls < 20) => {
                 invalid_calls += u32::from(e.code() == DXGI_ERROR_INVALID_CALL);
-                duplication = None;
+                (duplication, without_pointer) = (None, None);
                 next = Instant::now() + Duration::from_millis(50);
                 continue;
             }
@@ -326,6 +347,7 @@ fn run(
         }
         let acquired = Instant::now();
         invalid_calls = 0;
+        drawn.update(&info);
         // A new pointer shape comes with the picture it appears in, until the frame is released.
         if cursor && info.PointerShapeBufferSize > 0 {
             pointer.take_shape(dup, info.PointerShapeBufferSize);
@@ -334,6 +356,15 @@ fn run(
         if !keep() {
             let _ = unsafe { dup.ReleaseFrame() };
             return Ok(());
+        }
+        if !cursor && drawn.in_picture && pointer_shown_on(&output) {
+            let capture = without_pointer.get_or_insert_with(|| WithoutPointer::start(&output, fps).ok());
+            if capture.is_some() {
+                let _ = unsafe { dup.ReleaseFrame() };
+                continue;
+            }
+        } else {
+            without_pointer = None;
         }
         // Only the pointer moved, and it is not drawn (or there is no desktop picture yet):
         // nothing new to show.
@@ -348,7 +379,7 @@ fn run(
         let copied = resource.ok_or_else(|| "no picture".into()).and_then(|r| copy(&output, &r.cast()?, &mut picture, &mut converter));
         // Held as short as possible: Windows waits for it to draw the next desktop picture.
         let _ = unsafe { dup.ReleaseFrame() };
-        if matches!(copied, Ok(true)) && cursor {
+        if matches!(copied, Ok(true)) && cursor && drawn.left_to_us() {
             // A pointer that cannot be drawn leaves the picture without it.
             let _ = pointer.draw(&picture.as_ref().expect("set by copy").0, &output);
         }
@@ -405,6 +436,89 @@ fn copy(output: &Output, desktop: &ID3D11Texture2D, picture: &mut Option<Com<ID3
         return Ok(false);
     };
     Ok(converter.convert(&output.device, &output.context, desktop, picture).is_ok())
+}
+
+/// Whether Windows drew the pointer into the duplication's picture itself, as it does while a
+/// window is dragged, instead of leaving it to us.
+#[derive(Default)]
+struct DrawnPointer {
+    /// What Windows last said: it draws the pointer (or shows none on this screen).
+    by_windows: bool,
+    /// The last picture may have the pointer.
+    in_picture: bool,
+}
+
+impl DrawnPointer {
+    fn update(&mut self, info: &DXGI_OUTDUPL_FRAME_INFO) {
+        let before = self.by_windows;
+        // Said only when the pointer changed.
+        if info.LastMouseUpdateTime != 0 {
+            self.by_windows = !info.PointerPosition.Visible.as_bool();
+        }
+        // A picture drawn before the change came with it: it is still as before.
+        if info.LastPresentTime != 0 {
+            self.in_picture = if info.LastMouseUpdateTime > info.LastPresentTime { before } else { self.by_windows };
+        }
+    }
+
+    /// Whether we draw it. At the end of a drag the last picture can have it or not, and nothing
+    /// tells which: drawn over itself it looks the same, and left out it would blink.
+    fn left_to_us(&self) -> bool {
+        !(self.by_windows && self.in_picture)
+    }
+}
+
+/// Whether the mouse pointer is shown, and on `output`'s screen.
+fn pointer_shown_on(output: &Output) -> bool {
+    let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+    unsafe { GetCursorInfo(&mut info) }.is_ok()
+        && info.flags.0 & CURSOR_SHOWING.0 != 0
+        && unsafe { MonitorFromPoint(info.ptScreenPos, MONITOR_DEFAULTTONEAREST) } == output.monitor
+}
+
+/// Windows Graphics Capture of a screen without the pointer, for as long as Windows draws the
+/// pointer into the duplication's pictures.
+struct WithoutPointer {
+    pool: Direct3D11CaptureFramePool,
+    session: GraphicsCaptureSession,
+}
+
+impl WithoutPointer {
+    /// At least `fps` pictures a second. Fails where Windows cannot leave the pointer out (Windows
+    /// 10 before 2004).
+    fn start(output: &Output, fps: u32) -> windows::core::Result<Self> {
+        super::sys::init_com();
+        unsafe {
+            let item: GraphicsCaptureItem = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?.CreateForMonitor(output.monitor)?;
+            let device: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&output.device.cast::<IDXGIDevice>()?)?.cast()?;
+            let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, item.Size()?)?;
+            let session = pool.CreateCaptureSession(&item)?;
+            let capture = Self { pool, session };
+            capture.session.SetIsCursorCaptureEnabled(false)?;
+            // The yellow border, which only Windows 11 can leave out.
+            let _ = capture.session.SetIsBorderRequired(false);
+            if let MinimumUpdateIntervalSettings::Custom(interval) = update_interval(fps, output.monitor.0 as isize) {
+                let _ = capture.session.SetMinUpdateInterval(interval.into());
+            }
+            capture.session.StartCapture()?;
+            Ok(capture)
+        }
+    }
+
+    /// The newest picture since the last call, if any. Its frame is kept while it is read: Windows
+    /// draws a later one into it once the frame is let go.
+    fn newest(&self) -> Option<(Direct3D11CaptureFrame, ID3D11Texture2D)> {
+        let frame = std::iter::from_fn(|| self.pool.TryGetNextFrame().ok()).last()?;
+        let texture = unsafe { frame.Surface().ok()?.cast::<IDirect3DDxgiInterfaceAccess>().ok()?.GetInterface().ok()? };
+        Some((frame, texture))
+    }
+}
+
+impl Drop for WithoutPointer {
+    fn drop(&mut self) {
+        let _ = self.session.Close();
+        let _ = self.pool.Close();
+    }
 }
 
 /// The mouse pointer, drawn by us: duplication leaves it out of the picture.
@@ -577,6 +691,9 @@ mod tests {
 
     use super::*;
 
+    /// Held by the tests that duplicate the screen: a program can do it only once at a time.
+    static SCREEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_screen_refused_for_a_moment_is_tried_again() {
         let tries = std::cell::Cell::new(0);
@@ -659,6 +776,7 @@ mod tests {
 
     #[test]
     fn a_display_is_duplicated_with_the_pointer() {
+        let _one_at_a_time = SCREEN.lock().unwrap_or_else(|e| e.into_inner());
         // Skipped where the screen cannot be duplicated (CI runners, a remote session).
         let monitor = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
         let frames = Arc::new(AtomicU32::new(0));
@@ -692,5 +810,58 @@ mod tests {
         assert!(frames.load(Ordering::Relaxed) >= 1);
         let (w, h) = *size.lock().unwrap();
         assert!(w > 0 && h > 0);
+    }
+
+    #[test]
+    fn a_pointer_windows_draws_is_not_drawn_again() {
+        // (pointer changed, it is left to us, picture drawn) -> (we draw it, the picture may have it),
+        // as seen while windows were dragged.
+        let mut drawn = DrawnPointer::default();
+        for (step, (mouse, visible, present), expected) in [
+            ("moved over a still screen", (10, true, 0), (true, false)),
+            ("a new picture", (0, false, 20), (true, false)),
+            ("pressed, before Windows draws it", (30, false, 0), (true, false)),
+            ("dragged", (0, false, 40), (false, true)),
+            ("dragged on", (0, false, 50), (false, true)),
+            ("released, with a picture from just before", (61, true, 60), (true, true)),
+            ("moved, no new picture", (70, true, 0), (true, true)),
+            ("a new picture after it", (80, true, 81), (true, false)),
+            ("pressed, with a picture from just before", (91, false, 90), (true, false)),
+            ("dragged again", (0, false, 100), (false, true)),
+            ("released, with a picture from just after", (110, true, 111), (true, false)),
+        ] {
+            let mut info = DXGI_OUTDUPL_FRAME_INFO { LastMouseUpdateTime: mouse, LastPresentTime: present, ..Default::default() };
+            info.PointerPosition.Visible = visible.into();
+            drawn.update(&info);
+            assert_eq!((drawn.left_to_us(), drawn.in_picture), expected, "{step}");
+        }
+    }
+
+    #[test]
+    fn a_display_is_captured_without_the_pointer() {
+        let _one_at_a_time = SCREEN.lock().unwrap_or_else(|e| e.into_inner());
+        // Skipped where the screen cannot be duplicated or captured so (CI runners, older Windows).
+        let monitor = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+        let Ok((output, _duplication)) = Output::open(monitor, None) else {
+            return eprintln!("skipped, the screen cannot be duplicated here");
+        };
+        let Ok(capture) = WithoutPointer::start(&output, 30) else {
+            return eprintln!("skipped, the pointer cannot be left out here");
+        };
+        // The first picture comes at once, even on a still screen, and can be copied as the
+        // duplication's are.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let (_frame, desktop) = loop {
+            match capture.newest() {
+                Some(newest) => break newest,
+                None if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                None => panic!("no picture came"),
+            }
+        };
+        let mut picture = None;
+        assert!(copy(&output, &desktop, &mut picture, &mut None).unwrap());
+        let (mut desc, screen) = (D3D11_TEXTURE2D_DESC::default(), unsafe { output.output.GetDesc() }.unwrap().DesktopCoordinates);
+        unsafe { picture.unwrap().0.GetDesc(&mut desc) };
+        assert_eq!((desc.Width as i32, desc.Height as i32), (screen.right - screen.left, screen.bottom - screen.top));
     }
 }

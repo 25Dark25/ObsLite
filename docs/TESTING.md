@@ -44,6 +44,8 @@ cargo test --locked
 | `win::duplication::a_screen_refused_for_a_moment_is_tried_again` | Windows: a screen that cannot be duplicated for a moment is tried again and used; one refused for good (rotated, another graphics card) is not tried twice; and one refused all the time gives up in under 2 s. |
 | `win::duplication::pointer_shapes_are_drawn_as_windows_draws_them` | Windows only: each kind of pointer shape, drawn with GDI over known pixels, keeps, inverts, blacks out or whitens each pixel as its masks say, and a colour pointer's clear pixels keep the screen. |
 | `win::duplication::a_display_is_duplicated_with_the_pointer` | Windows only, skipped where the screen cannot be duplicated (CI, remote sessions): the main display is duplicated with the pointer drawn on it, the first picture comes at once even on a still screen, and stopping ends the thread without an error. |
+| `win::duplication::a_pointer_windows_draws_is_not_drawn_again` | Windows: from what Windows says with each picture, in the orders seen while windows were dragged, the pointer is drawn by Obs Lite except in the pictures that already have it, and a picture that may have it is not used when the pointer is not wanted. |
+| `win::duplication::a_display_is_captured_without_the_pointer` | Windows only, skipped where the screen cannot be duplicated or the pointer cannot be left out: the capture used while Windows draws the pointer itself (a window being dragged) starts on the duplication's device, gives its first picture at once even on a still screen, and that picture has the screen's size and is copied as the duplication's are. |
 | `win::capture::a_window_fills_its_screen_only_alone_on_it` | Windows only, skipped where no window can show on top: a window is taken as filling its screen (so the screen is duplicated instead of it) only when its rectangle is exactly the screen's and no other window shows over it there; its own dialog and a click-through overlay over it do not count. Not when another window shows over it, even small and in a corner, nor when it reaches past the screen (into another one, or as a maximized window does), nor minimized, hidden or closed. A full-screen window flashes for a moment. |
 | `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
 | `win::capture::a_window_gives_at_least_the_frames_asked_for` | Windows: on screens of 59.94 to 360 Hz, the time asked for between two frames of a window lets through at least 5, 30, 60 or 120 of them a second (or all the screen shows), and less than twice as many; also at least that many where Windows does not know the rate. |
@@ -2374,3 +2376,21 @@ Not verified for this release: Windows 10 (the Window Capture fix was only tried
 in a test), older Intel graphics cards and other makers', a real game, a 60 Hz screen, a second
 screen or other display scales, Linux and macOS outside CI, and `flatpak update` from the published
 repository (it was tried from a local one; the real one exists once 1.2.0 is published).
+
+2026-12-24, the pointer while a window is dragged, Windows 11, 1920×1080 at 144 Hz, Intel UHD
+Graphics (Quick Sync). A window with a full title bar was dragged by a program, with the mouse
+button held and up to 15 pixels every 12 ms, while the screen was captured. During a drag Windows
+draws the pointer into the duplicated picture and says that there is no separate one:
+
+| Step | Result |
+|---|---|
+| Before, *Capture Cursor* on, picture taken during the drag | Two pointers a few pixels apart: the one Windows drew and the one Obs Lite drew |
+| Now, *Capture Cursor* off, 9 pictures during the drag and one after it | No pointer in any, and the window whole in all of them. The first of them came about 50 ms after the button was pressed |
+| Every picture of 12 drags at 120 fps, *Capture Cursor* off, looked at for the pointer's dark pixels | None of 793 had it, before, during or after a drag |
+| The same in 75 drags, *Capture Cursor* on | One pointer in 5,847 of 5,851, and none in 4 just after the button was released, where nothing tells whether Windows had drawn it. Since then it is drawn there too, over itself or at most a movement of the mouse away: seen in the automated test, not measured again |
+| Self-test 7 s at 60 fps with the window dragged in circles for 5 s | 340 pictures captured with the pointer off, 341 with it on; 0 lagged |
+| The same at 120 fps | 657 with it off, 0 lagged; 659 with it on before this change |
+| Copying the pointer's surroundings again with GDI instead | Not used: about one picture in five had that part of the window some pixels away from the rest. A GDI copy of the whole screen took 18 ms |
+
+Not verified: Windows 10 (where Windows shows its yellow border around the screen during the drag),
+HDR, a second screen and other graphics cards.

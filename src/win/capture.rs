@@ -1143,7 +1143,7 @@ fn start_wgc(opts: &SessionOptions, shared: &Arc<Shared>) -> Result<CaptureContr
 
 /// Asking for fewer frames than `monitor` shows saves work, but only Windows 11 24H2 and later can
 /// (where it says it can but cannot, `with_extras` goes on without).
-fn update_interval(fps: u32, monitor: isize) -> MinimumUpdateIntervalSettings {
+pub fn update_interval(fps: u32, monitor: isize) -> MinimumUpdateIntervalSettings {
     if min_interval_supported() {
         MinimumUpdateIntervalSettings::Custom(frame_interval(fps, Monitor::from_raw_hmonitor(monitor as *mut _).refresh_rate().ok()))
     } else {
