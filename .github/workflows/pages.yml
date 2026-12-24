@@ -1,8 +1,9 @@
 name: Website
 
-# Publishes site/ to GitHub Pages, and the repository Linux copies update from. When a release is published it starts a run on main, so the
-# download buttons always point at the latest release's files. Every 5 hours it rebuilds the site so
-# the star count next to the GitHub button stays current, and deploys only when the page changed.
+# Publishes site/ to GitHub Pages, and the repository Linux copies update from. When a release is
+# published it starts a run on main, so the download buttons always point at the latest release's
+# files. Every 5 hours it rebuilds the site so the star count next to the GitHub button stays
+# current, and deploys only when the page changed.
 on:
   push:
     branches: [main]

@@ -50,7 +50,7 @@ app)
      `obs-lite.exe`. To keep its settings in that folder too, see [Configuration](#configuration).
    - **Linux**: `obs-lite-X.Y.Z-linux-x86_64.flatpak`. Install it with
      `flatpak install --user obs-lite-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
-     Flathub the first time). A newer bundle installs over it.
+     Flathub the first time). From 1.2.0 on, `flatpak update` keeps it up to date.
    - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
      the steps in [obslite-arch](https://github.com/jaweed3/obslite-arch): they add its signing
      key and its repository to `pacman`. To record it also needs an H.264 encoder, from
@@ -68,7 +68,7 @@ app)
 
 ## Requirements
 
-> **Status: stable (1.1.0).** Tested on one Windows 11 laptop and three Linux desktops;
+> **Status: stable (1.2.0).** Tested on one Windows 11 laptop and three Linux desktops;
 > [docs/TESTING.md](docs/TESTING.md) says what was and was not verified. It has not had any security
 > audit or independent code review. Most of the code was written with an AI coding assistant (Claude
 > Code) and then built and tested as described there.
@@ -420,8 +420,9 @@ of the interface.
 
 ### Linux
 
-- The Flatpak bundle is not updated by `flatpak update`, and with no network access there is no
-  update notice; new versions are on the Releases page.
+- With no network access, the Flatpak has no update notice of its own: `flatpak update`, or a
+  software centre that updates Flatpaks, does it. Versions before 1.2.0 are not updated: uninstall them (the
+  settings stay) and install the bundle of a newer one.
 - A folder outside *Videos* can only be chosen with *Browse*, which grants access to it.
 - Tested on GNOME in a virtual machine without a GPU, where the window is drawn in software (about
   6 % of a CPU core while idle and silent, more while the meters move), and on COSMIC with Intel
@@ -455,14 +456,14 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify obs-lite-1.1.0-portable-windows-x64.zip.asc obs-lite-1.1.0-portable-windows-x64.zip
+   gpg --verify obs-lite-1.2.0-portable-windows-x64.zip.asc obs-lite-1.2.0-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum obs-lite-1.1.0-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash obs-lite-1.1.0-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum obs-lite-1.2.0-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash obs-lite-1.2.0-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With
@@ -516,7 +517,8 @@ your IP address like for any web page, under the [GitHub Privacy
 Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 Links in the app (the website, a release page) open in your browser. For no network at all on
 Windows, turn the update check off, or block Obs Lite in Windows Firewall. On Linux and macOS, Obs
-Lite makes no network requests, and the Flatpak has no network access at all.
+Lite makes no network requests, and the Flatpak has no network access at all: `flatpak update`, or
+your desktop, asks GitHub Pages for its new versions, not Obs Lite.
 
 ## Security
 
