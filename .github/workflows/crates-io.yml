@@ -6,6 +6,8 @@ name: crates.io
 on:
   release:
     types: [published]
+  # By hand if that run could not start: gh workflow run crates-io.yml --ref vX.Y.Z
+  workflow_dispatch:
 
 permissions:
   contents: read
