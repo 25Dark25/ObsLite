@@ -369,6 +369,9 @@ pub struct App {
     picking_vertical: bool,
     /// Whether the last pass made no preview pictures (window hidden or preview disabled).
     preview_was_off: bool,
+    /// Minimized with nothing recording: the preview's capture and desktop audio are closed (see
+    /// `rest`).
+    resting: bool,
     region_drag: Option<(egui::Pos2, egui::Pos2)>,
     /// The webcam overlay being dragged on the preview (see `CameraDrag`).
     camera_drag: Option<CameraDrag>,
@@ -501,6 +504,7 @@ impl App {
             picking_region: false,
             picking_vertical: false,
             preview_was_off: false,
+            resting: false,
             region_drag: None,
             camera_drag: None,
             status: font_warning.map(|text| Status { text, file: None, error: true }),
@@ -885,6 +889,36 @@ impl App {
         }
     }
 
+    /// Closes the preview's capture, with what the graphics driver keeps for it, and desktop audio,
+    /// while the window is minimized and nothing is recorded. The microphone stays open: a Bluetooth
+    /// one can take seconds to open, and a recording started with a hotkey would miss the first
+    /// words. So does the application's audio: closed to the notification area, the application is
+    /// only known by its capture.
+    fn rest(&mut self) {
+        if self.preview.take().is_some() {
+            self.system = None;
+            self.resting = true;
+        }
+    }
+
+    /// Opens again what `rest` closed. Without `preview`, for a session, which captures by itself.
+    fn wake(&mut self, ctx: &egui::Context, preview: bool) {
+        if !std::mem::take(&mut self.resting) {
+            return;
+        }
+        self.restart_input(InputKind::System);
+        // Nobody saw the display go meanwhile, and one that is back has another handle.
+        #[cfg(not(target_os = "linux"))]
+        if matches!(self.selected, Some(SourceId::Monitor(m)) if !crate::platform::capture::display_connected(m)) {
+            self.source_lost(source_gone().into());
+            self.find_display();
+        }
+        if preview {
+            self.preview_was_off = false;
+            self.restart_preview(ctx);
+        }
+    }
+
     fn restart_preview(&mut self, ctx: &egui::Context) {
         self.preview = None;
         self.texture_seq = None;
@@ -1239,6 +1273,7 @@ impl App {
             RecState::Saving(_) => return false,
             RecState::Idle => {}
         }
+        self.wake(ctx, false);
         #[cfg(not(target_os = "linux"))]
         self.find_display();
         let Some(source) = self.selected else {
@@ -1494,6 +1529,14 @@ impl App {
     fn take_screenshot(&mut self, ctx: &egui::Context) {
         if matches!(self.rec, RecState::Saving(_)) {
             return self.wait_until_saved();
+        }
+        // Minimized, the capture starts again for this: its first picture comes a moment later.
+        if self.resting {
+            self.wake(ctx, true);
+            let until = Instant::now() + Duration::from_secs(1);
+            while self.preview.as_ref().is_some_and(|p| p.source_size().is_none() && !p.is_finished()) && Instant::now() < until {
+                thread::sleep(Duration::from_millis(5));
+            }
         }
         let Some(session) = self.active_session().or(self.preview.as_ref()) else {
             return self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
@@ -3310,6 +3353,12 @@ impl eframe::App for App {
         self.poll(ctx);
         self.ask_before_exit(ctx);
         self.save_changed_settings();
+        // On Windows only: on Linux, a capture that starts again can ask for the screen again.
+        if cfg!(windows) && ctx.input(|i| i.viewport().minimized) == Some(true) {
+            self.rest();
+        } else {
+            self.wake(ctx, true);
+        }
         let hidden = preview_hidden(ctx.input(|i| i.viewport().visible()), self.last_drawn.elapsed());
         // A disabled preview makes no pictures either, except while a region is being picked on it.
         let no_preview = hidden || (!self.config.preview && !self.picking_region);
@@ -5004,6 +5053,7 @@ mod tests {
             picking_region: false,
             picking_vertical: false,
             preview_was_off: false,
+            resting: false,
             region_drag: None,
             camera_drag: None,
             status: None,
@@ -5925,6 +5975,44 @@ mod tests {
         app.source_lost("gone".into());
         assert!(app.find_display());
         assert_eq!((app.selected, app.config.region, app.config.absent_region), (Some(screen.id), region, None));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn minimized_the_capture_and_desktop_audio_rest_until_needed() {
+        use crate::platform::capture::{display_id, list_displays};
+        const NO_DISPLAY: isize = 0x7fff_fff0;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        let Some(screen) = list_displays().into_iter().next() else { return eprintln!("skipped, no screen") };
+        let SourceId::Monitor(handle) = screen.id else { unreachable!() };
+        app.sources = vec![screen.clone()];
+        app.selected = Some(screen.id);
+        app.restart_preview(&ctx);
+        if app.preview.is_none() {
+            return eprintln!("skipped, the screen cannot be captured");
+        }
+        app.system = Some(Input::idle(InputKind::System));
+        app.mic = Some(Input::idle(InputKind::Microphone));
+        app.rest();
+        assert!(app.resting && app.preview.is_none() && app.system.is_none(), "still open");
+        assert!(app.mic.is_some(), "a microphone can be slow to open again");
+        app.wake(&ctx, true);
+        assert!(!app.resting && app.preview.is_some() && app.system.is_some(), "not opened again");
+        // A recording opens its own capture.
+        app.rest();
+        app.wake(&ctx, false);
+        assert!(app.preview.is_none() && app.system.is_some());
+        // With nothing to close there is nothing to open again: a source being looked for stays so.
+        app.rest();
+        assert!(!app.resting && app.system.is_some());
+        // The display went and came back meanwhile, with another handle.
+        let Some(id) = display_id(handle) else { return eprintln!("skipped, a screen with no monitor") };
+        (app.selected, app.display_id, app.resting) = (Some(SourceId::Monitor(NO_DISPLAY)), Some(id), true);
+        app.wake(&ctx, false);
+        assert_eq!(app.selected, Some(screen.id), "a recording would not start");
+        assert!(app.status.is_none(), "said to be gone");
     }
 
     #[test]
