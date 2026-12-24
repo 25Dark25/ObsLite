@@ -462,7 +462,24 @@ pub fn path() -> Option<&'static Path> {
 
 /// The settings file in the user's config folder.
 fn usual_path() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("tinycorder").join("settings.json"))
+    let config = dirs::config_dir()?;
+    let path = config.join("tinycorder").join("settings.json");
+    bring_settings(&config.join(FORMER_NAME).join("settings.json"), &path);
+    Some(path)
+}
+
+/// What the application was called up to 1.2.0: its settings folder had this name.
+const FORMER_NAME: &str = "obs-lite";
+
+/// Copies the settings at `former` to `path` the first time, when there are none there yet.
+fn bring_settings(former: &Path, path: &Path) {
+    if !path.exists()
+        && let Ok(settings) = fs::read(former)
+        && let Some(folder) = path.parent()
+        && fs::create_dir_all(folder).is_ok()
+    {
+        let _ = write_replacing(path, &settings);
+    }
 }
 
 /// The `settings.json` next to the executable `exe`, if there is one.
@@ -675,6 +692,25 @@ fn try_lock(path: &Path) -> Option<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_of_the_former_name_are_brought_once() {
+        let dir = std::env::temp_dir().join(format!("tinycorder-former-{}", std::process::id()));
+        let (former, path) = (dir.join("former").join("settings.json"), dir.join("new").join("settings.json"));
+        bring_settings(&former, &path);
+        assert!(!path.exists() && !dir.exists(), "nothing to bring, nothing made");
+
+        fs::create_dir_all(former.parent().unwrap()).unwrap();
+        fs::write(&former, r#"{"fps": 30}"#).unwrap();
+        bring_settings(&former, &path);
+        assert_eq!(Config::load_from(&path).fps, 30);
+        assert!(former.exists(), "the former ones stay, for a former version");
+
+        fs::write(&path, r#"{"fps": 120}"#).unwrap();
+        bring_settings(&former, &path);
+        assert_eq!(Config::load_from(&path).fps, 120, "settings in use are not replaced");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn cut(path: &str) -> Vec<Unfinished> {
         vec![Unfinished { path: path.into(), tried: false }]

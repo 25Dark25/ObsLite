@@ -8,9 +8,10 @@ use std::path::Path;
 #[cfg(windows)]
 use std::path::PathBuf;
 
-const LATEST: &str = "https://api.github.com/repos/25Dark25/Tinycorder/releases/latest";
-/// Where every release file is downloaded from: an installer link is taken only if it is one.
-const DOWNLOADS: &str = "https://github.com/25Dark25/Tinycorder/releases/download/";
+/// By the repository's number, which stays the same if its name changes.
+const LATEST: &str = "https://api.github.com/repositories/1422007849/releases/latest";
+/// Every release file is downloaded from here: an installer link is taken only if it is one.
+const DOWNLOADS: &str = "https://github.com/25Dark25/";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -58,6 +59,23 @@ pub fn installed() -> bool {
 fn is_installed(exe: &Path, local_app_data: &Path) -> bool {
     let folder = local_app_data.join("Programs").join("tinycorder");
     exe.parent().is_some_and(|dir| dir.as_os_str().eq_ignore_ascii_case(folder.as_os_str()))
+}
+
+/// The installed program, if this copy is the one its installer leaves under the name the
+/// application had up to 1.2.0 when it updates such a version: that version opens it by that name
+/// after updating, and so do shortcuts pinned to the taskbar.
+#[cfg(windows)]
+pub fn renamed_to() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let installed = renamed(&exe, Path::new(&std::env::var_os("LOCALAPPDATA")?))?;
+    installed.is_file().then_some(installed)
+}
+
+#[cfg(any(windows, test))]
+fn renamed(exe: &Path, local_app_data: &Path) -> Option<std::path::PathBuf> {
+    let programs = local_app_data.join("Programs");
+    let former = programs.join("obs-lite").join("obs-lite.exe");
+    exe.as_os_str().eq_ignore_ascii_case(former.as_os_str()).then(|| programs.join("tinycorder").join("tinycorder.exe"))
 }
 
 /// Where a downloaded installer waits to be run. Removed at the next start.
@@ -196,6 +214,17 @@ mod tests {
         installer.sha256 = "0".repeat(64);
         assert!(download(&installer).is_err());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_copy_under_the_former_name_opens_the_installed_one() {
+        let local = Path::new("Users").join("Ana").join("AppData").join("Local");
+        let programs = local.join("Programs");
+        let installed = programs.join("tinycorder").join("tinycorder.exe");
+        assert_eq!(renamed(&programs.join("obs-lite").join("obs-lite.exe"), &local), Some(installed.clone()));
+        assert_eq!(renamed(&programs.join("Obs-Lite").join("OBS-LITE.EXE"), &local), Some(installed.clone()));
+        assert_eq!(renamed(&installed, &local), None);
+        assert_eq!(renamed(&Path::new("Downloads").join("obs-lite.exe"), &local), None, "a portable copy stays one");
     }
 
     #[test]

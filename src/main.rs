@@ -49,6 +49,13 @@ fn main() -> eframe::Result {
         });
     }
 
+    #[cfg(windows)]
+    if let Some(installed) = update::renamed_to()
+        && std::process::Command::new(installed).spawn().is_ok()
+    {
+        return Ok(());
+    }
+
     // Started again while it runs (hidden in the tray, say): the open window comes back instead.
     #[cfg(windows)]
     if !platform::sys::single_instance(config::path()) {

@@ -18,6 +18,10 @@
          being installed next to it. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Tinycorder is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <!-- Up to 1.2.0 the application was called obs-lite and had its folder. -->
+    <Upgrade Id="19D574EC-41A6-43BC-AFEA-67AA6A48D8FE">
+      <UpgradeVersion Property="FORMERNAME" Maximum="1.2.0" IncludeMaximum="yes" OnlyDetect="yes" />
+    </Upgrade>
 
     <Icon Id="Tinycorder.ico" SourceFile="$(var.Icon)" />
     <!-- Tinycorder's own pictures instead of WixUI's: drawn by build.rs from the app icon. -->
@@ -31,11 +35,13 @@
     <!-- Off by default; an upgrade keeps the previous choice. -->
     <Property Id="DESKTOPSHORTCUT">
       <RegistrySearch Root="HKCU" Key="Software\tinycorder\Installer" Name="DesktopShortcut" Type="raw" />
+      <RegistrySearch Root="HKCU" Key="Software\obs-lite\Installer" Name="DesktopShortcut" Type="raw" />
     </Property>
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="UserPrograms" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="tinycorder" />
+        <Directory Id="FORMERFOLDER" Name="obs-lite" />
       </Directory>
     </StandardDirectory>
 
@@ -49,6 +55,15 @@
       <RemoveFolder Id="RemoveUserPrograms" Directory="UserPrograms" On="uninstall" />
       <!-- Written by the app the first time it shows a notification (see win/sys.rs). -->
       <RemoveRegistryKey Root="HKCU" Key="Software\Classes\AppUserModelId\io.github.25Dark25.Tinycorder" Action="removeOnUninstall" />
+    </Component>
+
+    <!-- Only when it updates a version with the former name, until the next update: that version
+         opens the new one by its own name once updated, and so do shortcuts pinned to the taskbar.
+         Started there, the program opens the installed one (see update.rs). -->
+    <Component Id="FormerName" Directory="FORMERFOLDER" Condition="FORMERNAME">
+      <CopyFile Id="FormerExe" FileId="TinycorderExe" DestinationDirectory="FORMERFOLDER" DestinationName="obs-lite.exe" />
+      <RegistryValue Root="HKCU" Key="Software\tinycorder\Installer" Name="FormerName" Type="integer" Value="1" KeyPath="yes" />
+      <RemoveFolder Id="RemoveFormerFolder" On="uninstall" />
     </Component>
 
     <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
@@ -65,6 +80,7 @@
 
     <Feature Id="Main">
       <ComponentRef Id="App" />
+      <ComponentRef Id="FormerName" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="DesktopShortcut" />
     </Feature>
