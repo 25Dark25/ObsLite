@@ -49,7 +49,7 @@
   "next_zip_2": "Запустите <strong>obs-lite.exe</strong>. Если Windows покажет <strong>«Система Windows защитила ваш компьютер»</strong>, нажмите <strong>Подробнее</strong>, а затем <strong>Выполнить в любом случае</strong>.",
   "next_zip_3": "Нажмите <strong>Начать запись</strong>.",
   "next_flatpak_1": "Установите его в терминале из папки загрузок (в первый раз также скачается среда выполнения с Flathub):",
-  "next_flatpak_2": "Откройте <strong>Obs Lite</strong> из меню приложений и нажмите <strong>Начать запись</strong>.",
+  "next_flatpak_2": "Откройте <strong>Obs Lite</strong> из меню приложений и нажмите <strong>Начать запись</strong>. Команда <span class='mono'>flatpak update</span> обновляет его до последней версии.",
   "copied": "Скопировано",
   "copy": "Копировать",
   "mockup_label": "Окно Obs Lite во время записи: сверху предпросмотр, ниже панели Источники, Микшер аудио и Управление, время записи на кнопке «Остановить»",

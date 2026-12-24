@@ -49,7 +49,7 @@
   "next_zip_2": "Uruchom <strong>obs-lite.exe</strong>. Jeśli Windows pokaże <strong>„System Windows ochronił ten komputer”</strong>, kliknij <strong>Więcej informacji</strong>, a potem <strong>Uruchom mimo to</strong>.",
   "next_zip_3": "Kliknij <strong>Rozpocznij nagrywanie</strong>.",
   "next_flatpak_1": "Zainstaluj go w terminalu w folderze pobranych plików (za pierwszym razem pobierze też środowisko uruchomieniowe z Flathub):",
-  "next_flatpak_2": "Otwórz <strong>Obs Lite</strong> z menu aplikacji i kliknij <strong>Rozpocznij nagrywanie</strong>.",
+  "next_flatpak_2": "Otwórz <strong>Obs Lite</strong> z menu aplikacji i kliknij <strong>Rozpocznij nagrywanie</strong>. Polecenie <span class='mono'>flatpak update</span> aktualizuje go do najnowszej wersji.",
   "copied": "Skopiowano",
   "copy": "Kopiuj",
   "mockup_label": "Okno Obs Lite podczas nagrywania: podgląd u góry, poniżej panele Źródła, Mikser audio i Sterowanie, z czasem nagrania na przycisku Zatrzymaj",

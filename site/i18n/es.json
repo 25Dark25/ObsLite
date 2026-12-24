@@ -49,7 +49,7 @@
   "next_zip_2": "Ejecuta <strong>obs-lite.exe</strong>. Si Windows dice <strong>«Windows protegió su PC»</strong>, pulsa <strong>Más información</strong> y luego <strong>Ejecutar de todas formas</strong>.",
   "next_zip_3": "Pulsa <strong>Iniciar Grabación</strong>.",
   "next_flatpak_1": "Instálalo desde una terminal en tu carpeta de descargas (la primera vez también descarga el runtime de Flathub):",
-  "next_flatpak_2": "Abre <strong>Obs Lite</strong> desde el menú de aplicaciones y pulsa <strong>Iniciar Grabación</strong>.",
+  "next_flatpak_2": "Abre <strong>Obs Lite</strong> desde el menú de aplicaciones y pulsa <strong>Iniciar Grabación</strong>. <span class='mono'>flatpak update</span> lo mantiene al día.",
   "copied": "Copiado",
   "copy": "Copiar",
   "mockup_label": "La ventana de Obs Lite grabando: la vista previa arriba, los paneles Fuentes, Mezclador de audio y Controles debajo, con el tiempo de grabación en el botón Detener",

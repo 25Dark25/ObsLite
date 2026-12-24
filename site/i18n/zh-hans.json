@@ -49,7 +49,7 @@
   "next_zip_2": "运行 <strong>obs-lite.exe</strong>。如果 Windows 显示<strong>“Windows 已保护你的电脑”</strong>，请点击<strong>更多信息</strong>，然后点击<strong>仍要运行</strong>。",
   "next_zip_3": "点击<strong>开始录制</strong>。",
   "next_flatpak_1": "在下载文件夹中打开终端进行安装（首次安装还会从 Flathub 获取运行时）：",
-  "next_flatpak_2": "从应用程序菜单打开 <strong>Obs Lite</strong>，点击<strong>开始录制</strong>。",
+  "next_flatpak_2": "从应用程序菜单打开 <strong>Obs Lite</strong>，点击<strong>开始录制</strong>。使用 <span class='mono'>flatpak update</span> 即可更新到最新版本。",
   "copied": "已复制",
   "copy": "复制",
   "mockup_label": "正在录制的 Obs Lite 窗口：上方是预览，下方是来源、混音器和控制面板，“停止”按钮上显示录制时长",
