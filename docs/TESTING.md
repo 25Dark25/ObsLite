@@ -9,7 +9,9 @@ The `mac::` tests run in a `macos` job of their own, and `cargo deny` for the ma
 `macos-deny`; neither is part of the required `all-tests` check (macOS support is experimental), and both are skipped for pull requests that change only what the macOS build does not use (Windows or Linux code, the MSI, the Flatpak, other workflows). CI also builds the MSI, validates it (ICE) and runs `installer/test.ps1`,
 which installs it for the runner's user and checks the files, the *Tinycorder* Start menu shortcut,
 that there is no desktop shortcut by default, the *Installed apps* entry and its icon, a clean
-uninstall, then an install with the desktop shortcut and an upgrade that keeps it:
+uninstall, an install with the desktop shortcut and an upgrade that keeps it, then an update of Obs
+Lite 1.2.0, the application's former name, and what is left of it. The `flatpak` job does the same with
+`flatpak update` (`packaging/flatpak/test-repo.sh`):
 
 ```powershell
 cargo test --locked
@@ -232,6 +234,7 @@ cargo test --locked
 | `capture::preview_downscale_matches_the_straightforward_average` | The faster preview scaling gives exactly the same pixels as adding each source pixel one by one, at odd sizes and with padded rows, and for the largest blocks a Windows preview can have (16384×511 to 64×1, 511 rows by 256 columns), a tall source (300×16384 to 64×3495) and a usual screen (4096×2160 to 64×33), all white and varied. |
 | `capture::preview_downscale_divides_exactly_up_to_the_largest_blocks` | The multiplication that stands in for the preview's divisions gives exactly the divided value, without overflowing, for every block up to 2049 rows by 1024 columns (a source 65536 pixels wide, wider than graphics cards make pictures). |
 | `config::region_is_clipped_to_the_source_with_even_sides` | A region survives the source changing size and keeps even sides for H.264; one with a side of 16 to 33 pixels is made 34, inside the source, and a smaller one is not taken. |
+| `config::the_settings_of_the_former_name_are_brought_once` | The settings in the folder of the application's former name are copied to the new one the first time only: later changes are never overwritten, and the old file stays. |
 | `app::a_selection_on_the_preview_maps_to_source_pixels` | A rectangle dragged on the preview becomes the right region, and a click selects nothing. |
 | `audio::denoiser_keeps_the_stream_length_in_whole_frames` | Noise suppression neither loses nor invents samples. |
 | `audio::denoiser_keeps_silence_silent` | Noise suppression adds nothing to silence. |
@@ -281,6 +284,7 @@ cargo test --locked
 | `report::the_link_fills_in_the_forms_fields` | The *Report a bug* link opens the bug report form with the version, how it was installed and the system as URL values: anything but letters, digits and `-._~` is written as %XX of its UTF-8 bytes, so spaces, parentheses, commas, `+`, `&`, `=` and letters of other scripts reach the form as they are. |
 | `report::the_form_has_the_fields_and_names_every_install_kind` | The bug report form has the version, install and system fields as text fields (GitHub fills only those from a link), and its install field names every kind the app can give, this copy's included. |
 | `update::installed_copies_are_told_apart_from_portable_ones` | A copy in `%LOCALAPPDATA%\Programs\tinycorder` (in any letter case) counts as installed, so the update link offers the installer; anywhere else, a subfolder there included, counts as portable. |
+| `update::a_copy_under_the_former_name_opens_the_installed_one` | Only the executable the installer leaves at the former path hands over to the installed program; a portable copy called `obs-lite.exe` does not. |
 | `win::sys::a_mapped_file_reads_as_its_bytes` | Windows only: a file mapped into memory reads as its bytes, and can be deleted once unmapped; an empty or missing file is not mapped. |
 | `win::sys::a_second_start_shows_the_first_window_until_it_closes` | Windows only: a second start with the same settings (any case of the path) does not run and asks the first to show its window; once the first is closing, a start runs and the closing one is not asked; a portable copy with other settings runs beside it. |
 | `win::sys::explorer_is_started_from_the_windows_folder_with_the_path_in_quotes` | Windows only: Explorer is started by its full path in the Windows folder, and paths are given to it in quotes, so a comma in a folder name does not cut it, and with every "/" as a backslash, as Explorer opens another folder otherwise. |
