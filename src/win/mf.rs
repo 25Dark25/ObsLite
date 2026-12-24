@@ -461,10 +461,11 @@ impl H264 {
                 // time. Quick Sync uses the same part of the graphics card as games: with one
                 // running, each frame waited its turn there and up to half of them were lost. On
                 // Intel UHD graphics it also takes only about 68 frames a second. The others have
-                // a part of their own for it, which is fast enough up to 60.
+                // a part of their own for it, which is fast enough up to 60. Below 30 it stays on:
+                // the frames the encoder still holds are missing at the end of a saved replay.
                 let in_order = set(&CODECAPI_AVEncMPVDefaultBPictureCount, 0).is_ok();
                 let intel = string_attribute(activate, &MFT_ENUM_HARDWARE_VENDOR_ID_Attribute).is_some_and(|id| id.contains("8086"));
-                if !in_order || (fps <= 60 && !intel) {
+                if !in_order || fps < 30 || (fps <= 60 && !intel) {
                     let _ = codec.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
                 }
             }

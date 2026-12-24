@@ -360,8 +360,9 @@ and frames given back by count, as before, the encoder still held 11 to 13 % of 
 again under this load, also at 120 fps, where it was already off; none of them now. Without the load,
 3 runs each, still screen and moving window: 0 lagged, the same CPU time (0.61 to 0.91 s and 0.67 to
 0.83 s), private memory at its most 147 to 158 MB before and 164 to 171 MB now. The files of plain,
-paused, 720p, 30 fps, 120 fps, replay and webcam recordings have every frame once, evenly spaced. Not
-verified: older Intel graphics cards, NVIDIA and AMD ones (they keep low latency), and real games.
+paused, 720p, 30 fps, 120 fps, replay and webcam recordings have every frame once, evenly spaced. A
+replay ends up to four frames before the moment it is saved, 0.1 s at 30 fps; at 5 fps it was 0.8 s,
+so below 30 fps low latency stays on, and nothing is missing. Not verified: older Intel graphics cards, NVIDIA and AMD ones (they keep low latency), and real games.
 
 2026-12-23, Window Capture where Windows refuses part of what is asked (0x80004002, reported on
 Windows 10): checked by the automated test, with a simulated Windows that refuses each call, and on
