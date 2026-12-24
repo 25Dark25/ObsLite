@@ -50,7 +50,9 @@ app)
      `obs-lite.exe`. To keep its settings in that folder too, see [Configuration](#configuration).
    - **Linux**: `obs-lite-X.Y.Z-linux-x86_64.flatpak`. Install it with
      `flatpak install --user obs-lite-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
-     Flathub the first time). From 1.2.0 on, `flatpak update` keeps it up to date.
+     Flathub the first time). From 1.2.0 on, `flatpak update` keeps it up to date. Without
+     downloading it first:
+     `flatpak install --user https://25dark25.github.io/ObsLite/flatpak/obs-lite.flatpakref`.
    - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
      the steps in [obslite-arch](https://github.com/jaweed3/obslite-arch): they add its signing
      key and its repository to `pacman`. To record it also needs an H.264 encoder, from

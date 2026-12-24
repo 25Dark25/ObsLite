@@ -49,7 +49,7 @@
   "next_zip_2": "執行 <strong>obs-lite.exe</strong>。如果 Windows 顯示<strong>「Windows 已保護您的電腦」</strong>，請按一下<strong>其他資訊</strong>，再按一下<strong>仍要執行</strong>。",
   "next_zip_3": "按下<strong>開始錄影</strong>。",
   "next_flatpak_1": "在下載資料夾中開啟終端機安裝（第一次還會從 Flathub 下載執行環境）：",
-  "next_flatpak_2": "從應用程式選單開啟 <strong>Obs Lite</strong>，按下<strong>開始錄影</strong>。",
+  "next_flatpak_2": "從應用程式選單開啟 <strong>Obs Lite</strong>，按下<strong>開始錄影</strong>。使用 <span class='mono'>flatpak update</span> 即可更新到最新版本。",
   "copied": "已複製",
   "copy": "複製",
   "mockup_label": "正在錄影的 Obs Lite 視窗：上方是預覽，下方是來源、混音器和控制面板，「停止」按鈕上顯示錄影時間",

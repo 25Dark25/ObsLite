@@ -49,7 +49,7 @@
   "next_zip_2": "Run <strong>obs-lite.exe</strong>. If Windows says <strong>“Windows protected your PC”</strong>, click <strong>More info</strong>, then <strong>Run anyway</strong>.",
   "next_zip_3": "Press <strong>Start Recording</strong>.",
   "next_flatpak_1": "Install it from a terminal in your downloads folder (the first time it also fetches the runtime from Flathub):",
-  "next_flatpak_2": "Open <strong>Obs Lite</strong> from your applications menu and press <strong>Start Recording</strong>.",
+  "next_flatpak_2": "Open <strong>Obs Lite</strong> from your applications menu and press <strong>Start Recording</strong>. <span class='mono'>flatpak update</span> keeps it up to date.",
   "copied": "Copied",
   "copy": "Copy",
   "mockup_label": "The Obs Lite window while recording: the preview on top, the Sources, Audio Mixer and Controls docks below, with the recording time on the Stop button",

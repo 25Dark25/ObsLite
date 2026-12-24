@@ -49,7 +49,7 @@
   "next_zip_2": "Avvia <strong>obs-lite.exe</strong>. Se Windows mostra <strong>«PC protetto da Windows»</strong>, fai clic su <strong>Ulteriori informazioni</strong> e poi su <strong>Esegui comunque</strong>.",
   "next_zip_3": "Premi <strong>Avvia registrazione</strong>.",
   "next_flatpak_1": "Installalo da un terminale nella cartella dei download (la prima volta scarica anche il runtime da Flathub):",
-  "next_flatpak_2": "Apri <strong>Obs Lite</strong> dal menu delle applicazioni e premi <strong>Avvia registrazione</strong>.",
+  "next_flatpak_2": "Apri <strong>Obs Lite</strong> dal menu delle applicazioni e premi <strong>Avvia registrazione</strong>. <span class='mono'>flatpak update</span> lo tiene aggiornato.",
   "copied": "Copiato",
   "copy": "Copia",
   "mockup_label": "La finestra di Obs Lite durante una registrazione: l'anteprima in alto, i pannelli Sorgenti, Mixer audio e Controlli sotto, con il tempo di registrazione sul pulsante Ferma",

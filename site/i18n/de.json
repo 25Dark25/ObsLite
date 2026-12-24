@@ -49,7 +49,7 @@
   "next_zip_2": "Starte <strong>obs-lite.exe</strong>. Wenn Windows <strong>„Der Computer wurde durch Windows geschützt“</strong> meldet, klicke auf <strong>Weitere Informationen</strong> und dann auf <strong>Trotzdem ausführen</strong>.",
   "next_zip_3": "Klicke auf <strong>Aufnahme starten</strong>.",
   "next_flatpak_1": "Installiere es in einem Terminal in deinem Download-Ordner (beim ersten Mal wird auch die Laufzeitumgebung von Flathub geladen):",
-  "next_flatpak_2": "Öffne <strong>Obs Lite</strong> über das Anwendungsmenü und klicke auf <strong>Aufnahme starten</strong>.",
+  "next_flatpak_2": "Öffne <strong>Obs Lite</strong> über das Anwendungsmenü und klicke auf <strong>Aufnahme starten</strong>. <span class='mono'>flatpak update</span> hält es aktuell.",
   "copied": "Kopiert",
   "copy": "Kopieren",
   "mockup_label": "Das Fenster von Obs Lite bei der Aufnahme: oben die Vorschau, darunter die Bereiche Quellen, Audiomixer und Steuerung, mit der Aufnahmezeit auf der Schaltfläche „Stoppen“",

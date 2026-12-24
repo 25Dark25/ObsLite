@@ -49,7 +49,7 @@
   "next_zip_2": "<strong>obs-lite.exe</strong> を実行します。Windows に<strong>「WindowsによってPCが保護されました」</strong>と表示されたら、<strong>詳細情報</strong>をクリックし、<strong>実行</strong>をクリックします。",
   "next_zip_3": "<strong>録画開始</strong>を押します。",
   "next_flatpak_1": "ダウンロードフォルダーでターミナルからインストールします（初回は Flathub からランタイムも取得します）：",
-  "next_flatpak_2": "アプリケーションメニューから <strong>Obs Lite</strong> を開き、<strong>録画開始</strong>を押します。",
+  "next_flatpak_2": "アプリケーションメニューから <strong>Obs Lite</strong> を開き、<strong>録画開始</strong>を押します。更新は <span class='mono'>flatpak update</span> で行えます。",
   "copied": "コピーしました",
   "copy": "コピー",
   "mockup_label": "録画中の Obs Lite のウィンドウ：上にプレビュー、その下にソース、音声ミキサー、コントロールの各パネル、「停止」ボタンに録画時間",
