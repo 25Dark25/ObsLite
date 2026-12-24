@@ -416,6 +416,13 @@ by the copy first installed from an original bundle: Flatpak leaves the signatur
 CI repeats the installation, the update and the refusal (`packaging/flatpak/test-repo.sh`). Not
 verified: GNOME Software, KDE Discover and Mint's Update Manager.
 
+2026-12-24, from Obs Lite to Tinycorder, on GitHub's runners. Windows: Obs Lite 1.2.0, installed from
+its release with a desktop shortcut, updated to this build: one entry in *Installed apps*, both
+shortcuts with the new name and none with the former one, `obs-lite.exe` still there as the new
+program, also after one more update, and nothing left once uninstalled. Linux: Obs Lite 1.2.0 from a
+repository with a test key was replaced by `flatpak update`, and the new application reads the
+settings of the former one. Not verified: GNOME Software, KDE Discover and Mint's Update Manager.
+
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Vertical region:
 chosen from the options of the display, placed with a click on the preview and recorded: an MP4 of
 608x1080, 231 frames in 3.85 s, without gaps. A smaller one, dragged up and to the left: 434x772.
