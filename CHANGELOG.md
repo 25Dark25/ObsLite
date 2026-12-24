@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On Windows, while Obs Lite is minimized and records nothing, it stops capturing the screen and the
+  desktop audio, and starts again when its window comes back, with a hotkey or from the tray. In a
+  test it used 56 MB of memory instead of 87 MB, and about a third of the CPU. A recording started
+  with a hotkey starts as fast as before, with its sound from the first moment.
+
 ### Fixed
 
 - Windows: with *Capture Cursor* off, Display Capture showed the cursor while a window was being
