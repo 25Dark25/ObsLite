@@ -36,8 +36,9 @@ pub use super::mf::list_hardware_encoders_early;
 /// needed. If the encoder falls further behind, the oldest queued frame is dropped and counted
 /// as lagged.
 const FRAME_TEXTURES: usize = 12;
-/// Frames kept out of reuse after the encoder takes them: it reads them on another GPU engine
-/// and does not report when it is done.
+/// Frames given to a hardware encoder and not encoded yet, at most: a few at once, so that a game
+/// holding up the GPU holds up all of them together and not each in turn. A busy one would take
+/// many more, which could then not be written again.
 const IN_FLIGHT: usize = 4;
 /// How long a conversion is waited for: Windows restarts a GPU that does not answer for 2 s.
 const CONVERT_WAIT: Duration = Duration::from_secs(1);
@@ -79,8 +80,8 @@ struct Canvas {
     target: Com<ID3D11RenderTargetView>,
     context: Com<ID3D11DeviceContext>,
     converter: Com<Converter>,
-    /// Signals when the GPU has finished a conversion.
-    converted: Com<ID3D11Query>,
+    /// For each NV12 slot, signals when the GPU has finished the conversion into it.
+    converted: Vec<Com<ID3D11Query>>,
     /// Set once the first frame has been drawn.
     ready: AtomicBool,
     /// Counts what is drawn on the canvas (a frame, the webcam), under `lock`: a frame due when
@@ -171,35 +172,38 @@ fn bgra_texture(device: &ID3D11Device, (_, _, w, h): PixelRect) -> Option<Com<ID
 }
 
 impl Canvas {
-    /// Converts the canvas into NV12 frame `slot` and waits until the GPU has done it: the
-    /// hardware encoder reads the frame on another GPU engine, without waiting for this
-    /// context, so handing it over earlier showed up as half-drawn frames. A GPU that cannot
-    /// convert fails the recording: its frames would be empty (green). Returns `drawn` as it was
-    /// converted, or `None` if the GPU did not finish (a game that keeps it busy for longer than
-    /// `CONVERT_WAIT`) or `stop` came first: the slot may still hold an older picture.
-    fn snapshot(&self, slot: usize, stop: &AtomicBool) -> windows::core::Result<Option<u64>> {
+    /// Has the GPU convert the canvas into NV12 frame `slot`, without waiting for it: a game that
+    /// fills the GPU can hold it back for longer than a frame lasts, and the next ones would be
+    /// lost. `wait_converted` waits before the encoder gets it. A GPU that cannot convert fails
+    /// the recording: its frames would be empty (green). Returns `drawn` as it is converted.
+    fn convert(&self, slot: usize) -> windows::core::Result<u64> {
         let ctx = &self.context.0;
-        let drawn;
+        let _gpu = self.lock.lock().unwrap();
+        let drawn = self.drawn.load(Ordering::Relaxed);
+        self.converter.0.convert(slot)?;
         unsafe {
-            {
-                let _gpu = self.lock.lock().unwrap();
-                drawn = self.drawn.load(Ordering::Relaxed);
-                self.converter.0.convert(slot)?;
-                ctx.End(&self.converted.0);
-                ctx.Flush();
+            ctx.End(&self.converted[slot].0);
+            ctx.Flush();
+        }
+        Ok(drawn)
+    }
+
+    /// Waits until the GPU has converted frame `slot`: the hardware encoder reads it on another
+    /// GPU engine, without waiting for this context, so handing it over earlier showed up as
+    /// half-drawn frames. `false` if it took longer than `CONVERT_WAIT`: the slot may still hold
+    /// an older picture.
+    fn wait_converted(&self, slot: usize) -> windows::core::Result<bool> {
+        let deadline = Instant::now() + CONVERT_WAIT;
+        loop {
+            let mut done = BOOL(0);
+            unsafe { self.context.0.GetData(&self.converted[slot].0, Some((&raw mut done).cast()), size_of::<BOOL>() as u32, 0)? };
+            if done.as_bool() {
+                return Ok(true);
             }
-            let deadline = Instant::now() + CONVERT_WAIT;
-            loop {
-                let mut done = BOOL(0);
-                ctx.GetData(&self.converted.0, Some((&raw mut done).cast()), size_of::<BOOL>() as u32, 0)?;
-                if done.as_bool() {
-                    return Ok(Some(drawn));
-                }
-                if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
-                    return Ok(None);
-                }
-                thread::sleep(Duration::from_millis(1));
+            if Instant::now() >= deadline {
+                return Ok(false);
             }
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -522,19 +526,19 @@ fn create_canvas(device: &ID3D11Device, size: (u32, u32), output: (u32, u32)) ->
         target: Com(target),
         context: Com(context),
         converter: Com(converter),
-        converted: Com(converted),
+        converted,
         ready: AtomicBool::new(false),
         drawn: AtomicU64::new(0),
         lock: Mutex::new(()),
     })
 }
 
-/// The canvas's texture, the view to draw into it, the query that tells when a conversion is done
-/// and the device's immediate context.
+/// The canvas's texture, the view to draw into it, the queries that tell when each slot's
+/// conversion is done and the device's immediate context.
 fn canvas_texture(
     device: &ID3D11Device,
     (w, h): (u32, u32),
-) -> windows::core::Result<(ID3D11Texture2D, ID3D11RenderTargetView, ID3D11Query, ID3D11DeviceContext)> {
+) -> windows::core::Result<(ID3D11Texture2D, ID3D11RenderTargetView, Vec<Com<ID3D11Query>>, ID3D11DeviceContext)> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: w,
         Height: h,
@@ -549,7 +553,7 @@ fn canvas_texture(
     };
     let mut texture = None;
     let mut target = None;
-    let mut converted = None;
+    let mut converted = Vec::new();
     unsafe {
         // Capture, the frame producer, the encoder and the window all use this device's immediate
         // context: safe only with its own lock on. Turned on here, not left to the screenshot copy
@@ -558,12 +562,16 @@ fn canvas_texture(
         device.CreateTexture2D(&desc, None, Some(&mut texture))?;
         let texture = texture.as_ref().expect("CreateTexture2D returned no texture");
         device.CreateRenderTargetView(texture, None, Some(&mut target))?;
-        device.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut converted))?;
+        for _ in 0..FRAME_TEXTURES {
+            let mut query = None;
+            device.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut query))?;
+            converted.push(Com(query.expect("CreateQuery returned no query")));
+        }
     }
     Ok((
         texture.expect("CreateTexture2D returned no texture"),
         target.expect("CreateRenderTargetView returned no view"),
-        converted.expect("CreateQuery returned no query"),
+        converted,
         unsafe { device.GetImmediateContext()? },
     ))
 }
@@ -603,13 +611,10 @@ fn produce_frames(inner: &Inner) {
         } else {
             let (slot, dropped) = inner.queue.lock().unwrap().free_slot();
             inner.lagged.fetch_add(dropped, Ordering::Relaxed);
-            match inner.canvas.snapshot(slot, &inner.stop) {
-                Ok(Some(drawn)) => last = Some((drawn, slot)),
-                // Left out: the frames due meanwhile count as lagged, and the last one stays.
-                Ok(None) => continue,
+            match inner.canvas.convert(slot) {
+                Ok(drawn) => last = Some((drawn, slot)),
                 Err(e) => {
-                    let what = tr!("la GPU no pudo convertir la imagen", "the GPU could not convert the picture");
-                    inner.output.lock().unwrap().record_error(format!("{what}: {e}"));
+                    inner.output.lock().unwrap().record_error(cannot_convert(&e));
                     break;
                 }
             }
@@ -622,25 +627,27 @@ fn produce_frames(inner: &Inner) {
     inner.queued.notify_all();
 }
 
+fn cannot_convert(e: &windows::core::Error) -> String {
+    format!("{}: {e}", tr!("la GPU no pudo convertir la imagen", "the GPU could not convert the picture"))
+}
+
 /// Frames waiting for the encoder, and which NV12 slot each one is in.
 #[derive(Default)]
 struct FrameQueue {
     /// (frame number, NV12 slot), oldest first.
     frames: VecDeque<(u64, usize)>,
-    /// Slots of the last `IN_FLIGHT` frames the encoder took: it may still be reading them.
-    taken: VecDeque<usize>,
+    /// Those the encoder took and has not encoded yet: it may still be reading them.
+    taken: VecDeque<(u64, usize)>,
 }
 
 impl FrameQueue {
-    /// The first slot no queued or in-flight frame uses, dropping the oldest queued frames if the
-    /// encoder is that far behind; also how many were dropped. At most
-    /// `FRAME_TEXTURES - IN_FLIGHT - 1` frames stay queued, so with the in-flight ones a slot is
-    /// always free. The first, so that while the encoder keeps up the same few are used (and only
-    /// those are made).
+    /// The first slot no queued or taken frame uses, dropping the oldest queued frames if the
+    /// encoder is that far behind; also how many were dropped. The first, so that while the
+    /// encoder keeps up the same few are used (and only those are made).
     fn free_slot(&mut self) -> (usize, u64) {
         let dropped = self.make_room();
         let slot = (0..FRAME_TEXTURES)
-            .find(|slot| !self.taken.contains(slot) && !self.frames.iter().any(|&(_, s)| s == *slot))
+            .find(|slot| !self.taken.iter().chain(&self.frames).any(|(_, s)| s == slot))
             .expect("with at most FRAME_TEXTURES - 1 slots in use, one is free");
         (slot, dropped)
     }
@@ -648,7 +655,7 @@ impl FrameQueue {
     /// Drops the oldest queued frames while there are too many to queue one more; how many.
     fn make_room(&mut self) -> u64 {
         let mut dropped = 0;
-        while self.frames.len() >= FRAME_TEXTURES - IN_FLIGHT {
+        while self.frames.len() + self.taken.len() >= FRAME_TEXTURES {
             self.frames.pop_front();
             dropped += 1;
         }
@@ -658,16 +665,34 @@ impl FrameQueue {
     /// The oldest queued frame, for the encoder.
     fn take(&mut self) -> Option<(u64, usize)> {
         let frame = self.frames.pop_front()?;
-        self.taken.push_back(frame.1);
-        if self.taken.len() > IN_FLIGHT {
+        self.taken.push_back(frame);
+        // One that needs more at once leaves room for the next frames all the same.
+        if self.taken.len() > FRAME_TEXTURES - 2 {
             self.taken.pop_front();
         }
         Some(frame)
     }
+
+    /// Frame `n` is encoded, and so are those before it: their slots can be written again.
+    fn encoded(&mut self, n: u64) {
+        while self.taken.pop_front_if(|(taken, _)| *taken <= n).is_some() {}
+    }
 }
 
-/// The next queued frame; once stopped and empty, `None`.
-fn next_frame(inner: &Inner) -> Option<(u64, usize)> {
+/// The next queued frame, converted; once stopped and empty, `None`.
+fn next_frame(inner: &Inner) -> windows::core::Result<Option<(u64, usize)>> {
+    while let Some((n, slot)) = next_queued(inner) {
+        if inner.canvas.wait_converted(slot)? {
+            return Ok(Some((n, slot)));
+        }
+        inner.queue.lock().unwrap().taken.pop_back();
+        inner.lagged.fetch_add(1, Ordering::Relaxed);
+    }
+    Ok(None)
+}
+
+/// The next queued frame, which the GPU may still be converting; once stopped and empty, `None`.
+fn next_queued(inner: &Inner) -> Option<(u64, usize)> {
     let mut queue = inner.queue.lock().unwrap();
     loop {
         if let Some(frame) = queue.take() {
@@ -712,20 +737,27 @@ struct Failed {
 /// Feeds queued frames to the encoder and passes its packets on, until the end of the recording.
 fn feed(inner: &Inner, h264: &H264) -> Result<(), Failed> {
     let fps = inner.fps as i64;
+    let time = |n: u64| n as i64 * TICKS_PER_SECOND / fps;
     let mut draining = false;
     let mut recorded = false;
+    // Frames the encoder has asked for and not been given yet, those given, and how many it may
+    // have at once.
+    let (mut wanted, mut given, mut most) = (0, 0, usize::MAX);
+    // Those a failed encoder took.
+    inner.queue.lock().unwrap().taken.clear();
     loop {
         // The encoder would not ask again after an error: stop, keeping what was encoded.
         let failed = |e: windows::core::Error| Failed { error: e.to_string(), recorded };
-        let event = h264.next_event().map_err(failed)?;
-        match event {
-            VideoEvent::NeedInput if !draining => match next_frame(inner) {
+        if wanted > 0 && !draining && inner.queue.lock().unwrap().taken.len() < most {
+            wanted -= 1;
+            // Not the encoder's fault: another one would get no pictures either.
+            match next_frame(inner).map_err(|e| Failed { error: cannot_convert(&e), recorded: true })? {
                 Some((n, slot)) => {
                     if inner.output.lock().unwrap().take_keyframe_request() {
                         h264.force_keyframe();
                     }
-                    let texture = inner.canvas.converter.0.texture(slot);
-                    h264.push(texture, n as i64 * TICKS_PER_SECOND / fps, TICKS_PER_SECOND / fps).map_err(failed)?;
+                    h264.push(inner.canvas.converter.0.texture(slot), time(n), TICKS_PER_SECOND / fps).map_err(failed)?;
+                    given += 1;
                     inner.encoded.fetch_add(1, Ordering::Relaxed);
                 }
                 None => {
@@ -734,10 +766,20 @@ fn feed(inner: &Inner, h264: &H264) -> Result<(), Failed> {
                         return Ok(());
                     }
                 }
-            },
+            }
+            continue;
+        }
+        match h264.next_event().map_err(failed)? {
+            VideoEvent::NeedInput => wanted += 1,
             VideoEvent::HaveOutput => match h264.pull() {
                 Ok(Some(packet)) => {
+                    // Not before: it may need more than `IN_FLIGHT` for its first one, and would
+                    // wait for them for good.
+                    if !recorded && h264.hardware() {
+                        most = given.max(IN_FLIGHT);
+                    }
                     recorded = true;
+                    inner.queue.lock().unwrap().encoded(((packet.time * fps + TICKS_PER_SECOND / 2) / TICKS_PER_SECOND) as u64);
                     inner.output.lock().unwrap().video(packet, || h264.format());
                 }
                 Ok(None) => {}
@@ -745,7 +787,7 @@ fn feed(inner: &Inner, h264: &H264) -> Result<(), Failed> {
                 Err(e) => return Err(failed(e)),
             },
             VideoEvent::Drained => return Ok(()),
-            _ => {}
+            VideoEvent::Other => {}
         }
     }
 }
@@ -868,46 +910,80 @@ mod tests {
         assert_eq!(pixel(52, 52), GREY);
     }
 
+    /// The slots an encoder has, for the tests below: it takes up to `IN_FLIGHT` frames and
+    /// encodes them in order, none while it is `busy`.
+    fn encode_some(queue: &mut FrameQueue, holds: &mut VecDeque<(u64, usize)>, busy: bool) {
+        if !busy {
+            for _ in 0..2 {
+                if let Some((n, _)) = holds.pop_front() {
+                    queue.encoded(n);
+                }
+            }
+        }
+        while holds.len() < IN_FLIGHT
+            && let Some(frame) = queue.take()
+        {
+            holds.push_back(frame);
+        }
+    }
+
+    fn assert_free(slot: usize, n: u64, queue: &FrameQueue, holds: &VecDeque<(u64, usize)>) {
+        assert!(!queue.frames.iter().any(|&(_, s)| s == slot), "frame {n}: slot {slot} is queued");
+        assert!(!holds.iter().any(|&(_, s)| s == slot), "frame {n}: slot {slot} is still being read");
+    }
+
     #[test]
     fn a_slot_is_never_reused_while_queued_or_in_flight() {
         // The encoder falls behind for 20 frames (the queue fills and drops), then catches up.
-        let mut queue = FrameQueue::default();
-        let mut taken: Vec<usize> = Vec::new();
+        let (mut queue, mut holds) = (FrameQueue::default(), VecDeque::new());
+        let mut lost = 0;
         for n in 0..2000u64 {
-            let (slot, _) = queue.free_slot();
-            assert!(!queue.frames.iter().any(|&(_, s)| s == slot), "frame {n}: slot {slot} is queued");
-            let in_flight = &taken[taken.len().saturating_sub(IN_FLIGHT)..];
-            assert!(!in_flight.contains(&slot), "frame {n}: slot {slot} is still being read");
+            let (slot, dropped) = queue.free_slot();
+            lost += dropped;
+            assert_free(slot, n, &queue, &holds);
             queue.frames.push_back((n, slot));
-            for _ in 0..if n / 20 % 2 == 0 { 0 } else { 1 + n % 2 } {
-                if let Some((_, s)) = queue.take() {
-                    taken.push(s);
+            encode_some(&mut queue, &mut holds, n / 20 % 2 == 0);
+        }
+        assert!((1..1000).contains(&lost), "{lost} frames dropped");
+    }
+
+    #[test]
+    fn an_encoder_that_keeps_up_uses_as_few_slots_as_it_holds() {
+        // Each frame is taken as soon as it is queued and encoded before the next one: only these
+        // slots' textures are ever made.
+        for held in 1..=IN_FLIGHT {
+            let mut queue = FrameQueue::default();
+            let mut used = std::collections::BTreeSet::new();
+            for n in 0..1000u64 {
+                let (slot, dropped) = queue.free_slot();
+                assert_eq!(dropped, 0);
+                used.insert(slot);
+                queue.frames.push_back((n, slot));
+                queue.take();
+                if let Some(done) = (n + 1).checked_sub(held as u64) {
+                    queue.encoded(done);
                 }
             }
+            assert_eq!(used, (0..held).collect());
         }
     }
 
     #[test]
-    fn an_encoder_that_keeps_up_uses_only_the_slots_in_flight_and_one_more() {
-        // Each frame is taken as soon as it is queued: only these slots' textures are ever made.
+    fn an_encoder_that_never_gives_frames_back_leaves_room_for_the_next() {
         let mut queue = FrameQueue::default();
-        let mut used = std::collections::BTreeSet::new();
-        for n in 0..1000u64 {
+        for n in 0..100u64 {
             let (slot, dropped) = queue.free_slot();
-            assert_eq!(dropped, 0);
-            used.insert(slot);
+            assert_eq!(dropped, 0, "frame {n}");
             queue.frames.push_back((n, slot));
-            queue.take();
+            assert_eq!(queue.take(), Some((n, slot)));
         }
-        assert_eq!(used, (0..=IN_FLIGHT).collect());
     }
 
     #[test]
     fn a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten() {
         // As the frame producer does: the canvas changes every 7th frame, and in between the
         // last conversion's slot is queued again. The encoder falls behind now and then.
-        let mut queue = FrameQueue::default();
-        let mut taken: Vec<usize> = Vec::new();
+        let (mut queue, mut holds) = (FrameQueue::default(), VecDeque::new());
         let mut last = None;
         for n in 0..2000u64 {
             let slot = match last {
@@ -918,20 +994,14 @@ mod tests {
                 _ => {
                     let (slot, _) = queue.free_slot();
                     // A new conversion: nothing may still use the slot it overwrites.
-                    assert!(!queue.frames.iter().any(|&(_, s)| s == slot), "frame {n}: slot {slot} is queued");
-                    let in_flight = &taken[taken.len().saturating_sub(IN_FLIGHT)..];
-                    assert!(!in_flight.contains(&slot), "frame {n}: slot {slot} is still being read");
+                    assert_free(slot, n, &queue, &holds);
                     last = Some(slot);
                     slot
                 }
             };
             queue.frames.push_back((n, slot));
-            assert!(queue.frames.len() < FRAME_TEXTURES - IN_FLIGHT + 1, "frame {n}: the queue keeps its limit");
-            for _ in 0..if n / 20 % 2 == 0 { 0 } else { 1 + n % 2 } {
-                if let Some((_, s)) = queue.take() {
-                    taken.push(s);
-                }
-            }
+            assert!(queue.frames.len() + queue.taken.len() <= FRAME_TEXTURES, "frame {n}: the queue keeps its limit");
+            encode_some(&mut queue, &mut holds, n / 20 % 2 == 0);
         }
     }
 

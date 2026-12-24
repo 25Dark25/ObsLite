@@ -22,7 +22,7 @@ use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIDevice, IDXGIFacto
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount,
     CODECAPI_AVEncMPVGOPSize,
-    CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, ICodecAPI, IMF2DBuffer, IMFActivate,
+    CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, MFT_ENUM_HARDWARE_VENDOR_ID_Attribute, ICodecAPI, IMF2DBuffer, IMFActivate,
     IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform,
     MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_EVENT_FLAG_NONE, MF_MT_AAC_PAYLOAD_TYPE,
     MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT,
@@ -456,15 +456,17 @@ impl H264 {
                 let _ = set(&CODECAPI_AVEncCommonMeanBitRate, bitrate);
                 // A keyframe every 2 s: where a replay or a new recording can start.
                 let _ = set(&CODECAPI_AVEncMPVGOPSize, fps * 2);
-                // Low latency encodes one frame at a time: Quick Sync on Intel UHD graphics then
-                // takes only about 68 frames a second, so above 60 it is left off.
-                if fps <= 60 {
+                // Frames come out in the order they are shown: the MP4 writer gives them no
+                // separate decoding times. Low latency means this too, but encodes one frame at a
+                // time. Quick Sync uses the same part of the graphics card as games: with one
+                // running, each frame waited its turn there and up to half of them were lost. On
+                // Intel UHD graphics it also takes only about 68 frames a second. The others have
+                // a part of their own for it, which is fast enough up to 60.
+                let in_order = set(&CODECAPI_AVEncMPVDefaultBPictureCount, 0).is_ok();
+                let intel = string_attribute(activate, &MFT_ENUM_HARDWARE_VENDOR_ID_Attribute).is_some_and(|id| id.contains("8086"));
+                if !in_order || (fps <= 60 && !intel) {
                     let _ = codec.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
                 }
-                // Frames come out in the order they are shown: the MP4 writer gives them no
-                // separate decoding times. Low latency already means this for most encoders, and
-                // without it this keeps them in order (checked at 120 fps on Quick Sync).
-                let _ = set(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
             }
 
             let output = MFCreateMediaType()?;
@@ -517,6 +519,11 @@ impl H264 {
                 _lent: Lent(None),
             })
         }
+    }
+
+    /// Whether it is the graphics card's, which takes frames and encodes them at its own pace.
+    pub fn hardware(&self) -> bool {
+        self.events.is_some()
     }
 
     /// Blocks until the encoder asks for something. An encoder that fails (a GPU reset, a driver

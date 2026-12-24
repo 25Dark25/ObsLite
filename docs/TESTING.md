@@ -34,7 +34,9 @@ cargo test --locked
 | `win::encoder::a_hardware_encoder_that_fails_at_once_gives_way_to_the_software_one` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test -- --ignored`): the hardware encoder is shut down before its first frame, as a driver that fails; the recording goes on with the software encoder, without an error, and its MP4 is saved. |
 | `win::encoder::stretch_to_screen_fills_the_whole_canvas` | Windows only: Stretch fills the whole frame for the frame the recording was set up for, including an odd-sized window, Fit centres a narrower source without enlarging, a portrait source fills its 3840x2160 frame, and a window resized while recording is fitted, not stretched. |
 | `win::encoder::a_slot_queued_again_for_an_unchanged_canvas_is_not_overwritten` | Windows only: when the canvas has not changed, the frame producer queues the last conversion's slot again; a new conversion never takes a slot that is still queued or that the encoder may still be reading, and the queue keeps its limit, also when the encoder falls behind. |
-| `win::encoder::an_encoder_that_keeps_up_uses_only_the_slots_in_flight_and_one_more` | Windows only: when the encoder takes each frame as soon as it is queued, only the first five NV12 slots are ever handed out (the four the encoder may still be reading and one more), so only their textures are made. |
+| `win::encoder::a_slot_is_never_reused_while_queued_or_in_flight` | Windows only: with an encoder that takes four frames at once and now and then encodes none, a new conversion never takes a slot that is queued or not encoded yet, and the oldest queued frames are the ones dropped. |
+| `win::encoder::an_encoder_that_keeps_up_uses_as_few_slots_as_it_holds` | Windows only: with an encoder that holds one to four frames, only that many NV12 slots are ever handed out, so only their textures are made. |
+| `win::encoder::an_encoder_that_never_gives_frames_back_leaves_room_for_the_next` | Windows only: an encoder that never says it is done with its frames does not stop the next ones from being recorded. |
 | `win::encoder::a_resized_window_is_scaled_down_to_fit_and_centred` | Windows only: where a resized window goes on the recording: scaled down to fit, never up, centred. |
 | `win::encoder::the_canvas_turns_on_the_device_lock_itself` | Windows only, skipped without a GPU: creating the encoder's canvas turns on the lock of the capture device's immediate context, which capture, the encoder and the window share. |
 | `win::encoder::a_moved_webcam_leaves_the_screen_behind_it` | Windows only, skipped without a GPU: on a still screen, a webcam moved, then resized, then stopped leaves the screen as it was at its old place, with no copy of it left behind. |
@@ -336,6 +338,30 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-24, frames lost while a game fills an Intel graphics card (issue #447), Windows 11, Intel UHD
+with Quick Sync, 1920x1080, release builds of `main` and of the change, alternating. In place of a
+game, a full-screen window that draws a slow shader as fast as it can, with the number of its
+picture in 16 black or white squares; 4 s self-tests at 60 fps, 2 runs each, decoded again with
+Media Foundation to read the numbers:
+
+| The window draws | `main`: frames in the file / different pictures, a second | The change |
+|---|---|---|
+| 135 a second | 60 / 60.0 and 56.6 | 60 / 56.7 and 57.3 |
+| 92 a second | 55 / 49.2 and 48.6 | 60 / 56.6 and 56.7 |
+| 63 a second | 46 / 38.6 and 40.1 | 60 / 52.7 and 52.2 |
+| 41 a second | 29 / 23.9 and 26.2 | 60 / 35.5 and 37.0 |
+
+No picture went back to an earlier one or had a square of two pictures, also at 120 fps. The window
+draws as many pictures a second with either build. Low latency off alone, or converting ahead alone,
+gained less: with the last window 36 % and 50 % of the frames were still dropped, 0 to 6 % with both.
+A higher priority on the graphics card (`SetGPUThreadPriority`) changed nothing. With low latency off
+and frames given back by count, as before, the encoder still held 11 to 13 % of the slots written
+again under this load, also at 120 fps, where it was already off; none of them now. Without the load,
+3 runs each, still screen and moving window: 0 lagged, the same CPU time (0.61 to 0.91 s and 0.67 to
+0.83 s), private memory at its most 147 to 158 MB before and 164 to 171 MB now. The files of plain,
+paused, 720p, 30 fps, 120 fps, replay and webcam recordings have every frame once, evenly spaced. Not
+verified: older Intel graphics cards, NVIDIA and AMD ones (they keep low latency), and real games.
 
 2026-12-23, Window Capture where Windows refuses part of what is asked (0x80004002, reported on
 Windows 10): checked by the automated test, with a simulated Windows that refuses each call, and on
