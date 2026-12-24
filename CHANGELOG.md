@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The program is smaller: on Windows `obs-lite.exe` takes 8.1 MB instead of 8.7 MB. A font that was
+  never shown is left out, and the largest icon is compressed. The window and the icon look the same.
+
 ### Fixed
 
 - Windows: with *Capture Cursor* off, Display Capture showed the cursor while a window was being
