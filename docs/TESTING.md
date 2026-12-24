@@ -421,7 +421,8 @@ its release with a desktop shortcut, updated to this build: one entry in *Instal
 shortcuts with the new name and none with the former one, `obs-lite.exe` still there as the new
 program, also after one more update, and nothing left once uninstalled. Linux: Obs Lite 1.2.0 from a
 repository with a test key was replaced by `flatpak update`, and the new application reads the
-settings of the former one. Not verified: GNOME Software, KDE Discover and Mint's Update Manager.
+settings of the former one. On Windows 11, starting the `obs-lite.exe` left at the former path opened
+Tinycorder and closed itself. Not verified: GNOME Software, KDE Discover and Mint's Update Manager.
 
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Vertical region:
 chosen from the options of the display, placed with a click on the preview and recorded: an MP4 of
