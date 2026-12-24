@@ -1,7 +1,7 @@
 # Contributing to Obs Lite
 
-Thanks for helping. Obs Lite is maintained by one person on a best-effort basis, so answers can
-take a few days.
+Thanks for helping. I maintain Obs Lite on my own, on a best-effort basis, so answers can take a
+few days.
 
 ## Reporting a bug
 
@@ -22,8 +22,8 @@ lost on a pull request that cannot be merged.
 ## Pull requests
 
 What a pull request needs is the change, a test where one is possible, and a short description.
-The rest (the changelog, the test list, translations you cannot do, measurements you cannot
-make) is done by the maintainer when merging.
+I do the rest when merging: the changelog, the test list, translations you cannot do and
+measurements you cannot make.
 
 - One topic per pull request. Say what changes and why, how you tested it, what you could not
   test (for example the other operating system), and in a sentence what users will notice.
@@ -38,20 +38,20 @@ make) is done by the maintainer when merging.
   You only need to build on your own system: CI runs the same on Windows and Linux, with Rust
   1.95 and stable, plus `cargo deny`, the MSI and the Flatpak, and in separate jobs on macOS
   (experimental; see the README's macOS section). CI for a
-  pull request from a fork starts once the maintainer approves the run, so it can take a while.
+  pull request from a fork starts once I approve the run, so it can take a while.
 - New behaviour comes with a test where it can be tested without a screen or a device, named
   after what it checks. Changes that only a person can check (capture, encoding, the interface)
   say what was tried by hand.
 - Obs Lite is meant to stay light. If a change runs on every frame or audio packet, say so, and
   if you can, measure CPU and memory while recording, and the size of `obs-lite.exe`, before and
-  after. If you cannot, say that too: the maintainer measures it before merging.
+  after. If you cannot, say that too: I measure it before merging.
 - Every text in the interface goes through `tr!` with Spanish and English (if you do not speak
   Spanish, write the English text in both and say so). The other languages are in the tables in
   `src/i18n/`: add them if you can. If not, leave them out and say so; the test that checks them
-  fails until the maintainer adds them before merging, which is expected.
+  fails until I add them before merging, which is expected.
 - Keep labels short: every language has to fit the same dialogs.
-- Please do not edit [CHANGELOG.md](CHANGELOG.md) or [docs/TESTING.md](docs/TESTING.md): the
-  maintainer writes the changelog line from what users will notice, and lists new tests.
+- Please do not edit [CHANGELOG.md](CHANGELOG.md) or [docs/TESTING.md](docs/TESTING.md): I
+  write the changelog line from what users will notice, and list new tests.
 - The code is not formatted with rustfmt, and `rustfmt.toml` turns formatting off so that
   `cargo fmt` and format-on-save leave it alone. Please do not reformat code you do not change.
 - New dependencies need a good reason, as they add to the size and to what has to be trusted;
