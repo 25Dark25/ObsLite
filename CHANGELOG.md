@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With an Intel graphics card that a game keeps busy, recordings lost many frames: up to half of them
+  in the tests. Now few or none are lost, and the video is smoother.
+- Above 60 fps with an Intel graphics card that a game keeps busy, a picture could be written over
+  while the encoder was still reading it.
 - Window Capture on some Windows 10 computers failed with "Could not capture the source… (0x80004002)":
   that Windows says it can limit the frames a window sends, and then refuses. The capture now starts
   without what Windows refuses.
