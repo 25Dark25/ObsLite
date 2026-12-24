@@ -209,7 +209,7 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
 - **Webcam overlay** (picture-in-picture): drag it on the preview to move it, or its corner to
   resize it, also while recording. It stays there for the next start.
 - **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
-- **Constant frame rate** (30, 60 or 120 fps), suitable for video editors. When the screen does not
+- **Constant frame rate** (30, 45, 60 or 120 fps), suitable for video editors. When the screen does not
   change the last frame is repeated; when the machine falls behind, slots are skipped and reported
   as dropped frames. 120 is for screens of 120 Hz or more; sizes that H.264 cannot take at 120,
   such as 4K, are recorded at 60.

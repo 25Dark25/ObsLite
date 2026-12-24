@@ -820,6 +820,16 @@ mod tests {
     }
 
     #[test]
+    fn forty_five_fps_survives_settings_round_trip() {
+        let config = Config { fps: 45, ..Config::default() };
+        let saved = serde_json::to_string(&config).unwrap();
+        let loaded = Config::parse(&saved).unwrap().within_range();
+        assert_eq!(loaded.fps, 45);
+        assert_eq!(fitting_fps(loaded.fps, (1920, 1080)), 45);
+        assert_eq!(Config::default().fps, 60);
+    }
+
+    #[test]
     fn fps_over_60_drops_to_60_where_h264_cannot_take_it() {
         assert_eq!(fitting_fps(120, (1920, 1080)), 120);
         assert_eq!(fitting_fps(120, (2560, 1440)), 120);

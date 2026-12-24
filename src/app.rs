@@ -3239,7 +3239,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     combo(ui, "res", &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 90.0);
                 });
                 setting(ui, "FPS", "", |ui| {
-                    combo(ui, "fps", &mut c.fps, &[30, 60, 120], |f| f.to_string(), 90.0);
+                    combo(ui, "fps", &mut c.fps, &[30, 45, 60, 120], |f| f.to_string(), 90.0);
                 });
                 let size = tr!("Lo que ocupa cada minuto si se mueve mucho", "What each minute takes with a lot of motion");
                 setting(ui, tr!("Calidad", "Quality"), if rate.is_some() { size } else { "" }, |ui| {
