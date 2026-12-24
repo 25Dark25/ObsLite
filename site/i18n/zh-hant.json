@@ -130,7 +130,7 @@
   "s3_t": "完成",
   "s3_p": "MP4 存放在<strong>影片</strong>資料夾，以開始時間命名。<strong>檔案 › 顯示錄影</strong>即可開啟。",
   "callout_1": "<strong>第一次執行時，Windows 可能顯示「Windows 已保護您的電腦」。</strong>Tinycorder 使用 OpenPGP 簽章，而不是付費的程式碼簽章憑證，所以 SmartScreen 還不認識它。請按一下<strong>其他資訊</strong>，再按一下<strong>仍要執行</strong>。",
-  "callout_2": "每個檔案都有 <a href='https://github.com/25Dark25/Tinycorder/releases/latest'>PGP 簽章</a>和 GitHub 建置證明，你可以<a href='https://github.com/25Dark25/Tinycorder#verifying-a-release'>確認它是正版</a>。原始碼在 GitHub 上公開。",
+  "callout_2": "每個檔案都有 <a href='https://github.com/25Dark25/ObsLite/releases/latest'>PGP 簽章</a>和 GitHub 建置證明，你可以<a href='https://github.com/25Dark25/ObsLite#verifying-a-release'>確認它是正版</a>。原始碼在 GitHub 上公開。",
   "req_win_1": "64 位元 Windows 10（2004 或更新版本）或 Windows 11。",
   "req_win_2": "驅動程式正常的顯示卡：NVIDIA、Intel 或 AMD。沒有硬體編碼器時，改用 Windows 的軟體編碼器（CPU 使用率較高）。",
   "req_linux_1": "Flatpak 和 PipeWire，x86_64。",

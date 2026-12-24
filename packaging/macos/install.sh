@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds Tinycorder from its source code and installs it in Applications, on macOS 14 or later:
 #
-#   curl -fsSL https://raw.githubusercontent.com/25Dark25/Tinycorder/main/packaging/macos/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/25Dark25/ObsLite/main/packaging/macos/install.sh | sh
 #
 # Run the same command again to update. What the build needs is installed when it is missing: the
 # Xcode Command Line Tools (macOS asks first) and Rust, with rustup. The latest release is built
@@ -17,7 +17,7 @@
 #   TINYCORDER_SOURCE=folder     builds a source folder already on disk instead of downloading one
 set -eu
 
-repo=https://github.com/25Dark25/Tinycorder
+repo=https://github.com/25Dark25/ObsLite
 bundle_id=io.github.25Dark25.Tinycorder
 app_name="Tinycorder.app"
 
@@ -54,7 +54,7 @@ get_source() {
     curl -fsSL -o "$tmp/source.tar.gz" "$archive" || die "could not download $archive."
     tar -xzf "$tmp/source.tar.gz" -C "$tmp"
     for dir in "$tmp"/Tinycorder-*; do src=$dir; done
-    [ -f "$src/packaging/macos/bundle.sh" ] || die "Tinycorder $version has no macOS version yet. To build the development version, run: curl -fsSL https://raw.githubusercontent.com/25Dark25/Tinycorder/main/packaging/macos/install.sh | TINYCORDER_VERSION=main sh"
+    [ -f "$src/packaging/macos/bundle.sh" ] || die "Tinycorder $version has no macOS version yet. To build the development version, run: curl -fsSL https://raw.githubusercontent.com/25Dark25/ObsLite/main/packaging/macos/install.sh | TINYCORDER_VERSION=main sh"
 }
 
 # Only `xcode-select -p` may be asked first: the clang and xcrun stand-ins open the installer's

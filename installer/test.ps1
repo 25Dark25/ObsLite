@@ -1,10 +1,12 @@
 # Installs, upgrades and uninstalls the MSI for the current user, checking files, shortcuts and
 # clean-up at each step. Run by CI; also safe to run by hand (it uninstalls what it installed).
-#   installer/test.ps1 -Msi tinycorder.msi -UpgradeMsi tinycorder-newer.msi
+#   installer/test.ps1 -Msi tinycorder.msi -UpgradeMsi tinycorder-newer.msi -FormerMsi obs-lite-1.2.0-windows-x64.msi
 param(
     [Parameter(Mandatory)] [string] $Msi,
     # The same installer with a higher version, to check that an upgrade keeps the choices.
-    [Parameter(Mandatory)] [string] $UpgradeMsi
+    [Parameter(Mandatory)] [string] $UpgradeMsi,
+    # The last installer with the application's former name, obs-lite, to check that this one replaces it.
+    [Parameter(Mandatory)] [string] $FormerMsi
 )
 $ErrorActionPreference = 'Stop'
 
@@ -12,6 +14,7 @@ $installDir = Join-Path $env:LOCALAPPDATA 'Programs\tinycorder'
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Tinycorder.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tinycorder.lnk'
 $exe = Join-Path $installDir 'tinycorder.exe'
+$formerDir = Join-Path $env:LOCALAPPDATA 'Programs\obs-lite'
 
 function Msiexec([string[]] $arguments) {
     $log = Join-Path $env:TEMP 'tinycorder-msi.log'
@@ -36,11 +39,12 @@ function Installed {
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\$sid\Products" -ErrorAction SilentlyContinue |
         ForEach-Object { Get-Item (Join-Path $_.PSPath 'InstallProperties') -ErrorAction SilentlyContinue } |
-        Where-Object { $_.GetValue('DisplayName') -eq 'Tinycorder' }
+        Where-Object { $_.GetValue('DisplayName') -in 'Tinycorder', 'Obs Lite' }
 }
 
 function CheckRemoved {
     Check (-not (Test-Path $installDir)) 'install folder removed'
+    Check (-not (Test-Path $formerDir)) 'no folder with the former name left'
     Check (-not (Test-Path $startMenu)) 'Start menu shortcut removed'
     Check (-not (Test-Path $desktop)) 'no desktop shortcut left'
     Check (-not (Installed)) 'no entry left in Installed apps'
@@ -74,5 +78,25 @@ $after = Installed
 Check (@($after).Count -eq 1 -and $after.GetValue('DisplayVersion') -ne $before) "upgraded in place ($before -> $($after.GetValue('DisplayVersion')))"
 Check ((ShortcutTarget $desktop) -eq $exe) 'desktop shortcut kept by the upgrade'
 Check ((ShortcutTarget $startMenu) -eq $exe) 'Start menu shortcut kept by the upgrade'
+Msiexec @('/x', "`"$UpgradeMsi`"")
+CheckRemoved
+
+# 3. Updating a copy with the former name replaces it. Its executable's name stays, for shortcuts
+# pinned to the taskbar, until the application is uninstalled.
+Msiexec @('/i', "`"$FormerMsi`"", 'DESKTOPSHORTCUT=1')
+Check (Test-Path "$formerDir\obs-lite.exe") 'the version with the former name is installed'
+foreach ($step in $Msi, $UpgradeMsi) {
+    Msiexec @('/i', "`"$step`"")
+    $entry = @(Installed)
+    Check ($entry.Count -eq 1 -and $entry[0].GetValue('DisplayName') -eq 'Tinycorder') 'replaced: one entry in Installed apps, "Tinycorder"'
+    Check ((ShortcutTarget $desktop) -eq $exe) 'desktop shortcut kept, with the new name'
+    Check ((ShortcutTarget $startMenu) -eq $exe) 'Start menu shortcut with the new name'
+    foreach ($shortcut in $startMenu, $desktop) {
+        Check (-not (Test-Path (Join-Path (Split-Path $shortcut) 'Obs Lite.lnk'))) 'no shortcut with the former name'
+    }
+    Check ((Get-FileHash "$formerDir\obs-lite.exe").Hash -eq (Get-FileHash $exe).Hash) 'obs-lite.exe is the new program'
+    Check (@(Get-ChildItem $formerDir).Count -eq 1) 'nothing else in the former folder'
+    Check (-not (Test-Path 'HKCU:\Software\obs-lite\Installer')) 'registry key of the former name removed'
+}
 Msiexec @('/x', "`"$UpgradeMsi`"")
 CheckRemoved

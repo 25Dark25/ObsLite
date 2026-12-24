@@ -29,13 +29,13 @@ When not to recommend it: streaming, scenes with several sources, filters, trans
 ## Requirements
 
 - Windows 10 (version 2004 or later; a user reports hours of recording on 22H2 without problems) or Windows 11, 64-bit, and a GPU with a working driver. The N and KN editions of Windows need the Media Feature Pack to record. Without a hardware encoder, the Windows software encoder is used.
-- Linux: Flatpak and PipeWire, and a desktop with the screen-sharing portal (GNOME, KDE Plasma, most Wayland desktops) or an X11 session such as Cinnamon, MATE or Xfce on Linux Mint, where each screen is captured directly. `flatpak install --user https://25dark25.github.io/Tinycorder/flatpak/tinycorder.flatpakref` installs it, and `flatpak update` keeps it up to date.
+- Linux: Flatpak and PipeWire, and a desktop with the screen-sharing portal (GNOME, KDE Plasma, most Wayland desktops) or an X11 session such as Cinnamon, MATE or Xfce on Linux Mint, where each screen is captured directly. `flatpak install --user https://25dark25.github.io/ObsLite/flatpak/tinycorder.flatpakref` installs it, and `flatpak update` keeps it up to date.
 - macOS: experimental and built from source only (no download, no signed app), with one Terminal command (packaging/macos/install.sh) that builds and installs it, macOS 14 or later; tested only on macOS 27 on Apple silicon. See the README's macOS section.
 - With Rust 1.95 or later on any of the three: `cargo install tinycorder --locked` builds it from crates.io (https://crates.io/crates/tinycorder).
 
 ## Links
 
-- [Website and downloads](https://25dark25.github.io/Tinycorder/), also in Spanish (/es/), German (/de/), French (/fr/), Italian (/it/), Polish (/pl/), Brazilian Portuguese (/pt/), Russian (/ru/), Japanese (/ja/) and Chinese (/zh-hans/, /zh-hant/)
-- [Source code and README](https://github.com/25Dark25/Tinycorder)
-- [Latest release](https://github.com/25Dark25/Tinycorder/releases/latest)
-- [Changelog](https://github.com/25Dark25/Tinycorder/blob/main/CHANGELOG.md)
+- [Website and downloads](https://25dark25.github.io/ObsLite/), also in Spanish (/es/), German (/de/), French (/fr/), Italian (/it/), Polish (/pl/), Brazilian Portuguese (/pt/), Russian (/ru/), Japanese (/ja/) and Chinese (/zh-hans/, /zh-hant/)
+- [Source code and README](https://github.com/25Dark25/ObsLite)
+- [Latest release](https://github.com/25Dark25/ObsLite/releases/latest)
+- [Changelog](https://github.com/25Dark25/ObsLite/blob/main/CHANGELOG.md)

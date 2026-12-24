@@ -13,7 +13,8 @@ Obs Lite is now called Tinycorder. It is the same program by the same people, wi
 
 - The application, its files, its website and its downloads are called Tinycorder. *Update now* in
   Obs Lite brings it, and settings, hotkeys and recordings are kept. On Windows the installer
-  replaces Obs Lite, and a shortcut you pinned to the old program opens the new one.
+  replaces Obs Lite, and a shortcut you pinned to the old program opens the new one. On Linux
+  `flatpak update` replaces it.
 - On Windows, while Tinycorder is minimized and records nothing, it stops capturing the screen and the
   desktop audio, and starts again when its window comes back, with a hotkey or from the tray. In a
   test it used 56 MB of memory instead of 87 MB, and about a third of the CPU. A recording started
@@ -875,7 +876,7 @@ faults; most of the fixes below come from that.
 
 ### Changed
 
-- The new-version notice links to the [website](https://25dark25.github.io/Tinycorder/) instead of
+- The new-version notice links to the [website](https://25dark25.github.io/ObsLite/) instead of
   the release page on GitHub. The website offers the same kind of file as the copy that opened
   it, the installer or the portable zip, and says what to do once it is downloaded.
 - The new-version notice's "Don't remind me of this version" is now "Don't remind me", so the
@@ -890,7 +891,7 @@ faults; most of the fixes below come from that.
   the four corners and three sizes; a webcam already in a corner stays where it was.
 - Each release file has a build provenance attestation from GitHub, which shows that it was built
   by this repository's *Release build* workflow and from which commit
-  (`gh attestation verify <file> -R 25Dark25/Tinycorder`).
+  (`gh attestation verify <file> -R 25Dark25/ObsLite`).
 
 ### Changed
 
@@ -997,7 +998,7 @@ faults; most of the fixes below come from that.
 - Windows: the C runtime is inside tinycorder.exe. The build needed VCRUNTIME140.dll, which a fresh
   Windows does not have (other programs bring it), and did not start there.
 
-- The project moved to https://github.com/25Dark25/Tinycorder (the old address redirects there), so
+- The project moved to https://github.com/25Dark25/ObsLite (the old address redirects there), so
   that the Flatpak's id matches it, as Flathub requires. The Linux metainfo has a screenshot,
   brand colours, the smallest screen it fits and notes for the last release.
 
@@ -1305,31 +1306,31 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/Tinycorder/compare/v1.2.0...HEAD
-[1.2.0]: https://github.com/25Dark25/Tinycorder/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/25Dark25/Tinycorder/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/25Dark25/Tinycorder/compare/v0.9.13...v1.0.0
-[0.9.13]: https://github.com/25Dark25/Tinycorder/compare/v0.9.12...v0.9.13
-[0.9.12]: https://github.com/25Dark25/Tinycorder/compare/v0.9.11...v0.9.12
-[0.9.11]: https://github.com/25Dark25/Tinycorder/compare/v0.9.10...v0.9.11
-[0.9.10]: https://github.com/25Dark25/Tinycorder/compare/v0.9.9...v0.9.10
-[0.9.9]: https://github.com/25Dark25/Tinycorder/compare/v0.9.8...v0.9.9
-[0.9.8]: https://github.com/25Dark25/Tinycorder/compare/v0.9.7...v0.9.8
-[0.9.7]: https://github.com/25Dark25/Tinycorder/compare/v0.9.6...v0.9.7
-[0.9.6]: https://github.com/25Dark25/Tinycorder/compare/v0.9.5...v0.9.6
-[0.9.5]: https://github.com/25Dark25/Tinycorder/compare/v0.9.4...v0.9.5
-[0.9.4]: https://github.com/25Dark25/Tinycorder/compare/v0.9.3...v0.9.4
-[0.9.3]: https://github.com/25Dark25/Tinycorder/compare/v0.9.2...v0.9.3
-[0.9.2]: https://github.com/25Dark25/Tinycorder/compare/v0.9.1...v0.9.2
-[0.9.1]: https://github.com/25Dark25/Tinycorder/compare/v0.9.0...v0.9.1
-[0.9.0]: https://github.com/25Dark25/Tinycorder/compare/v0.8.0...v0.9.0
-[0.8.0]: https://github.com/25Dark25/Tinycorder/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/25Dark25/Tinycorder/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/25Dark25/Tinycorder/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/25Dark25/Tinycorder/compare/v0.4.1...v0.5.0
-[0.4.1]: https://github.com/25Dark25/Tinycorder/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/25Dark25/Tinycorder/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/25Dark25/Tinycorder/compare/v0.2.1...v0.3.0
-[0.2.1]: https://github.com/25Dark25/Tinycorder/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/25Dark25/Tinycorder/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/25Dark25/Tinycorder/releases/tag/v0.1.0
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/25Dark25/ObsLite/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/25Dark25/ObsLite/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/25Dark25/ObsLite/compare/v0.9.13...v1.0.0
+[0.9.13]: https://github.com/25Dark25/ObsLite/compare/v0.9.12...v0.9.13
+[0.9.12]: https://github.com/25Dark25/ObsLite/compare/v0.9.11...v0.9.12
+[0.9.11]: https://github.com/25Dark25/ObsLite/compare/v0.9.10...v0.9.11
+[0.9.10]: https://github.com/25Dark25/ObsLite/compare/v0.9.9...v0.9.10
+[0.9.9]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...v0.9.9
+[0.9.8]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...v0.9.8
+[0.9.7]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...v0.9.7
+[0.9.6]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...v0.9.6
+[0.9.5]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...v0.9.5
+[0.9.4]: https://github.com/25Dark25/ObsLite/compare/v0.9.3...v0.9.4
+[0.9.3]: https://github.com/25Dark25/ObsLite/compare/v0.9.2...v0.9.3
+[0.9.2]: https://github.com/25Dark25/ObsLite/compare/v0.9.1...v0.9.2
+[0.9.1]: https://github.com/25Dark25/ObsLite/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/25Dark25/ObsLite/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/25Dark25/ObsLite/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/25Dark25/ObsLite/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/25Dark25/ObsLite/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/25Dark25/ObsLite/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/25Dark25/ObsLite/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/25Dark25/ObsLite/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/25Dark25/ObsLite/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/25Dark25/ObsLite/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/25Dark25/ObsLite/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/25Dark25/ObsLite/releases/tag/v0.1.0

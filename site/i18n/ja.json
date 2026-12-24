@@ -130,7 +130,7 @@
   "s3_t": "完了",
   "s3_p": "MP4 は<strong>ビデオ</strong>フォルダーに、開始時刻の名前で保存されます。<strong>ファイル › 録画を表示</strong>で開けます。",
   "callout_1": "<strong>初回、Windows に「WindowsによってPCが保護されました」と表示されることがあります。</strong>Tinycorder は有料のコード署名証明書ではなく OpenPGP で署名されているため、SmartScreen がまだ認識していないのです。<strong>詳細情報</strong>をクリックし、<strong>実行</strong>をクリックしてください。",
-  "callout_2": "すべてのファイルに <a href='https://github.com/25Dark25/Tinycorder/releases/latest'>PGP 署名</a>と GitHub のビルド証明が付いているので、<a href='https://github.com/25Dark25/Tinycorder#verifying-a-release'>本物かどうか確認</a>できます。ソースコードは GitHub で公開しています。",
+  "callout_2": "すべてのファイルに <a href='https://github.com/25Dark25/ObsLite/releases/latest'>PGP 署名</a>と GitHub のビルド証明が付いているので、<a href='https://github.com/25Dark25/ObsLite#verifying-a-release'>本物かどうか確認</a>できます。ソースコードは GitHub で公開しています。",
   "req_win_1": "64 ビット版の Windows 10（バージョン 2004 以降）または Windows 11。",
   "req_win_2": "ドライバーが動作している GPU（NVIDIA、Intel、AMD）。ハードウェアエンコーダーがない場合は Windows のソフトウェアエンコーダーを使います（CPU 負荷が増えます）。",
   "req_linux_1": "Flatpak と PipeWire（x86_64）。",

@@ -545,8 +545,8 @@ the text is Segoe UI and the titles Segoe UI Semibold; the Display, Window, Appl
 and Camera icons of the Sources list and the stop square sit on whole pixels, with sharp edges;
 a left click on a source opens its options, as a right-click does, and the row stays blue while
 they are open; with the chosen window closed, the preview shows *+ Add Source*, whose menu adds a
-display; while recording, *Stop Recording* is red and the window title reads "● 00:00:06 · Tinycorder"
-, "00:00:15 · Tinycorder · Paused" while paused, and "Tinycorder" again once stopped; the saved
+display; while recording, *Stop Recording* is red and the window title reads "● 00:00:06 ·
+Tinycorder", "00:00:15 · Tinycorder · Paused" while paused, and "Tinycorder" again once stopped; the saved
 recording shows a green check mark and a *Show in folder* link; the *Help* menu has *Check for
 updates…*, *Report a bug* and the version. The longest labels (German, Russian) fit the docks.
 Cost, main against this change, three alternating runs of each: idle with the preview on for 20

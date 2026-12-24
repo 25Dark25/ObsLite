@@ -6,7 +6,7 @@
 set -eu
 out=${1:?usage: site/build.sh OUT_DIR}
 src=$(dirname "$0")
-repo=25Dark25/Tinycorder
+repo=25Dark25/ObsLite
 
 release=$(gh release view -R "$repo" --json tagName,publishedAt,assets \
   -q '[.tagName, .publishedAt[:10]] + [.assets[] | .name + " " + (.size|tostring) + " " + (.digest // "" | ltrimstr("sha256:"))] | .[]')

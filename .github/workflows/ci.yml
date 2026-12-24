@@ -316,7 +316,9 @@ jobs:
           wix msi validate tinycorder.msi
       - name: Install, upgrade and uninstall
         shell: pwsh
-        run: installer/test.ps1 -Msi tinycorder.msi -UpgradeMsi tinycorder-newer.msi
+        run: |
+          curl.exe -sSfL --retry 5 --retry-all-errors -o former.msi https://github.com/25Dark25/ObsLite/releases/download/v1.2.0/obs-lite-1.2.0-windows-x64.msi
+          installer/test.ps1 -Msi tinycorder.msi -UpgradeMsi tinycorder-newer.msi -FormerMsi former.msi
 
   flatpak:
     name: flatpak
@@ -353,10 +355,12 @@ jobs:
           flatpak install --user --noninteractive local io.github._25Dark25.Tinycorder
           flatpak info --user --show-size io.github._25Dark25.Tinycorder
       # The repository of a release, signed with a key made here: a clean install from its
-      # .flatpakref, an update of a copy installed from the bundle, and a refusal once somebody
-      # else signs it.
+      # .flatpakref, an update of a copy installed from the bundle and of one with the
+      # application's former name, and a refusal once somebody else signs it.
       - name: Signed repository
-        run: packaging/flatpak/test-repo.sh repo
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors -o former.flatpak https://github.com/25Dark25/ObsLite/releases/download/v1.2.0/obs-lite-1.2.0-linux-x86_64.flatpak
+          packaging/flatpak/test-repo.sh repo former.flatpak
 
   # Single stable check for the branch ruleset: fails if any job above failed or was cancelled,
   # or was skipped when the changes job said it should run.

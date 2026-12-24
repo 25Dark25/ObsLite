@@ -34,7 +34,7 @@ env:
   # The key that signs the Flatpak repository, and where pages.yml publishes it. Both are in every
   # installed copy: changing either leaves those without updates.
   FLATPAK_KEY: "126EF43AF428B5C2838B78A9FBD481DE8B2A8A09"
-  FLATPAK_URL: https://25dark25.github.io/Tinycorder/flatpak
+  FLATPAK_URL: https://25dark25.github.io/ObsLite/flatpak
 
 jobs:
   windows:
@@ -190,6 +190,8 @@ jobs:
           $zip = "dist/tinycorder-$version-portable-windows-x64.zip"
           Compress-Archive -Path pkg/* -DestinationPath $zip
           Copy-Item "files/$msi" dist
+          # Versions up to 1.2.0 look for the installer under the application's former name.
+          Copy-Item "files/$msi" "dist/obs-lite-$version-windows-x64.msi"
           Get-ChildItem dist | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
           }
@@ -274,7 +276,9 @@ jobs:
           printf '%s\n' "$KEY" | gpg --batch --quiet --import
           unset KEY
           # Fails if the secret holds another key.
-          packaging/flatpak/sign-repo.sh unsigned/*.flatpak "$FLATPAK_KEY" "$FLATPAK_URL" dist
+          curl -sSfL --retry 5 --retry-all-errors -o former.flatpak https://github.com/25Dark25/ObsLite/releases/download/v1.2.0/obs-lite-1.2.0-linux-x86_64.flatpak
+          echo "e1ee63a0a94170fbd7eef4189c46a14ea61b2ac806e35e1948072c2ba46c01f3  former.flatpak" | sha256sum --check
+          packaging/flatpak/sign-repo.sh unsigned/*.flatpak "$FLATPAK_KEY" "$FLATPAK_URL" dist former.flatpak
           sha256sum dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

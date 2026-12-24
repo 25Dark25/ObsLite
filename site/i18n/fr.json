@@ -130,7 +130,7 @@
   "s3_t": "C'est fini",
   "s3_p": "Votre MP4 est dans le dossier <strong>Vidéos</strong>, nommé d'après l'heure de début. <strong>Fichier › Afficher les enregistrements</strong> l'ouvre.",
   "callout_1": "<strong>Windows peut afficher « Windows a protégé votre ordinateur » la première fois.</strong> Tinycorder est signé avec OpenPGP plutôt qu'avec un certificat de signature de code payant, donc SmartScreen ne le connaît pas encore. Cliquez sur <strong>Informations complémentaires</strong>, puis sur <strong>Exécuter quand même</strong>.",
-  "callout_2": "Chaque fichier a une <a href='https://github.com/25Dark25/Tinycorder/releases/latest'>signature PGP</a> et une attestation de compilation GitHub, pour <a href='https://github.com/25Dark25/Tinycorder#verifying-a-release'>vérifier qu'il est authentique</a>. Le code source est public sur GitHub.",
+  "callout_2": "Chaque fichier a une <a href='https://github.com/25Dark25/ObsLite/releases/latest'>signature PGP</a> et une attestation de compilation GitHub, pour <a href='https://github.com/25Dark25/ObsLite#verifying-a-release'>vérifier qu'il est authentique</a>. Le code source est public sur GitHub.",
   "req_win_1": "Windows 10 (version 2004 ou ultérieure) ou Windows 11, 64 bits.",
   "req_win_2": "Un GPU avec un pilote fonctionnel : NVIDIA, Intel ou AMD. Sans encodeur matériel, l'encodeur logiciel de Windows prend le relais (plus de processeur).",
   "req_linux_1": "Flatpak et PipeWire, en x86_64.",

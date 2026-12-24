@@ -19,7 +19,7 @@
 <meta property="og:title" content="{{a:og_title}}">
 <meta property="og:description" content="{{a:og_description}}">
 <meta property="og:url" content="{{CANONICAL}}">
-<meta property="og:image" content="https://25dark25.github.io/Tinycorder/og.png">
+<meta property="og:image" content="https://25dark25.github.io/ObsLite/og.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="{{a:og_image_alt}}">
@@ -39,13 +39,13 @@
   "softwareVersion": "{{VERSION}}",
   "dateModified": "{{DATE}}",
   "fileSize": "{{FILE_SIZE}}",
-  "downloadUrl": "https://github.com/25Dark25/Tinycorder/releases/latest",
-  "screenshot": "https://25dark25.github.io/Tinycorder/og.png",
+  "downloadUrl": "https://github.com/25Dark25/ObsLite/releases/latest",
+  "screenshot": "https://25dark25.github.io/ObsLite/og.png",
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "author": { "@type": "Person", "name": "25Dark25", "url": "https://github.com/25Dark25" },
-  "sameAs": ["https://github.com/25Dark25/Tinycorder"]
+  "sameAs": ["https://github.com/25Dark25/ObsLite"]
 }
 </script>
 <script type="application/ld+json">
@@ -379,7 +379,7 @@ footer .langs a[aria-current]{color:var(--text-2)}
     </nav>
     <div class="top-actions">
       {{LANG_MENU}}
-      <a class="btn btn-ghost btn-sm" href="https://github.com/25Dark25/Tinycorder" aria-label="{{a:github_label}}"><svg width="16" height="16" aria-hidden="true"><use href="#i-gh"/></svg><span class="gh-text">GitHub</span><span class="gh-stars"><svg width="14" height="14" aria-hidden="true"><use href="#i-star"/></svg>{{STARS}}</span></a>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/25Dark25/ObsLite" aria-label="{{a:github_label}}"><svg width="16" height="16" aria-hidden="true"><use href="#i-gh"/></svg><span class="gh-text">GitHub</span><span class="gh-stars"><svg width="14" height="14" aria-hidden="true"><use href="#i-star"/></svg>{{STARS}}</span></a>
       <a class="btn btn-primary btn-sm" href="#download">{{t:nav_download}}</a>
     </div>
   </div>
@@ -397,20 +397,20 @@ footer .langs a[aria-current]{color:var(--text-2)}
       <div class="dl" id="download">
         <p class="dl-note" id="dl-note" hidden></p>
         <div class="dl-row">
-          <a class="btn btn-primary" id="dl-main" data-file="msi" href="https://github.com/25Dark25/Tinycorder/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-windows-x64.msi">
+          <a class="btn btn-primary" id="dl-main" data-file="msi" href="https://github.com/25Dark25/ObsLite/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-windows-x64.msi">
             <svg width="22" height="22" aria-hidden="true"><use href="#i-dl"/></svg>
             <span><span class="btn-label" id="dl-label">{{t:dl_windows}}</span><span class="btn-sub" id="dl-sub">{{t:sub_msi}}</span></span>
           </a>
-          <a class="btn btn-ghost" href="https://github.com/25Dark25/Tinycorder"><svg width="18" height="18" aria-hidden="true"><use href="#i-gh"/></svg>{{t:view_github}}</a>
+          <a class="btn btn-ghost" href="https://github.com/25Dark25/ObsLite"><svg width="18" height="18" aria-hidden="true"><use href="#i-gh"/></svg>{{t:view_github}}</a>
         </div>
         <p class="dl-meta">
           <span>{{t:version}} {{VERSION}}</span><span class="sep" aria-hidden="true"></span>
-          <a id="dl-sig" href="https://github.com/25Dark25/Tinycorder/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-windows-x64.msi.asc">{{t:pgp_signature}}</a><span class="sep" aria-hidden="true"></span>
+          <a id="dl-sig" href="https://github.com/25Dark25/ObsLite/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-windows-x64.msi.asc">{{t:pgp_signature}}</a><span class="sep" aria-hidden="true"></span>
           <button class="linkbtn" id="dl-sha" type="button" data-sha="{{MSI_SHA}}" title="SHA-256: {{MSI_SHA}}">{{t:copy_sha}}</button><span class="sep" aria-hidden="true"></span>
-          <a href="https://github.com/25Dark25/Tinycorder#verifying-a-release">{{t:how_verify}}</a><span class="sep" aria-hidden="true"></span>
-          <a href="https://github.com/25Dark25/Tinycorder#code-signing-policy" lang="en">Code signing policy</a>
+          <a href="https://github.com/25Dark25/ObsLite#verifying-a-release">{{t:how_verify}}</a><span class="sep" aria-hidden="true"></span>
+          <a href="https://github.com/25Dark25/ObsLite#code-signing-policy" lang="en">Code signing policy</a>
         </p>
-        <p class="dl-alt" id="dl-alt">{{t:also}} <a data-file="zip" href="https://github.com/25Dark25/Tinycorder/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-portable-windows-x64.zip">{{t:alt_zip}}</a> · <a data-file="flatpak" href="https://github.com/25Dark25/Tinycorder/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-linux-x86_64.flatpak">{{t:alt_flatpak}}</a></p>
+        <p class="dl-alt" id="dl-alt">{{t:also}} <a data-file="zip" href="https://github.com/25Dark25/ObsLite/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-portable-windows-x64.zip">{{t:alt_zip}}</a> · <a data-file="flatpak" href="https://github.com/25Dark25/ObsLite/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-linux-x86_64.flatpak">{{t:alt_flatpak}}</a></p>
         <span id="live" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"></span>
 
         <div class="next" id="next-msi" hidden>
@@ -578,7 +578,7 @@ footer .langs a[aria-current]{color:var(--text-2)}
     <p>{{t:cta_p}}</p>
     <div class="dl-row">
       <a class="btn btn-primary" href="#download"><svg width="22" height="22" aria-hidden="true"><use href="#i-dl"/></svg><span class="btn-label">{{t:cta_button}}</span></a>
-      <a class="btn btn-ghost" href="https://github.com/25Dark25/Tinycorder"><svg width="18" height="18" aria-hidden="true"><use href="#i-gh"/></svg>{{t:view_github}}</a>
+      <a class="btn btn-ghost" href="https://github.com/25Dark25/ObsLite"><svg width="18" height="18" aria-hidden="true"><use href="#i-gh"/></svg>{{t:view_github}}</a>
     </div>
   </div>
 </section>
@@ -588,13 +588,13 @@ footer .langs a[aria-current]{color:var(--text-2)}
   <div class="wrap">
     <a class="brand" href="#main"><svg aria-hidden="true"><use href="#i-logo"/></svg>Tinycorder</a>
     <nav aria-label="{{a:footer_nav}}">
-      <a href="https://github.com/25Dark25/Tinycorder">GitHub</a>
-      <a href="https://github.com/25Dark25/Tinycorder/releases">{{t:ft_releases}}</a>
-      <a href="https://github.com/25Dark25/Tinycorder/blob/main/CHANGELOG.md">{{t:ft_changelog}}</a>
-      <a href="https://github.com/25Dark25/Tinycorder/issues">{{t:ft_issues}}</a>
-      <a href="https://github.com/25Dark25/Tinycorder/blob/main/SECURITY.md">{{t:ft_security}}</a>
-      <a href="https://github.com/25Dark25/Tinycorder#privacy">{{t:ft_privacy}}</a>
-      <a href="https://github.com/25Dark25/Tinycorder#code-signing-policy" lang="en">Code signing policy</a>
+      <a href="https://github.com/25Dark25/ObsLite">GitHub</a>
+      <a href="https://github.com/25Dark25/ObsLite/releases">{{t:ft_releases}}</a>
+      <a href="https://github.com/25Dark25/ObsLite/blob/main/CHANGELOG.md">{{t:ft_changelog}}</a>
+      <a href="https://github.com/25Dark25/ObsLite/issues">{{t:ft_issues}}</a>
+      <a href="https://github.com/25Dark25/ObsLite/blob/main/SECURITY.md">{{t:ft_security}}</a>
+      <a href="https://github.com/25Dark25/ObsLite#privacy">{{t:ft_privacy}}</a>
+      <a href="https://github.com/25Dark25/ObsLite#code-signing-policy" lang="en">Code signing policy</a>
     </nav>
     <nav class="langs" aria-label="{{a:language}}">{{LANG_LINKS}}</nav>
     <div class="legal">
@@ -605,7 +605,7 @@ footer .langs a[aria-current]{color:var(--text-2)}
 
 <script>
 (function () {
-  var base = "https://github.com/25Dark25/Tinycorder/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-";
+  var base = "https://github.com/25Dark25/ObsLite/releases/download/v{{VERSION}}/tinycorder-{{VERSION}}-";
   var files = {
     msi: { url: base + "windows-x64.msi", sha: "{{MSI_SHA}}", label: {{j:dl_windows}}, sub: {{j:sub_msi}} },
     zip: { url: base + "portable-windows-x64.zip", sha: "{{ZIP_SHA}}", label: {{j:dl_windows}}, sub: {{j:sub_zip}} },

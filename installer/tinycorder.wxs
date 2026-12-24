@@ -18,17 +18,13 @@
          being installed next to it. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Tinycorder is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
-    <!-- Up to 1.2.0 the application was called obs-lite and had its folder. -->
-    <Upgrade Id="19D574EC-41A6-43BC-AFEA-67AA6A48D8FE">
-      <UpgradeVersion Property="FORMERNAME" Maximum="1.2.0" IncludeMaximum="yes" OnlyDetect="yes" />
-    </Upgrade>
 
     <Icon Id="Tinycorder.ico" SourceFile="$(var.Icon)" />
     <!-- Tinycorder's own pictures instead of WixUI's: drawn by build.rs from the app icon. -->
     <WixVariable Id="WixUIDialogBmp" Value="$(var.DialogBmp)" />
     <WixVariable Id="WixUIBannerBmp" Value="$(var.BannerBmp)" />
     <Property Id="ARPPRODUCTICON" Value="Tinycorder.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/25Dark25/Tinycorder" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/25Dark25/ObsLite" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
 
@@ -36,6 +32,13 @@
     <Property Id="DESKTOPSHORTCUT">
       <RegistrySearch Root="HKCU" Key="Software\tinycorder\Installer" Name="DesktopShortcut" Type="raw" />
       <RegistrySearch Root="HKCU" Key="Software\obs-lite\Installer" Name="DesktopShortcut" Type="raw" />
+    </Property>
+
+    <!-- Set when this replaces the application under the name it had up to 1.2.0, obs-lite, and in
+         every update after that one. -->
+    <Property Id="FORMERNAME">
+      <RegistrySearch Root="HKCU" Key="Software\obs-lite\Installer" Name="App" Type="raw" />
+      <RegistrySearch Root="HKCU" Key="Software\tinycorder\Installer" Name="FormerName" Type="raw" />
     </Property>
 
     <StandardDirectory Id="LocalAppDataFolder">
@@ -57,9 +60,9 @@
       <RemoveRegistryKey Root="HKCU" Key="Software\Classes\AppUserModelId\io.github.25Dark25.Tinycorder" Action="removeOnUninstall" />
     </Component>
 
-    <!-- Only when it updates a version with the former name, until the next update: that version
-         opens the new one by its own name once updated, and so do shortcuts pinned to the taskbar.
-         Started there, the program opens the installed one (see update.rs). -->
+    <!-- The program under its former name too: a version with that name opens it there once it has
+         updated, and so do shortcuts pinned to the taskbar. Started there, it opens the installed
+         one (see update.rs). -->
     <Component Id="FormerName" Directory="FORMERFOLDER" Condition="FORMERNAME">
       <CopyFile Id="FormerExe" FileId="TinycorderExe" DestinationDirectory="FORMERFOLDER" DestinationName="obs-lite.exe" />
       <RegistryValue Root="HKCU" Key="Software\tinycorder\Installer" Name="FormerName" Type="integer" Value="1" KeyPath="yes" />
