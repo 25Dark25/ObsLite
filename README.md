@@ -45,7 +45,7 @@ app)
      `tinycorder.exe`. To keep its settings in that folder too, see [Configuration](#configuration).
    - **Linux**: `tinycorder-X.Y.Z-linux-x86_64.flatpak`. Install it with
      `flatpak install --user tinycorder-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
-     Flathub the first time). From 1.2.0 on, `flatpak update` keeps it up to date. Without
+     Flathub the first time). `flatpak update` keeps it up to date. Without
      downloading it first:
      `flatpak install --user https://25dark25.github.io/ObsLite/flatpak/tinycorder.flatpakref`.
    - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
@@ -65,7 +65,7 @@ app)
 
 ## Requirements
 
-> **Status: stable (1.2.0).** Tested on one Windows 11 laptop and three Linux desktops;
+> **Status: stable (1.3.0).** Tested on one Windows 11 laptop and three Linux desktops;
 > [docs/TESTING.md](docs/TESTING.md) says what was and was not verified. It has not had any security
 > audit or independent code review. Most of the code was written with an AI coding assistant (Claude
 > Code) and then built and tested as described there.
@@ -376,8 +376,10 @@ of the interface.
 ### Linux
 
 - With no network access, the Flatpak has no update notice of its own: `flatpak update`, or a
-  software centre that updates Flatpaks, does it. Versions before 1.2.0 are not updated: uninstall them (the
-  settings stay) and install the bundle of a newer one.
+  software centre that updates Flatpaks, does it. It also turns Obs Lite 1.2.0, this application's
+  former name, into Tinycorder. An older Obs Lite is not updated: uninstall it and install
+  Tinycorder. To keep its settings, run this before you open Tinycorder:
+  `cp -r ~/.var/app/io.github._25Dark25.ObsLite ~/.var/app/io.github._25Dark25.Tinycorder`
 - A folder outside *Videos* can only be chosen with *Browse*, which grants access to it.
 - Tested on GNOME in a virtual machine without a GPU, where the window is drawn in software (about
   6 % of a CPU core while idle and silent, more while the meters move), and on COSMIC with Intel
@@ -411,14 +413,14 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify tinycorder-1.2.0-portable-windows-x64.zip.asc tinycorder-1.2.0-portable-windows-x64.zip
+   gpg --verify tinycorder-1.3.0-portable-windows-x64.zip.asc tinycorder-1.3.0-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum tinycorder-1.2.0-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash tinycorder-1.2.0-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum tinycorder-1.3.0-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash tinycorder-1.3.0-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With

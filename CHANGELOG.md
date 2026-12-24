@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
 Obs Lite is now called Tinycorder. It is the same program by the same people, with a name of its own.
 
 ### Changed
@@ -14,7 +16,7 @@ Obs Lite is now called Tinycorder. It is the same program by the same people, wi
 - The application, its files, its website and its downloads are called Tinycorder. *Update now* in
   Obs Lite brings it, and settings, hotkeys and recordings are kept. On Windows the installer
   replaces Obs Lite, and a shortcut you pinned to the old program opens the new one. On Linux
-  `flatpak update` replaces it.
+  `flatpak update` replaces version 1.2.0; for an older one, see the README.
 - On Windows, while Tinycorder is minimized and records nothing, it stops capturing the screen and the
   desktop audio, and starts again when its window comes back, with a hotkey or from the tray. In a
   test it used 56 MB of memory instead of 87 MB, and about a third of the CPU. A recording started
@@ -1306,7 +1308,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/25Dark25/ObsLite/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/25Dark25/ObsLite/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/25Dark25/ObsLite/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/25Dark25/ObsLite/compare/v0.9.13...v1.0.0

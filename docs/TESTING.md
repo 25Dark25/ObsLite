@@ -2423,3 +2423,19 @@ draws the pointer into the duplicated picture and says that there is no separate
 
 Not verified: Windows 10 (where Windows shows its yellow border around the screen during the drag),
 HDR, a second screen and other graphics cards.
+
+2026-12-24, release 1.3.0, Windows 11 (the release build of that branch), same PC as release 1.2.0,
+encoding on its Intel GPU (Quick Sync), against the published 1.2.0:
+
+| Step | Result |
+|---|---|
+| Self-test 6 s 1080p60, 2 runs each alternating with 1.2.0 | Quick Sync, 0 lagged in every run; 1.2.0 257 and 322 frames encoded, 1.3.0 322 and 319 (the first run of a series gives fewer frames, as before) |
+| Self-test 6 s with pause, 720p, `replay`, `preview` and `shot` | 327 frames, 0 lagged; replay saved; 27 preview pictures, the last 640×360; a screenshot |
+| Everything changed since 1.2.0 read again | No fault found |
+| Executable | 8,112,128 bytes (1.2.0 as published: 8,679,936) |
+| Automated tests and clippy | 312 passed (seven ignored) on Windows; clippy clean for the three systems |
+
+Not verified for this release: Windows 10, other graphics cards, a second screen or other display
+scales, Linux and macOS outside CI, *Update now* from 1.2.0 and `flatpak update` from the published
+repository (both only possible once 1.3.0 is published; the installer and a test repository were
+checked, see above).
