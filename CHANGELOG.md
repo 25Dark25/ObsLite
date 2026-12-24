@@ -7,18 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
+Smoother recordings of games on Intel graphics cards, and a Flatpak that updates itself.
+
 ### Added
 
-- Linux: the Flatpak updates with `flatpak update`, and with the desktop's software centre, from a
+- Linux: the Flatpak updates with `flatpak update`, or a software centre that updates Flatpaks, from a
   repository of its own, signed. A copy installed from the bundle of this version or a later one
-  takes its updates from there; an older one, once this version is installed over it.
+  takes its updates from there. An older one should be uninstalled first (its settings stay).
 - Obs Lite is on [crates.io](https://crates.io/crates/obs-lite): with Rust installed,
   `cargo install obs-lite --locked` builds and installs it.
 
 ### Fixed
 
-- With an Intel graphics card that a game keeps busy, recordings lost many frames: up to half of them
-  in the tests. Now few or none are lost, and the video is smoother.
+- With an Intel graphics card that a game keeps busy, recordings lost many frames, up to half of them
+  in the tests. Now they lose very few, and the video is smoother. Thanks to @itsjairog for the
+  report (#447).
 - Above 60 fps with an Intel graphics card that a game keeps busy, a picture could be written over
   while the encoder was still reading it.
 - Window Capture on some Windows 10 computers failed with "Could not capture the source… (0x80004002)":
@@ -1281,7 +1286,8 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/25Dark25/ObsLite/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/25Dark25/ObsLite/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/25Dark25/ObsLite/compare/v0.9.13...v1.0.0
 [0.9.13]: https://github.com/25Dark25/ObsLite/compare/v0.9.12...v0.9.13

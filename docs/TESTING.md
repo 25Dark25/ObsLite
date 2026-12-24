@@ -2355,3 +2355,22 @@ alternating:
 Not verified for this release: Windows 10, a 60 Hz screen and other graphics cards, a second
 screen or other display scales, Linux and macOS outside CI, screenshots copied to the clipboard on
 X11 and macOS, and *Update now* from 1.0.0 to 1.1.0 (only possible once 1.1.0 is published).
+
+2026-12-24, release 1.2.0, Windows 11 (the release build of that branch), same PC as release 1.1.0,
+encoding on its Intel GPU (Quick Sync), portable copies of 1.2.0 and of the published 1.1.0,
+alternating:
+
+| Step | Result |
+|---|---|
+| Self-test 6 s 1080p60, 2 runs each alternating with 1.1.0 | Quick Sync, 0 lagged in every run; 1.1.0 255 and 320 frames encoded, 1.2.0 324 and 324 (the first run of a series gives fewer frames, as before) |
+| Self-test 6 s with pause, 720p, `replay`, `preview`, `shot` and `webcam` | 1280×720, 330 frames, 0 lagged; replay saved; 28 preview pictures, the last 640×360; a 1920×1080 screenshot |
+| Still screen, preview on (5 fps), desktop audio on, 8 s each, 2 runs each; CPU cycles of the process, millions a second | 1.1.0 41.4 / 41.8, 1.2.0 41.1 / 42.4, the same; 83 MB private for 1.1.0, 83–85 MB for 1.2.0 (README ~80 MB) |
+| Recording 1080p60 with desktop audio above a window changing colour every 15 ms, 8 s each, 2 runs each | 1.1.0 517.6 / 496.7, 1.2.0 497.4 / 488.2, the same; private memory 137 MB for 1.1.0, 140 MB for 1.2.0. Each run left an MP4 of 2.6 to 2.7 MB with 190 kb/s stereo audio |
+| Everything changed since 1.1.0 read again | One fault, in the new way of feeding Quick Sync and fixed before this release: at a few fps a saved replay lost its end |
+| Executable | 8,677,888 bytes (1.1.0 as published: 8,672,256) |
+| Automated tests and clippy | 307 passed (seven ignored) on Windows; clippy clean for the three systems |
+
+Not verified for this release: Windows 10 (the Window Capture fix was only tried with refusals made up
+in a test), older Intel graphics cards and other makers', a real game, a 60 Hz screen, a second
+screen or other display scales, Linux and macOS outside CI, and `flatpak update` from the published
+repository (it was tried from a local one; the real one exists once 1.2.0 is published).

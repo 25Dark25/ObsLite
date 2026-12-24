@@ -49,6 +49,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="1.2.0" date="2026-12-24">
+      <description>
+        <p>Obs Lite now updates with flatpak update, or a software centre that updates Flatpaks, from a signed repository of its own. The tray icon has a name in the desktop's tray settings and is the same one at every start, so the choice to show or hide it is kept. Settings kept in a linked file, with dotfiles, stay linked when they are saved.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-23">
       <description>
         <p>A new look for the whole window, with what is used most first: a large Start Recording button that shows the time while recording, a switch for the replay buffer, buttons for screenshots and recordings, each source with its name in full view, and a switch for the microphone in the mixer. Settings has the resolution, the FPS and the quality on one page, and says how much a minute of recording takes. A vertical 9:16 region, for TikTok, Shorts or Reels, is placed with one click. Screenshots are also copied to the clipboard on X11, a saved file can be opened from the status bar, and closing Obs Lite while it records asks first.</p>
