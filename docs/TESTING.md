@@ -169,6 +169,7 @@ cargo test --locked
 | `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Obs Lite). |
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
+| `app::minimized_the_capture_and_desktop_audio_rest_until_needed` | Windows, skipped without a screen to capture: minimized, the preview's capture and desktop audio are closed and the microphone is not; both open again with the window, and only desktop audio for a recording, which captures by itself. A display that came back meanwhile with another handle is still the source. |
 | `app::a_silent_idle_window_repaints_rarely` | A silent, idle window draws once a second; moving meters at 15 fps; while recording, the window wakes 20 ms after the timer's next whole second, and again soon after when the recording is a little behind it. |
 | `app::a_missing_tray_keeps_the_minimized_window_on_the_taskbar` / `app::turning_off_minimize_to_tray_restores_a_hidden_taskbar_button` | With simulated minimized-window input: if no tray icon could be created, the taskbar button stays; turning the option off restores a hidden button even while minimized. |
 | `app::exit_waits_for_the_recording_being_saved` | Closing the app while a recording is being saved waits for the MP4 to be finalized. |
@@ -340,6 +341,26 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-24, minimized with nothing recording, Windows 11, Intel UHD with Quick Sync, 1920x1080 at
+144 Hz, the published 1.2.0 and a release build of the change, portable copies with the same settings
+(desktop audio on, microphone off, preview at 5 fps), a window changing colour every 15 ms on the
+screen, 8 s each:
+
+| Check | 1.2.0 | The change |
+|---|---|---|
+| Minimized after being shown: CPU, millions of cycles a second / private memory | 40.0 / 87 MB (one run) | 10.5, 13.7, 11.5 / 56, 55, 57 MB |
+| Minimized from the start, 2 runs each alternating | 36.0, 34.4 / 65 MB | 10.8, 10.9 / 44 MB |
+| Window shown | 107.7 / 91 MB | 104.3, 105.1, 101.0 / 90 MB |
+| Recording started with its hotkey while minimized, 3 runs: the file is there after | 415, 306, 321 ms | 392, 276, 281 ms |
+| Length of those recordings, the hotkey pressed again 3.0 s later | 2.82, 2.90, 2.90 s | 2.85, 2.92, 2.93 s |
+| Sound of a steady tone in them, decoded, level every 20 ms | From the second 20 ms on, without a gap | The same |
+| Screenshot with its hotkey while minimized | After 112 ms | After 341 ms, with the picture of that moment |
+| The window comes back, the colour in its preview read every 30 ms, 3 times | A new picture within 0.2 s | The same, never black |
+
+Of what is left minimized, about 10 million cycles a second are a thread of Intel's OpenGL driver,
+which wakes at the screen's rate, also without vertical sync. Not verified by hand: Window Capture, a
+display disconnected while minimized (only its test), Windows 10, and AMD and NVIDIA graphics cards.
 
 2026-12-24, a smaller program, Windows 11, Intel UHD, 1920x1080 at 100 %, the published 1.2.0 and a
 release build of the change: `obs-lite.exe` 8,679,936 bytes before, 8,106,496 now. The main window and
