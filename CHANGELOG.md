@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: with *Capture Cursor* off, Display Capture showed the cursor while a window was being
+  dragged. With it on, the cursor showed twice meanwhile.
+
 ## [1.2.0] - 2026-12-24
 
 Smoother recordings of games on Intel graphics cards, and a Flatpak that updates itself.
