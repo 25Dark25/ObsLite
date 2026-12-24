@@ -64,21 +64,16 @@ flatpak update --user --noninteractive "$app" || true
 check "refused one signed by somebody else" "$(installed)" "$before"
 remove
 
-# A copy with the former name, installed from the repository as that version left it: updating
-# replaces it with the application under its new name, which finds the settings.
-sleep 1
-rm -rf "$work/site/flatpak"
-mkdir -p "$work/site/flatpak/objects" "$work/site/flatpak/extensions" "$work/site/flatpak/state" "$work/site/flatpak/tmp" "$work/site/flatpak/refs/heads" "$work/site/flatpak/refs/mirror" "$work/site/flatpak/refs/remotes"
-printf '[core]\nrepo_version=1\nmode=archive-z2\n' > "$work/site/flatpak/config"
-flatpak build-import-bundle "$work/site/flatpak" "$former_bundle"
-flatpak build-sign --gpg-sign="$ours" "$work/site/flatpak" "$former" "$(ls "$work/site/flatpak/refs/heads/app/$former/x86_64")"
-flatpak build-update-repo --gpg-sign="$ours" "$work/site/flatpak"
+# A copy with the former name, installed from its bundle as people have it; only the address and the
+# key it updates with are the test's. Updating replaces it with the application under its new name,
+# which finds the settings.
+flatpak install --user --noninteractive "$former_bundle"
 gpg --export "$ours" > "$work/ours.gpg"
-flatpak remote-add --user --gpg-import="$work/ours.gpg" former-name "$url"
-flatpak install --user --noninteractive former-name "$former"
+flatpak remote-modify --user --url="$url" --gpg-import="$work/ours.gpg" "$(flatpak info --user --show-origin "$former")"
 data="$HOME/.var/app/$former/config/obs-lite"
 mkdir -p "$data"
 echo '{"kept": true}' > "$data/settings.json"
+sleep 1
 publish 4 "$ours"
 flatpak update --user --noninteractive
 check "the former name is replaced by the new one" "$(installed)" "$published"

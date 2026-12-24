@@ -473,12 +473,17 @@ const FORMER_NAME: &str = "obs-lite";
 
 /// Copies the settings at `former` to `path` the first time, when there are none there yet.
 fn bring_settings(former: &Path, path: &Path) {
-    if !path.exists()
-        && let Ok(settings) = fs::read(former)
-        && let Some(folder) = path.parent()
-        && fs::create_dir_all(folder).is_ok()
-    {
-        let _ = write_replacing(path, &settings);
+    if path.exists() {
+        return;
+    }
+    // Held for a moment by another program (see `Config::load`), they would never be brought: the
+    // defaults are saved as the new ones.
+    for _ in 0..10 {
+        match fs::read(former) {
+            Ok(settings) if write_replacing(path, &settings).is_ok() => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
     }
 }
 
@@ -705,6 +710,21 @@ mod tests {
         bring_settings(&former, &path);
         assert_eq!(Config::load_from(&path).fps, 30);
         assert!(former.exists(), "the former ones stay, for a former version");
+
+        // Another program holds them for a moment.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::remove_file(&path).unwrap();
+            let held = File::options().read(true).share_mode(0).open(&former).unwrap();
+            let release = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                drop(held);
+            });
+            bring_settings(&former, &path);
+            release.join().unwrap();
+            assert_eq!(Config::load_from(&path).fps, 30, "lost for good");
+        }
 
         fs::write(&path, r#"{"fps": 120}"#).unwrap();
         bring_settings(&former, &path);

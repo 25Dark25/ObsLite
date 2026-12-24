@@ -12,9 +12,9 @@
 # Screen Recording, Camera and Microphone permissions. The old ones are cleared first, as macOS
 # would otherwise show them as given while refusing them.
 #
-#   TINYCORDER_VERSION=v1.0.0    builds that release instead of the latest one; "main" builds the
-#                             development version
-#   TINYCORDER_SOURCE=folder     builds a source folder already on disk instead of downloading one
+#   TINYCORDER_VERSION=v1.3.0  builds that release instead of the latest one; "main" builds the
+#                              development version
+#   TINYCORDER_SOURCE=folder   builds a source folder already on disk instead of downloading one
 set -eu
 
 repo=https://github.com/25Dark25/ObsLite
@@ -52,8 +52,10 @@ get_source() {
     esac
     say "Downloading Tinycorder $version..."
     curl -fsSL -o "$tmp/source.tar.gz" "$archive" || die "could not download $archive."
-    tar -xzf "$tmp/source.tar.gz" -C "$tmp"
-    for dir in "$tmp"/Tinycorder-*; do src=$dir; done
+    src="$tmp/source"
+    mkdir "$src"
+    # Without the archive's own folder, which has the repository's name.
+    tar -xzf "$tmp/source.tar.gz" -C "$src" --strip-components=1
     [ -f "$src/packaging/macos/bundle.sh" ] || die "Tinycorder $version has no macOS version yet. To build the development version, run: curl -fsSL https://raw.githubusercontent.com/25Dark25/ObsLite/main/packaging/macos/install.sh | TINYCORDER_VERSION=main sh"
 }
 
@@ -154,6 +156,19 @@ install_app() {
             tccutil reset "$service" "$bundle_id" >/dev/null 2>&1 || true
         done
         say "As after every update, macOS asks again for the permissions Tinycorder had."
+    fi
+    remove_former
+}
+
+# The app under the name it had up to 1.2.0, which this one replaces with its settings.
+remove_former() {
+    former="$dest/Obs Lite.app"
+    [ "$(plutil -extract CFBundleIdentifier raw "$former/Contents/Info.plist" 2>/dev/null)" = io.github.25Dark25.ObsLite ] || return 0
+    if pgrep -x -U "$(id -u)" obs-lite >/dev/null 2>&1; then
+        say "Tinycorder is the new name of Obs Lite, which is open: once you close it, delete $former."
+    else
+        rm -rf "$former" || return 0
+        say "Tinycorder is the new name of Obs Lite: it took its place, with its settings."
     fi
 }
 
