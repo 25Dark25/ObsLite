@@ -105,8 +105,8 @@ fn explain(e: &windows::core::Error) -> String {
             (
                 E_ACCESSDENIED,
                 tr!(
-                    "Obs Lite no tiene acceso a la cámara: actívalo en Configuración > Privacidad y seguridad > Cámara",
-                    "Obs Lite has no access to the camera: turn it on in Settings > Privacy & security > Camera"
+                    "Tinycorder no tiene acceso a la cámara: actívalo en Configuración > Privacidad y seguridad > Cámara",
+                    "Tinycorder has no access to the camera: turn it on in Settings > Privacy & security > Camera"
                 ),
             ),
             (MF_E_HW_MFT_FAILED_START_STREAMING, in_use),

@@ -8,13 +8,13 @@
 # URL is where the repository will be. Into OUT_DIR go:
 # - the bundle again, now signed and with the key and the URL in it, so that what is installed from
 #   it updates from the repository;
-# - obs-lite-X.Y.Z-flatpak-repo.tar.gz: the repository, with the obs-lite.flatpakref that installs
+# - tinycorder-X.Y.Z-flatpak-repo.tar.gz: the repository, with the tinycorder.flatpakref that installs
 #   from it. The website publishes it (see .github/workflows/pages.yml).
 #
 # Needs flatpak and gpg.
 set -eu
 bundle=$1 key=$2 url=$3 out=$4
-app=io.github._25Dark25.ObsLite
+app=io.github._25Dark25.Tinycorder
 runtimes=https://dl.flathub.org/repo/flathub.flatpakrepo
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -27,21 +27,21 @@ flatpak build-import-bundle "$repo" "$bundle"
 branch=$(ls "$repo/refs/heads/app/$app/x86_64")
 
 flatpak build-sign --gpg-sign="$key" "$repo" "$app" "$branch"
-flatpak build-update-repo --generate-static-deltas --gpg-sign="$key" --title="Obs Lite" "$repo"
+flatpak build-update-repo --generate-static-deltas --gpg-sign="$key" --title="Tinycorder" "$repo"
 
 gpg --export "$key" > "$work/key.gpg"
 mkdir -p "$out"
 flatpak build-bundle --runtime-repo="$runtimes" --repo-url="$url" --gpg-keys="$work/key.gpg" \
   "$repo" "$out/$(basename "$bundle")" "$app" "$branch"
 
-cat > "$repo/obs-lite.flatpakref" <<REF
+cat > "$repo/tinycorder.flatpakref" <<REF
 [Flatpak Ref]
 Name=$app
 Branch=$branch
-Title=Obs Lite
+Title=Tinycorder
 Url=$url
-Homepage=https://25dark25.github.io/ObsLite/
-SuggestRemoteName=obs-lite
+Homepage=https://25dark25.github.io/Tinycorder/
+SuggestRemoteName=tinycorder
 RuntimeRepo=$runtimes
 IsRuntime=false
 GPGKey=$(base64 -w 0 "$work/key.gpg")

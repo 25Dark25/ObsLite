@@ -17,7 +17,7 @@ pub fn defragment(path: &Path) -> io::Result<()> {
 
 /// Converts a recording whose writing stopped partway (a crash, a power cut), keeping every whole
 /// fragment. Returns whether it was fragmented: a finished recording is already regular. Fails
-/// with `WouldBlock` while another obs-lite still writes it: on Linux it holds a lock on the file
+/// with `WouldBlock` while another tinycorder still writes it: on Linux it holds a lock on the file
 /// until then; on Windows the file cannot be opened without sharing it while it is open for
 /// writing elsewhere.
 pub fn repair(path: &Path) -> io::Result<bool> {
@@ -101,7 +101,7 @@ struct Header {
 }
 
 /// The most read of an index box (`moov`, `moof`): far more than a day of recording needs, and
-/// a damaged size does not make obs-lite ask for all the memory there is.
+/// a damaged size does not make tinycorder ask for all the memory there is.
 const MAX_INDEX: u64 = 1 << 30;
 
 impl Header {
@@ -111,7 +111,7 @@ impl Header {
         r.read_exact(&mut head)?;
         let kind = [head[4], head[5], head[6], head[7]];
         let (size, len) = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
-            // "To the end of the file": obs-lite's recordings have none. What a power cut can
+            // "To the end of the file": tinycorder's recordings have none. What a power cut can
             // leave at the end reads as one (zeros), and an index written after it would be
             // inside it, where no player looks.
             0 => return Err(invalid("box of unknown size")),
@@ -668,7 +668,7 @@ fn convert(file: &mut impl Storage, cut_short: bool) -> io::Result<bool> {
     // The initial moov comes before the fragments; a moov after them is a full index.
     let first_moof = top.iter().position(|h| &h.kind == b"moof").expect("checked above");
     let init_header = top[..first_moof].iter().find(|h| &h.kind == b"moov");
-    // A conversion that was interrupted (obs-lite stopped, or the power went) may have written the
+    // A conversion that was interrupted (tinycorder stopped, or the power went) may have written the
     // full index after the fragments, or parts of it: it is made again over it. Up to 0.9.13 the
     // initial moov and then each fragment's index became padding, one by one. Without the initial
     // one, the full index was on the disk before it: only the fragments left are hidden, rather
@@ -949,7 +949,7 @@ pub(crate) mod tests {
     }
 
     /// A file in memory that logs what is done to it, and can stop working after some writes,
-    /// as when obs-lite is stopped in the middle.
+    /// as when tinycorder is stopped in the middle.
     struct Logged {
         file: Cursor<Vec<u8>>,
         log: Vec<&'static str>,
@@ -1154,7 +1154,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_damaged_index_is_refused_without_crashing() {
-        // Each crashed obs-lite (and, as the repair runs at start-up, at every start).
+        // Each crashed tinycorder (and, as the repair runs at start-up, at every start).
         let nested: Vec<u8> = (0..100_000u32).flat_map(|k| [&(8 * (100_000 - k)).to_be_bytes()[..], b"moov"].concat()).collect();
         let inits = [
             init_with(&[b"mvhd"], Vec::clear),
@@ -1258,9 +1258,9 @@ pub(crate) mod tests {
     #[test]
     fn a_recording_still_being_written_is_not_repaired() {
         let (original, _, _) = fragmented();
-        let path = std::env::temp_dir().join(format!("obs-lite-busy-{}.mp4", std::process::id()));
+        let path = std::env::temp_dir().join(format!("tinycorder-busy-{}.mp4", std::process::id()));
         std::fs::write(&path, &original).unwrap();
-        // Another obs-lite writing it holds this lock until it finishes the file.
+        // Another tinycorder writing it holds this lock until it finishes the file.
         let writer = File::open(&path).unwrap();
         writer.lock().unwrap();
         let result = repair(&path);
@@ -1277,7 +1277,7 @@ pub(crate) mod tests {
         // On Windows our writer takes no lock on the file it writes (nor did Media Foundation's):
         // being open for writing is the sign.
         let (original, _, _) = fragmented();
-        let path = std::env::temp_dir().join(format!("obs-lite-open-{}.mp4", std::process::id()));
+        let path = std::env::temp_dir().join(format!("tinycorder-open-{}.mp4", std::process::id()));
         std::fs::write(&path, &original).unwrap();
         let writer = OpenOptions::new().write(true).open(&path).unwrap();
         let result = repair(&path);

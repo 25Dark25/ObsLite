@@ -1,7 +1,7 @@
-# Obs Lite
+# Tinycorder
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17716/badge)](https://www.bestpractices.dev/projects/17716)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/25Dark25/ObsLite/badge)](https://scorecard.dev/viewer/?uri=github.com/25Dark25/ObsLite)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/25Dark25/Tinycorder/badge)](https://scorecard.dev/viewer/?uri=github.com/25Dark25/Tinycorder)
 
 Lightweight screen recorder for Windows and Linux (macOS experimental), a small alternative to OBS
 Studio for recording: on Windows a single ~8 MB `.exe`, on Linux a ~4 MB Flatpak, with no bundled
@@ -10,21 +10,21 @@ browser. The interface has the layout of OBS Studio, so OBS users find their way
 On Windows, recording 1080p60 with audio takes about 200 MB of memory and 1.5 % of the CPU
 ([how it was measured](#resource-use)).
 
-**Website and downloads: <https://25dark25.github.io/ObsLite/>** (in the same 11 languages as the
+**Website and downloads: <https://25dark25.github.io/Tinycorder/>** (in the same 11 languages as the
 app)
 
-> **Obs Lite is an independent project.** It is not affiliated with, endorsed by or sponsored by
+> **Tinycorder is an independent project.** It is not affiliated with, endorsed by or sponsored by
 > the OBS Project or OBS Studio, and contains no OBS code. "OBS" and "OBS Studio" are trademarks of
 > their respective owners.
 
-<img src="docs/images/main-window.png" alt="Obs Lite recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer" width="838">
+<img src="docs/images/main-window.png" alt="Tinycorder recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer" width="838">
 
 <img src="docs/images/record.webp" alt="Start Recording, a few seconds of recording, Stop Recording and the saved file" width="838">
 
 **Contents:** [Quick start](#quick-start) ·
 [Requirements](#requirements) ·
 [Resource use](#resource-use) ·
-[Obs Lite vs OBS Studio](#obs-lite-vs-obs-studio) ·
+[Tinycorder vs OBS Studio](#tinycorder-vs-obs-studio) ·
 [Interface](#interface) ·
 [Features](#features) ·
 [Linux](#linux) ·
@@ -40,26 +40,26 @@ app)
 
 ## Quick start
 
-1. Download Obs Lite from [Releases](https://github.com/25Dark25/ObsLite/releases) (see
+1. Download Tinycorder from [Releases](https://github.com/25Dark25/Tinycorder/releases) (see
    [Requirements](#requirements)):
-   - **Windows, installer**: `obs-lite-X.Y.Z-windows-x64.msi`. It needs no administrator rights,
-     installs to `%LOCALAPPDATA%\Programs\obs-lite` and adds *Obs Lite* to the Start menu and, if
+   - **Windows, installer**: `tinycorder-X.Y.Z-windows-x64.msi`. It needs no administrator rights,
+     installs to `%LOCALAPPDATA%\Programs\tinycorder` and adds *Tinycorder* to the Start menu and, if
      you tick the box, to the desktop. A newer `.msi` upgrades it in place; uninstall it from
      *Settings › Apps*.
-   - **Windows, portable**: `obs-lite-X.Y.Z-portable-windows-x64.zip`. Unzip it anywhere and run
-     `obs-lite.exe`. To keep its settings in that folder too, see [Configuration](#configuration).
-   - **Linux**: `obs-lite-X.Y.Z-linux-x86_64.flatpak`. Install it with
-     `flatpak install --user obs-lite-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
+   - **Windows, portable**: `tinycorder-X.Y.Z-portable-windows-x64.zip`. Unzip it anywhere and run
+     `tinycorder.exe`. To keep its settings in that folder too, see [Configuration](#configuration).
+   - **Linux**: `tinycorder-X.Y.Z-linux-x86_64.flatpak`. Install it with
+     `flatpak install --user tinycorder-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
      Flathub the first time). From 1.2.0 on, `flatpak update` keeps it up to date. Without
      downloading it first:
-     `flatpak install --user https://25dark25.github.io/ObsLite/flatpak/obs-lite.flatpakref`.
+     `flatpak install --user https://25dark25.github.io/Tinycorder/flatpak/tinycorder.flatpakref`.
    - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
-     the steps in [obslite-arch](https://github.com/jaweed3/obslite-arch): they add its signing
+     the steps in [tinycorder-arch](https://github.com/jaweed3/obslite-arch): they add its signing
      key and its repository to `pacman`. To record it also needs an H.264 encoder, from
      `gst-plugins-bad` (VA-API, NVENC) or `gst-plugins-ugly` (x264).
    - **macOS**: experimental, one command builds and installs it; see [macOS](#macos-experimental).
-   - **With Rust**: `cargo install obs-lite --locked` builds it from
-     [crates.io](https://crates.io/crates/obs-lite), and running it again updates it. It needs what
+   - **With Rust**: `cargo install tinycorder --locked` builds it from
+     [crates.io](https://crates.io/crates/tinycorder), and running it again updates it. It needs what
      a build from source needs; see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 2. On Windows, SmartScreen may warn the first time, as the files have no Windows code signature yet.
    They are signed with OpenPGP instead: [check your download](#verifying-a-release), then choose
@@ -114,11 +114,11 @@ integrated GPU, without a webcam; your numbers will vary. The CPU is a share of 
 
 </details>
 
-## Obs Lite vs OBS Studio
+## Tinycorder vs OBS Studio
 
-Obs Lite does one thing, record, and leaves out what it would need a much larger program for.
+Tinycorder does one thing, record, and leaves out what it would need a much larger program for.
 
-| | Obs Lite | OBS Studio |
+| | Tinycorder | OBS Studio |
 |---|---|---|
 | Windows installer: download / on disk | 3.3 MB / 8.3 MB | 185 MB / 588 MB |
 | Windows, idle: memory / CPU | 89 MB / 0.2 % | 238 MB / 1.0 % |
@@ -136,22 +136,22 @@ Obs Lite does one thing, record, and leaves out what it would need a much larger
 | Formats | H.264 + AAC in MP4 | H.264, HEVC, AV1… in MP4, MKV, MOV… |
 | Interface languages | 11 | many |
 
-Obs Lite uses less than half the memory and much less CPU idle; recording, about the same CPU.
+Tinycorder uses less than half the memory and much less CPU idle; recording, about the same CPU.
 These figures come from a separate test, with a window changing colour on the screen, so they differ
 a little from the ones in [Resource use](#resource-use).
 
 <details>
 <summary>How it was measured</summary>
 
-Measured on 2026-12-14 on the same Windows laptop, Obs Lite 0.9.11 and OBS Studio 33.0.3, 3 runs
+Measured on 2026-12-14 on the same Windows laptop, Tinycorder 0.9.11 and OBS Studio 33.0.3, 3 runs
 each, alternating: the private memory and CPU time of all of each app's processes over 15 s, with
 the window open and a window changing colour on the screen, desktop audio on, idle with the preview
 and then recording the whole 1920×1080 screen at 60 fps, 12 Mbit/s, a keyframe every 2 s and no
 B-frames. OBS Studio renders on the RTX 4060 and records with NVENC, its default on this laptop (its
-Quick Sync encoder does not start here: `MFX_ERR_NOT_FOUND`); Obs Lite records with Quick Sync on
+Quick Sync encoder does not start here: `MFX_ERR_NOT_FOUND`); Tinycorder records with Quick Sync on
 the Intel GPU that drives the screen. The sizes are the installers and the files each puts on disk
 (for OBS Studio, its portable zip unpacked). The CPU is a share of all 16 threads; as a share of one
-core, as the website gives it, it is 3.2 % (Obs Lite) and 15.7 % (OBS Studio) idle, and 19 % and 18
+core, as the website gives it, it is 3.2 % (Tinycorder) and 15.7 % (OBS Studio) idle, and 19 % and 18
 % recording.
 
 </details>
@@ -163,7 +163,7 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
 
 - **Preview** on top, with a thin red frame while recording, yellow while paused. Right-click it to take
   a screenshot, or untick *Enable Preview* to stop drawing it: with something moving on the screen,
-  Obs Lite then uses about a third less CPU while the window is open.
+  Tinycorder then uses about a third less CPU while the window is open.
 - **Sources**: *+ Add Source*, in the dock's title, adds a display, a window, the sound of one
   application or a webcam. Click a source (or right-click it) for its options: capture the cursor,
   *Stretch to 16:9* to fill the 16:9 frame with a narrower source, *Select Region…* or *Vertical
@@ -175,11 +175,11 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
   microphone is off at first: its switch turns it on, and off again.
 - **Controls**: *Start Recording*, in blue; while recording, *Stop* with the elapsed time and a
   pause button. Below, the replay buffer's switch (with a *Save Replay* button while it runs),
-  *Screenshot*, *Recordings* (opens their folder) and *Settings*. Closing Obs Lite while it records
+  *Screenshot*, *Recordings* (opens their folder) and *Settings*. Closing Tinycorder while it records
   asks first; the recording is then stopped and saved.
 - **Settings**:
   - *General*: language, notifications, copying screenshots to the clipboard, preview FPS and, on
-    Windows, minimize to tray, hide Obs Lite from capture and update check at start-up.
+    Windows, minimize to tray, hide Tinycorder from capture and update check at start-up.
   - *Recording*: folder, resolution, FPS and quality, with how much a minute takes; replay buffer
     time, with the memory it needs; separate audio tracks.
   - *Audio*: devices, microphone noise suppression.
@@ -235,8 +235,8 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
 - **H.264 + AAC in MP4**, which plays everywhere, with the GPU's hardware encoder (NVENC, Quick Sync
   or AMF on Windows), or a software encoder if the GPU has none. A keyframe every 2 s; BT.709
   colours, signalled in the file.
-- **Recordings survive a crash**: if Obs Lite or the PC stops mid-recording (a crash, a power cut),
-  the file keeps all but the last fraction of a second, and the next time Obs Lite starts it turns
+- **Recordings survive a crash**: if Tinycorder or the PC stops mid-recording (a crash, a power cut),
+  the file keeps all but the last fraction of a second, and the next time Tinycorder starts it turns
   that file into a regular MP4.
 - **Pause and resume** without gaps: paused time never reaches the file, in video or audio.
 - **Replay buffer**, like OBS's: keeps the last 20 s (5–600, in *Settings › Recording*) in memory,
@@ -251,19 +251,19 @@ The layout of OBS Studio, its dark *Yami* palette and most of its wording, in th
   saving a replay, screenshot, muting the microphone and push-to-talk (heard only while the hotkey
   is held; on Windows it can be Ctrl, Alt, Shift or Caps Lock alone). They work from any
   application, and each can have a second combination.
-- **Hidden from capture** (Windows): like OBS's option, the Obs Lite window never appears in
+- **Hidden from capture** (Windows): like OBS's option, the Tinycorder window never appears in
   recordings or in its own preview.
 - **11 languages**: English, Spanish, German, French, Italian, Polish, Brazilian Portuguese,
   Russian, Japanese and Chinese (Simplified and Traditional). Brazilian Portuguese was translated by
   a user; all the others but English and Spanish are machine translations, so corrections are
   welcome: each is one file in [src/i18n/](src/i18n/). Without a system font for Japanese or
-  Chinese, Obs Lite shows in English and says why.
+  Chinese, Tinycorder shows in English and says why.
 - **Update notice** (Windows): at start-up it asks GitHub for the latest release and, if there is a
   newer one, says so. Nothing is downloaded unless asked; *Settings › General* turns it off.
   - *Update now*, in a copy installed with the installer, downloads the new installer, checks it
     against its SHA-256 published by GitHub, closes, installs it and opens again. Not while
     recording or while the replay buffer runs.
-  - The portable version links to the [website](https://25dark25.github.io/ObsLite/), to download
+  - The portable version links to the [website](https://25dark25.github.io/Tinycorder/), to download
     the new zip.
   - *Don't remind me* stops the dialog until the next release; *Help › Check for updates…* checks
     again at any time.
@@ -280,7 +280,7 @@ The same interface and recordings, with what Linux desktops allow:
   portal (Cinnamon, MATE, Xfce). It is the first source on a new installation there. X11 does
   not say when the picture changes, so it is read at the recording's frame rate, and at the
   preview's while not recording.
-- **Global hotkeys** go through the desktop, which keeps them: Obs Lite proposes its combinations
+- **Global hotkeys** go through the desktop, which keeps them: Tinycorder proposes its combinations
   and GNOME asks to confirm them; they can be changed in the system's keyboard settings.
   Push-to-talk needs a desktop that tells when a shortcut is let go; otherwise the
   microphone stays on after the first press.
@@ -288,15 +288,15 @@ The same interface and recordings, with what Linux desktops allow:
 - **Encoding** with GStreamer: VA-API (Intel/AMD) or NVENC if the GPU has them, otherwise x264.
   With VA-API the desktop's frames go to the encoder without leaving the GPU, the region and the
   webcam included.
-- **Not on Linux**: application audio, minimizing to the tray, hiding Obs Lite from capture (Wayland
+- **Not on Linux**: application audio, minimizing to the tray, hiding Tinycorder from capture (Wayland
   cannot keep a window out of a capture) and the update notice. So a capture of the whole screen
-  shows Obs Lite, with its preview inside itself; capture a window instead, or minimize Obs Lite
+  shows Tinycorder, with its preview inside itself; capture a window instead, or minimize Tinycorder
   while recording. Screenshots are copied to the clipboard on X11 only.
 - **Privacy**: the Flatpak has no network access. It can use the display, the GPU, the sound
   server (desktop audio and the microphone; there is no portal for desktop audio) and the *Videos*
   folder; the screen, the webcam, hotkeys and any other folder go through the desktop, which
   asks. The full list, with the reason for each, is in
-  [the manifest](packaging/flatpak/io.github._25Dark25.ObsLite.yml).
+  [the manifest](packaging/flatpak/io.github._25Dark25.Tinycorder.yml).
 
 ## macOS (experimental)
 
@@ -306,16 +306,16 @@ version help a lot.
 
 To install it, paste this in *Terminal*. It installs the Xcode Command Line Tools (macOS asks
 first) and Rust when they are missing, builds the latest release (about 5 to 15 minutes, with
-3 GB of free disk space) and puts *Obs Lite* in *Applications*. Run it again to update:
+3 GB of free disk space) and puts *Tinycorder* in *Applications*. Run it again to update:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/25Dark25/ObsLite/main/packaging/macos/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/25Dark25/Tinycorder/main/packaging/macos/install.sh | sh
 ```
 
 Built on the Mac itself, the app is not quarantined, so it opens without a Gatekeeper warning
 although it is not notarized. It is signed ad hoc, which macOS ties to one build, so after each
 update it asks again for the Screen Recording, Camera and Microphone permissions. To remove it,
-delete *Obs Lite* from *Applications* and `~/Library/Application Support/obs-lite` (its
+delete *Tinycorder* from *Applications* and `~/Library/Application Support/tinycorder` (its
 settings), and run `rustup self uninstall` if Rust is not used for anything else.
 
 Native, without GStreamer: ScreenCaptureKit captures displays, windows and desktop audio,
@@ -330,9 +330,9 @@ repaired after a crash.
   14, 15 and 26. It uses ScreenCaptureKit calls from macOS 14, so it does not run on older
   versions.
 - **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
-  Security*); macOS then wants Obs Lite opened again.
-- **Not on macOS yet**: *Stretch to 16:9*, minimizing to the tray, hiding Obs Lite from capture (a
-  capture of the whole display shows Obs Lite; capture a window instead, or minimize it),
+  Security*); macOS then wants Tinycorder opened again.
+- **Not on macOS yet**: *Stretch to 16:9*, minimizing to the tray, hiding Tinycorder from capture (a
+  capture of the whole display shows Tinycorder; capture a window instead, or minimize it),
   push-to-talk on a key alone and the update notice.
 
 ## Configuration
@@ -342,27 +342,27 @@ that file to go back to the defaults.
 
 | | Folder of `settings.json` |
 |---|---|
-| Windows | `%APPDATA%\obs-lite` |
-| Linux, Flatpak | `~/.var/app/io.github._25Dark25.ObsLite/config/obs-lite` |
-| Linux, other builds (such as the Arch package) | `~/.config/obs-lite` |
-| macOS | `~/Library/Application Support/obs-lite` |
+| Windows | `%APPDATA%\tinycorder` |
+| Linux, Flatpak | `~/.var/app/io.github._25Dark25.Tinycorder/config/tinycorder` |
+| Linux, other builds (such as the Arch package) | `~/.config/tinycorder` |
+| macOS | `~/Library/Application Support/tinycorder` |
 
 The defaults: main display, cursor captured, desktop audio on, microphone off, 60 fps, native
 resolution, medium quality, output to the *Videos* folder, hotkeys `Ctrl+Alt+R` and `Ctrl+Alt+P`,
-Obs Lite hidden from capture, notifications off, screenshots copied to the clipboard, preview on,
+Tinycorder hidden from capture, notifications off, screenshots copied to the clipboard, preview on,
 update check on, 20 s replay buffer.
 
 *File › Export Settings* saves a copy of the settings in use wherever you choose, as a backup or
-to take them to another copy of Obs Lite. To make the portable version fully portable, for example
-on a USB drive, save it as `settings.json` next to its `obs-lite.exe` (the portable version opens
+to take them to another copy of Tinycorder. To make the portable version fully portable, for example
+on a USB drive, save it as `settings.json` next to its `tinycorder.exe` (the portable version opens
 that folder in the save window). From its next start, that copy keeps its settings there and leaves
-`%APPDATA%` alone. Without that file nothing changes. The folder must be one Obs Lite can write to,
+`%APPDATA%` alone. Without that file nothing changes. The folder must be one Tinycorder can write to,
 so not *Program Files*.
 
 With *Show notifications* on (*Settings › General*), a notification says when a recording, a replay
 or a screenshot has been saved or could not be, and when the replay buffer stopped by itself. On
 Windows the app then registers its name for notifications in
-`HKCU\Software\Classes\AppUserModelId\io.github.25Dark25.ObsLite`; uninstalling removes it, and
+`HKCU\Software\Classes\AppUserModelId\io.github.25Dark25.Tinycorder`; uninstalling removes it, and
 with the portable version it can be deleted by hand. On Windows, a hotkey that starts or stops the
 recording or the replay buffer, or that could not do what it was pressed for (with the reason),
 also shows a small notice at the top of the screen for two seconds, kept out of every capture (a
@@ -378,11 +378,11 @@ of the interface.
 
 - The hardware encoder takes 0.2–1 s to start; that span is not recorded (the status bar shows
   *Starting…*).
-- Until Obs Lite starts again, a recording cut short by a crash or a power cut is a fragmented
+- Until Tinycorder starts again, a recording cut short by a crash or a power cut is a fragmented
   MP4: it plays, but some players show no duration and some editors may not open it.
   `ffmpeg -i in.mp4 -c copy out.mp4` turns it into a regular MP4 too.
 - One display or window source plus an optional webcam. No streaming, scenes, video filters or other
-  codecs: Obs Lite only records.
+  codecs: Tinycorder only records.
 - A window resized while recording keeps the recording's size: on Windows it is scaled down to
   fit (never up, so a smaller window stays sharp) and centred, with black around it; on Linux it
   is cropped or padded with black, except with *Stretch to 16:9* and a GPU, where it stays
@@ -403,22 +403,22 @@ of the interface.
 - While the Windows session is locked, Windows delivers no new frames.
 - A PC without a GPU driver (for example a virtual machine without graphics acceleration) cannot
   record: colour conversion needs the GPU's video processor.
-- Push-to-talk can also be Ctrl, Alt, Shift or Caps Lock alone; while it is, Obs Lite is told of
+- Push-to-talk can also be Ctrl, Alt, Shift or Caps Lock alone; while it is, Tinycorder is told of
   every key press (it looks only at that key), as Windows has no other way to watch a key alone.
   The key still does what it does in Windows: Caps Lock turns capitals on and off, Alt let go by
   itself selects the menu of the program in front, and Shift can bring up Sticky Keys or Filter
-  Keys. On Left Ctrl, push-to-talk turns on about 40 ms late: Obs Lite waits to tell it from AltGr.
+  Keys. On Left Ctrl, push-to-talk turns on about 40 ms late: Tinycorder waits to tell it from AltGr.
 - With desktop audio set to a specific output device (not *Default*), desktop audio still includes
   the application captured on its own, so that application is heard twice. The application is
   chosen among applications with a window and found again by executable name; if it starts after
-  Obs Lite, its audio is picked up when the recording starts.
+  Tinycorder, its audio is picked up when the recording starts.
 - Minimize to tray keeps the window minimized and removes its taskbar button (a hidden window would
   stop handling hotkeys); it still appears in Alt+Tab.
 - Neither the executable nor the installer has an Authenticode signature (they are signed with
   OpenPGP instead), so Windows SmartScreen may warn before running them the first time and the
   installer shows an unknown publisher.
-- The installer is per user: each Windows account that wants Obs Lite installs it. Uninstalling
-  keeps the settings in `%APPDATA%\obs-lite`.
+- The installer is per user: each Windows account that wants Tinycorder installs it. Uninstalling
+  keeps the settings in `%APPDATA%\tinycorder`.
 
 ### Linux
 
@@ -434,7 +434,7 @@ of the interface.
   their own and hotkeys do not work there; the status bar says so. Seen on Linux Mint 22.3
   Cinnamon in a virtual machine.
 - COSMIC (Pop!_OS 24.04): its screen-sharing portal crashes now and then (a COSMIC bug).
-  Obs Lite shares the screen again by itself; a recording keeps going, with the picture frozen
+  Tinycorder shares the screen again by itself; a recording keeps going, with the picture frozen
   for under a second. COSMIC has no global-shortcuts portal yet, so hotkeys do not work there (the
   status bar says so at start-up).
 
@@ -458,25 +458,25 @@ A7FC EDEA D7E6 C343 7312  284A 442D A687 E0FF 73EE
 2. Verify the signature of the zip (or, the same way, of the `.msi` or the `.flatpak`):
 
    ```sh
-   gpg --verify obs-lite-1.2.0-portable-windows-x64.zip.asc obs-lite-1.2.0-portable-windows-x64.zip
+   gpg --verify tinycorder-1.2.0-portable-windows-x64.zip.asc tinycorder-1.2.0-portable-windows-x64.zip
    ```
 
    The output must say `Good signature` and show the fingerprint above.
 
 3. Optionally, compare the file's SHA-256 with the one in the release notes:
-   `sha256sum obs-lite-1.2.0-portable-windows-x64.zip`, or on Windows
-   `Get-FileHash obs-lite-1.2.0-portable-windows-x64.zip -Algorithm SHA256`.
+   `sha256sum tinycorder-1.2.0-portable-windows-x64.zip`, or on Windows
+   `Get-FileHash tinycorder-1.2.0-portable-windows-x64.zip -Algorithm SHA256`.
 
 Releases after 0.8.0 also have a build provenance attestation from GitHub for each file. It shows
 that the file was built by this repository's *Release build* workflow, and from which commit. With
 the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify obs-lite-<version>-portable-windows-x64.zip -R 25Dark25/ObsLite
+gh attestation verify tinycorder-<version>-portable-windows-x64.zip -R 25Dark25/Tinycorder
 ```
 
-Releases after 0.9.9 also have that attestation as a file, `obs-lite-<version>.sigstore.json`,
-to verify without asking GitHub for it (add `--bundle obs-lite-<version>.sigstore.json` to the
+Releases after 0.9.9 also have that attestation as a file, `tinycorder-<version>.sigstore.json`,
+to verify without asking GitHub for it (add `--bundle tinycorder-<version>.sigstore.json` to the
 command above), and an SBOM in CycloneDX format for each system (`*.cdx.json`): the crates
 compiled into the program, with their versions, licenses and hashes.
 
@@ -491,18 +491,18 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
   are reviewed before merging, including changes to the workflows and build files.
 - Approvers: [25Dark25](https://github.com/25Dark25).
 
-Once signing starts, only `obs-lite.exe` and the MSI installer are signed, and only when built by
+Once signing starts, only `tinycorder.exe` and the MSI installer are signed, and only when built by
 [`release-build.yml`](.github/workflows/release-build.yml) on GitHub's hosted runners from `main`.
 Every signing request is approved by hand. Windows will then show *SignPath Foundation* as the
 publisher.
 
-Privacy policy: see [Privacy](#privacy). Obs Lite collects no data and has no telemetry. Its only
+Privacy policy: see [Privacy](#privacy). Tinycorder collects no data and has no telemetry. Its only
 automatic network request is the update check at start-up (Windows only), on by default, which asks
 GitHub for the latest version and can be turned off in *Settings › General*.
 
 ## Privacy
 
-Obs Lite collects no data: no telemetry, no crash reports, no analytics, no accounts. Nothing it
+Tinycorder collects no data: no telemetry, no crash reports, no analytics, no accounts. Nothing it
 records is uploaded or sent anywhere. Recordings, replays and screenshots are written only to the
 folder in *Settings › Recording* (*Videos* by default; screenshots use the same folder), and the
 settings to the file named in [Configuration](#configuration). On Windows it goes online only to
@@ -512,15 +512,15 @@ GitHub, in these cases:
   *Settings › General* turns it off. *Help › Check for updates…* makes the same request when you
   choose it.
 - ***Update now***, only when you click it: it downloads the new installer from
-  `github.com/25Dark25/ObsLite/releases`.
+  `github.com/25Dark25/Tinycorder/releases`.
 
-Those requests carry nothing but the program's name and version (`obs-lite/<version>`); GitHub sees
+Those requests carry nothing but the program's name and version (`tinycorder/<version>`); GitHub sees
 your IP address like for any web page, under the [GitHub Privacy
 Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 Links in the app (the website, a release page) open in your browser. For no network at all on
-Windows, turn the update check off, or block Obs Lite in Windows Firewall. On Linux and macOS, Obs
+Windows, turn the update check off, or block Tinycorder in Windows Firewall. On Linux and macOS, Obs
 Lite makes no network requests, and the Flatpak has no network access at all: `flatpak update`, or
-your desktop, asks GitHub Pages for its new versions, not Obs Lite.
+your desktop, asks GitHub Pages for its new versions, not Tinycorder.
 
 ## Security
 
@@ -532,7 +532,7 @@ It needs Rust 1.95 or later and, on Windows, the MSVC Build Tools with the Windo
 
 ```powershell
 cargo build --release
-.\target\release\obs-lite.exe
+.\target\release\tinycorder.exe
 ```
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) has the rest: building on Linux and macOS, the self-test,
@@ -542,6 +542,6 @@ the installer, the website and how the code is organised. Before a pull request,
 ## License
 
 [MIT](LICENSE). Each release also ships `THIRD-PARTY-LICENSES.html` with the licenses of the crates
-compiled into `obs-lite.exe`, generated with
+compiled into `tinycorder.exe`, generated with
 [cargo-about](https://github.com/EmbarkStudios/cargo-about) (`cargo about generate --locked --fail
 about.hbs -o THIRD-PARTY-LICENSES.html`).

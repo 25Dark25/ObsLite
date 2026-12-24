@@ -47,8 +47,8 @@ fn error_text(error: &NSError) -> String {
     // -3801: the user declined (or has not yet granted) Screen Recording.
     if error.code() == -3801 {
         return tr!(
-            "Obs Lite necesita permiso de Grabación de pantalla: actívalo en Ajustes del Sistema > Privacidad y seguridad, y vuelve a abrir Obs Lite",
-            "Obs Lite needs the Screen Recording permission: turn it on in System Settings > Privacy & Security, then open Obs Lite again"
+            "Tinycorder necesita permiso de Grabación de pantalla: actívalo en Ajustes del Sistema > Privacidad y seguridad, y vuelve a abrir Tinycorder",
+            "Tinycorder needs the Screen Recording permission: turn it on in System Settings > Privacy & Security, then open Tinycorder again"
         )
         .to_owned();
     }
@@ -122,7 +122,7 @@ pub struct Handlers {
 define_class!(
     /// Receives a stream's samples and hears when it stops.
     #[unsafe(super(NSObject))]
-    #[name = "ObsLiteStreamOutput"]
+    #[name = "TinycorderStreamOutput"]
     #[ivars = Handlers]
     struct Output;
 

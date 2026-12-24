@@ -62,7 +62,7 @@ pub fn capture(kind: InputKind, device_id: Option<&str>, shared: &InputShared) -
         (InputKind::Microphone, None) => None,
     };
     let pipeline = gst::parse::launch(&format!(
-        "pulsesrc name=src client-name=obs-lite ! audioconvert ! audioresample \
+        "pulsesrc name=src client-name=tinycorder ! audioconvert ! audioresample \
          ! audio/x-raw,format=F32LE,layout=interleaved,rate={SAMPLE_RATE},channels={CHANNELS} \
          ! appsink name=sink sync=false"
     ))?

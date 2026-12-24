@@ -97,7 +97,7 @@ pub fn process_cpu_time() -> Option<u64> {
     Some(ticks(kernel) + ticks(user))
 }
 
-/// The space free for Obs Lite on the disk of `dir`, a folder that exists, in bytes.
+/// The space free for Tinycorder on the disk of `dir`, a folder that exists, in bytes.
 pub fn free_space(dir: &Path) -> Option<u64> {
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let mut free = 0;
@@ -186,13 +186,13 @@ pub fn attach_console() {
     }
 }
 
-/// The event another start of Obs Lite sets to bring back this one's window; 0 when none.
+/// The event another start of Tinycorder sets to bring back this one's window; 0 when none.
 static SHOW_EVENT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The thread waiting on that event, joined before the event is closed.
 static SHOW_WAITER: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 
-/// Whether this is the only Obs Lite running with the settings at `settings`. Started again while
+/// Whether this is the only Tinycorder running with the settings at `settings`. Started again while
 /// one runs (hidden in the tray, say), it asks that one to show its window and returns `false`.
 /// A portable copy, with its own settings, runs on its own. When the event cannot be made, both
 /// run, as before.
@@ -203,7 +203,7 @@ pub fn single_instance(settings: Option<&Path>) -> bool {
     let key = settings.map_or(String::new(), |p| p.to_string_lossy().to_lowercase());
     // FNV-1a: the same name in every version, unlike the standard library's hasher.
     let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    let name = windows::core::HSTRING::from(format!("Local\\obs-lite-{hash:016x}"));
+    let name = windows::core::HSTRING::from(format!("Local\\tinycorder-{hash:016x}"));
     let Ok(event) = (unsafe { CreateEventW(None, false, false, &name) }) else { return true };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         unsafe {
@@ -216,7 +216,7 @@ pub fn single_instance(settings: Option<&Path>) -> bool {
     true
 }
 
-/// Calls `show` each time another start of Obs Lite asks for the window. The thread waits on the
+/// Calls `show` each time another start of Tinycorder asks for the window. The thread waits on the
 /// event and costs nothing until then.
 pub fn on_show_request(show: impl Fn() + Send + 'static) {
     use std::sync::atomic::Ordering;
@@ -235,7 +235,7 @@ pub fn on_show_request(show: impl Fn() + Send + 'static) {
     *SHOW_WAITER.lock().unwrap_or_else(|e| e.into_inner()) = waiter.ok();
 }
 
-/// Obs Lite is closing (finishing a recording can take a while): a start from now on opens a new
+/// Tinycorder is closing (finishing a recording can take a while): a start from now on opens a new
 /// window instead of asking this one, which would never show it.
 pub fn stop_show_requests() {
     use std::sync::atomic::Ordering;
@@ -291,7 +291,7 @@ fn shell_open(target: windows::core::HSTRING) {
     });
 }
 
-/// Explorer from the Windows folder. Found by name, it would be looked for first in obs-lite's
+/// Explorer from the Windows folder. Found by name, it would be looked for first in tinycorder's
 /// own folder, which for the portable build may be a downloads folder.
 fn explorer() -> Command {
     use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
@@ -402,7 +402,7 @@ fn http_client() -> windows::core::Result<windows::Web::Http::HttpClient> {
     init_com();
     let client = windows::Web::Http::HttpClient::new()?;
     // GitHub's API rejects requests without a User-Agent.
-    let agent = concat!("obs-lite/", env!("CARGO_PKG_VERSION"));
+    let agent = concat!("tinycorder/", env!("CARGO_PKG_VERSION"));
     client.DefaultRequestHeaders()?.TryAppendWithoutValidation(&HSTRING::from("User-Agent"), &HSTRING::from(agent))?;
     Ok(client)
 }
@@ -515,7 +515,7 @@ fn show_flash(text: Vec<u16>, on: bool, number: u64) -> windows::core::Result<()
     use windows::core::{PCWSTR, w};
 
     let instance = unsafe { GetModuleHandleW(None) }?;
-    let class = w!("ObsLiteFlash");
+    let class = w!("TinycorderFlash");
     let window_class = WNDCLASSW { lpfnWndProc: Some(flash_procedure), hInstance: instance.into(), lpszClassName: class, ..Default::default() };
     // Fails once the class is registered, which is fine.
     unsafe { RegisterClassW(&window_class) };
@@ -720,9 +720,9 @@ fn show_toast(text: &str) -> windows::core::Result<()> {
     use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
     use windows::core::HSTRING;
 
-    const AUMID: &str = "io.github.25Dark25.ObsLite";
+    const AUMID: &str = "io.github.25Dark25.Tinycorder";
     static REGISTERED: Once = Once::new();
-    REGISTERED.call_once(|| register_aumid(AUMID, "Obs Lite"));
+    REGISTERED.call_once(|| register_aumid(AUMID, "Tinycorder"));
 
     let xml = format!("<toast><visual><binding template=\"ToastGeneric\"><text>{}</text></binding></visual></toast>", escape_xml(text));
     let doc = XmlDocument::new()?;
@@ -778,7 +778,7 @@ fn escape_xml(s: &str) -> String {
     out
 }
 
-/// System32, so that cmd and msiexec are never looked for in obs-lite's own folder first.
+/// System32, so that cmd and msiexec are never looked for in tinycorder's own folder first.
 fn system_dir() -> Option<PathBuf> {
     use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     let mut dir = [0u16; 260];
@@ -802,7 +802,7 @@ mod tests {
 
     #[test]
     fn a_mapped_file_reads_as_its_bytes() {
-        let path = std::env::temp_dir().join(format!("obs-lite-mapped-{}.bin", std::process::id()));
+        let path = std::env::temp_dir().join(format!("tinycorder-mapped-{}.bin", std::process::id()));
         let bytes: Vec<u8> = (0..100_000u32).map(|i| (i * 7 % 251) as u8).collect();
         std::fs::write(&path, &bytes).unwrap();
         let mapped = Mapped::open(&path).unwrap();
@@ -818,7 +818,7 @@ mod tests {
 
     #[test]
     fn a_second_start_shows_the_first_window_until_it_closes() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-instance-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-instance-{}", std::process::id()));
         let (settings, portable) = (dir.join("settings.json"), dir.join("portable").join("settings.json"));
         assert!(single_instance(Some(&settings)));
         let (tx, rx) = std::sync::mpsc::channel();
@@ -892,8 +892,8 @@ mod tests {
 
     #[test]
     fn the_installer_is_not_run_from_a_path_cmd_would_change() {
-        let exe = Path::new(r"C:\Users\Ana\AppData\Local\Programs\obs-lite\obs-lite.exe");
-        assert!(install_and_restart(Path::new(r"C:\Temp\100%TEMP%\obs-lite-update.msi"), exe).is_err());
+        let exe = Path::new(r"C:\Users\Ana\AppData\Local\Programs\tinycorder\tinycorder.exe");
+        assert!(install_and_restart(Path::new(r"C:\Temp\100%TEMP%\tinycorder-update.msi"), exe).is_err());
         assert!(install_and_restart(Path::new(r#"C:\Temp\a"b.msi"#), exe).is_err());
         let system = system_dir().unwrap();
         assert!(system.join("msiexec.exe").exists() && system.join("cmd.exe").exists(), "{system:?}");

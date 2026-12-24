@@ -16,7 +16,7 @@ use gstreamer_video::prelude::*;
 use crate::camera::{CameraDevice, CameraFrame, CameraShared};
 use crate::i18n::tr;
 
-/// Set once the user has let obs-lite use the cameras in this run.
+/// Set once the user has let tinycorder use the cameras in this run.
 static GRANTED: AtomicBool = AtomicBool::new(false);
 
 /// Access to the cameras (asking the user if needed), or `None` if there is none.

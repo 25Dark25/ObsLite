@@ -8,7 +8,7 @@
 set -eu
 built=$1
 here=$(dirname "$0")
-app=io.github._25Dark25.ObsLite
+app=io.github._25Dark25.Tinycorder
 url=http://127.0.0.1:8123/flatpak
 work=$(mktemp -d)
 export GNUPGHOME="$work/gnupg"
@@ -28,27 +28,27 @@ publish() {
   mkdir -p "$work/$1/objects" "$work/$1/extensions" "$work/$1/state" "$work/$1/tmp" "$work/$1/refs/heads" "$work/$1/refs/mirror" "$work/$1/refs/remotes"
   printf '[core]\nrepo_version=1\nmode=archive-z2\n' > "$work/$1/config"
   flatpak build-commit-from --src-repo="$built" --force --timestamp=NOW "$work/$1" "app/$app/x86_64/master"
-  flatpak build-bundle "$work/$1" "$work/obs-lite-$1-linux-x86_64.flatpak" "$app"
-  "$here/sign-repo.sh" "$work/obs-lite-$1-linux-x86_64.flatpak" "$2" "$url" "$work/out"
+  flatpak build-bundle "$work/$1" "$work/tinycorder-$1-linux-x86_64.flatpak" "$app"
+  "$here/sign-repo.sh" "$work/tinycorder-$1-linux-x86_64.flatpak" "$2" "$url" "$work/out"
   rm -rf "$work/site/flatpak"
   mkdir "$work/site/flatpak"
-  tar -xzf "$work/out/obs-lite-$1-flatpak-repo.tar.gz" -C "$work/site/flatpak"
+  tar -xzf "$work/out/tinycorder-$1-flatpak-repo.tar.gz" -C "$work/site/flatpak"
   published=$(cat "$work/site/flatpak/refs/heads/app/$app/x86_64/master")
 }
 installed() { flatpak info --user --show-commit "$app"; }
 remove() { flatpak uninstall --user --noninteractive "$app"; }
 check() { [ "$2" = "$3" ] || { echo "FAILED: $1: $2, not $3" >&2; exit 1; }; echo "ok: $1"; }
 
-ours=$(new_key "Obs Lite test")
+ours=$(new_key "Tinycorder test")
 others=$(new_key "Somebody else")
 flatpak info --user "$app" > /dev/null 2>&1 && remove
 
 publish 1 "$ours"
-flatpak install --user --noninteractive --from "$work/site/flatpak/obs-lite.flatpakref"
+flatpak install --user --noninteractive --from "$work/site/flatpak/tinycorder.flatpakref"
 check "installed from the .flatpakref" "$(installed)" "$published"
 remove
 
-flatpak install --user --noninteractive "$work/out/obs-lite-1-linux-x86_64.flatpak"
+flatpak install --user --noninteractive "$work/out/tinycorder-1-linux-x86_64.flatpak"
 check "installed from the bundle" "$(installed)" "$published"
 sleep 1 # a commit's time is in seconds
 publish 2 "$ours"

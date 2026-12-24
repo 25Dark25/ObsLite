@@ -1,5 +1,5 @@
 //! Global hotkeys through the GlobalShortcuts portal. On Wayland only the desktop sees key
-//! presses, so it owns the shortcuts: obs-lite proposes its combinations and the desktop may
+//! presses, so it owns the shortcuts: tinycorder proposes its combinations and the desktop may
 //! ask the user to confirm or change them.
 
 use std::collections::HashMap;
@@ -298,7 +298,7 @@ async fn listen(state: &State, generation: u64, shortcuts: &[NewShortcut], propo
     {
         let mut stored = state.session.lock().unwrap();
         // A newer binding came meanwhile and found no session to close: this one closes its own,
-        // or the desktop would keep its combinations taken until obs-lite exits.
+        // or the desktop would keep its combinations taken until tinycorder exits.
         if state.generation.load(Ordering::Acquire) != generation {
             drop(stored);
             let _ = session.close().await;

@@ -31,7 +31,7 @@ pub fn process_cpu_time() -> Option<u64> {
     Some((micros(usage.ru_utime) + micros(usage.ru_stime)) * 10)
 }
 
-/// The space free for Obs Lite on the disk of `dir`, a folder that exists, in bytes. None where
+/// The space free for Tinycorder on the disk of `dir`, a folder that exists, in bytes. None where
 /// the system does not tell, as a portal's folder may not.
 pub fn free_space(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
@@ -106,7 +106,7 @@ fn messages_locale(lc_all: Option<String>, lc_messages: Option<String>, lang: Op
 }
 
 /// Whether files written under `path` would be lost: inside the Flatpak sandbox, a folder that
-/// was not shared with it lives in the sandbox's own memory, gone when obs-lite closes.
+/// was not shared with it lives in the sandbox's own memory, gone when tinycorder closes.
 pub fn volatile(path: &Path) -> bool {
     Path::new("/.flatpak-info").exists() && on_tmpfs(path)
 }
@@ -147,8 +147,8 @@ pub fn notify(text: &str) {
     thread::spawn(move || {
         let _ = pollster::block_on(async move {
             let proxy = ashpd::desktop::notification::NotificationProxy::new().await?;
-            let notification = ashpd::desktop::notification::Notification::new("Obs Lite").body(text.as_str());
-            proxy.add_notification("obs-lite-status", notification).await
+            let notification = ashpd::desktop::notification::Notification::new("Tinycorder").body(text.as_str());
+            proxy.add_notification("tinycorder-status", notification).await
         });
     });
 }
@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn a_folder_in_memory_is_told_apart() {
-        assert!(on_tmpfs(Path::new("/dev/shm/obs-lite/not/made/yet")), "/dev/shm is tmpfs");
+        assert!(on_tmpfs(Path::new("/dev/shm/tinycorder/not/made/yet")), "/dev/shm is tmpfs");
         assert!(!on_tmpfs(Path::new(env!("CARGO_MANIFEST_DIR"))));
     }
 

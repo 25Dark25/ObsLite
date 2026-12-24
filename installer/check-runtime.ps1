@@ -1,6 +1,6 @@
-# Fails if obs-lite.exe needs the Visual C++ runtime (VCRUNTIME140.dll and the like): a fresh
-# Windows does not have it, and obs-lite would not start there.
-param([string]$Exe = "target/release/obs-lite.exe")
+# Fails if tinycorder.exe needs the Visual C++ runtime (VCRUNTIME140.dll and the like): a fresh
+# Windows does not have it, and tinycorder would not start there.
+param([string]$Exe = "target/release/tinycorder.exe")
 $ErrorActionPreference = "Stop"
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
 $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1

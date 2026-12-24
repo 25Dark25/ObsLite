@@ -119,7 +119,7 @@ pub fn window_owner(hwnd: isize) -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
-/// Applications with a visible window (one entry per executable), excluding obs-lite.
+/// Applications with a visible window (one entry per executable), excluding tinycorder.
 pub fn list_audio_apps() -> Vec<AudioApp> {
     let own_pid = std::process::id();
     let mut apps: Vec<AudioApp> = Vec::new();

@@ -58,7 +58,7 @@ pub struct Duplication {
 
 impl Duplication {
     /// Starts duplicating `monitor`, at most `fps` pictures a second, each handed to `on_frame`;
-    /// `on_end` runs when the thread ends. Fails when the monitor cannot be duplicated: Obs Lite
+    /// `on_end` runs when the thread ends. Fails when the monitor cannot be duplicated: Tinycorder
     /// runs on another graphics card than the screen's (some laptops), the screen is rotated, or
     /// too many apps are duplicating it.
     pub fn start(monitor: isize, fps: u32, cursor: bool, mut on_frame: OnFrame, on_end: Box<dyn FnOnce() + Send>) -> Result<Self, String> {

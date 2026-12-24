@@ -84,8 +84,8 @@ fn explain(kind: InputKind, e: Box<dyn Error>) -> Box<dyn Error> {
         known.push((
             E_ACCESSDENIED,
             tr!(
-                "Obs Lite no tiene acceso al micrófono: actívalo en Configuración > Privacidad y seguridad > Micrófono",
-                "Obs Lite has no access to the microphone: turn it on in Settings > Privacy & security > Microphone"
+                "Tinycorder no tiene acceso al micrófono: actívalo en Configuración > Privacidad y seguridad > Micrófono",
+                "Tinycorder has no access to the microphone: turn it on in Settings > Privacy & security > Microphone"
             ),
         ));
     }

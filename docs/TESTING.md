@@ -7,7 +7,7 @@ Run by CI on every push to `main` and every pull request that changes more than 
 a release build, `cargo deny` and `zizmor` (a security lint of the workflows). `mf::software_encoder_encodes_the_canvas` is Windows-only.
 The `mac::` tests run in a `macos` job of their own, and `cargo deny` for the macOS targets in
 `macos-deny`; neither is part of the required `all-tests` check (macOS support is experimental), and both are skipped for pull requests that change only what the macOS build does not use (Windows or Linux code, the MSI, the Flatpak, other workflows). CI also builds the MSI, validates it (ICE) and runs `installer/test.ps1`,
-which installs it for the runner's user and checks the files, the *Obs Lite* Start menu shortcut,
+which installs it for the runner's user and checks the files, the *Tinycorder* Start menu shortcut,
 that there is no desktop shortcut by default, the *Installed apps* entry and its icon, a clean
 uninstall, then an install with the desktop shortcut and an upgrade that keeps it:
 
@@ -44,7 +44,7 @@ cargo test --locked
 | `win::duplication::a_screen_refused_for_a_moment_is_tried_again` | Windows: a screen that cannot be duplicated for a moment is tried again and used; one refused for good (rotated, another graphics card) is not tried twice; and one refused all the time gives up in under 2 s. |
 | `win::duplication::pointer_shapes_are_drawn_as_windows_draws_them` | Windows only: each kind of pointer shape, drawn with GDI over known pixels, keeps, inverts, blacks out or whitens each pixel as its masks say, and a colour pointer's clear pixels keep the screen. |
 | `win::duplication::a_display_is_duplicated_with_the_pointer` | Windows only, skipped where the screen cannot be duplicated (CI, remote sessions): the main display is duplicated with the pointer drawn on it, the first picture comes at once even on a still screen, and stopping ends the thread without an error. |
-| `win::duplication::a_pointer_windows_draws_is_not_drawn_again` | Windows: from what Windows says with each picture, in the orders seen while windows were dragged, the pointer is drawn by Obs Lite except in the pictures that already have it, and a picture that may have it is not used when the pointer is not wanted. |
+| `win::duplication::a_pointer_windows_draws_is_not_drawn_again` | Windows: from what Windows says with each picture, in the orders seen while windows were dragged, the pointer is drawn by Tinycorder except in the pictures that already have it, and a picture that may have it is not used when the pointer is not wanted. |
 | `win::duplication::a_display_is_captured_without_the_pointer` | Windows only, skipped where the screen cannot be duplicated or the pointer cannot be left out: the capture used while Windows draws the pointer itself (a window being dragged) starts on the duplication's device, gives its first picture at once even on a still screen, and that picture has the screen's size and is copied as the duplication's are. |
 | `win::capture::a_window_fills_its_screen_only_alone_on_it` | Windows only, skipped where no window can show on top: a window is taken as filling its screen (so the screen is duplicated instead of it) only when its rectangle is exactly the screen's and no other window shows over it there; its own dialog and a click-through overlay over it do not count. Not when another window shows over it, even small and in a corner, nor when it reaches past the screen (into another one, or as a maximized window does), nor minimized, hidden or closed. A full-screen window flashes for a moment. |
 | `win::capture::the_main_screen_comes_first` | Windows only, skipped without a screen: the first source listed is the main screen, the one picked when no source was saved. |
@@ -95,7 +95,7 @@ cargo test --locked
 | `mac::audio::a_block_newer_than_now_counts_as_no_quiet` | macOS: a block of sound stored between reading the clock and reading when the last one came does not underflow the silence check. |
 | `mac::hotkeys::stored_combinations_become_hotkeys` | macOS: combinations as Settings stores them, Command included, become system hot keys; unknown modifiers and keys alone do not. |
 | `mac::hotkeys::a_letter_is_the_key_that_types_it_on_the_users_keyboard` | macOS: with some keys of a French and a German keyboard, a combination with Ctrl or Command is set on the key that types its letter or sign, with Shift or without; one that no key types, or with Alt alone, by its place on a US keyboard. A key that would be stored under the name of a sign another key types is not taken. |
-| `mac::sys::the_first_language_obs_lite_has_is_used` | macOS: the first of the user's preferred languages that Obs Lite has is used (Chinese by script), English if none. |
+| `mac::sys::the_first_language_tinycorder_has_is_used` | macOS: the first of the user's preferred languages that Tinycorder has is used (Chinese by script), English if none. |
 | `mac::sys::notification_text_cannot_end_the_script_string` | macOS: quotes and backslashes in a notification's text stay inside its AppleScript string. |
 | `mac::sys::the_local_time_is_a_date` | macOS: the local time is a plausible date and time. |
 | `mac::sys::each_cjk_language_has_a_system_font` | macOS: Japanese and both Chineses find a system font; other languages need none. |
@@ -119,12 +119,12 @@ cargo test --locked
 | `mp4::a_damaged_last_fragment_is_dropped` | A last fragment whose index reached the disk as zeros is left out; the fragments before it are repaired. |
 | `mp4::damage_before_the_end_leaves_the_file_as_it_was` | A damaged box, or a fragment whose data is placed past the end, with more of the recording after it: the repair fails and the file is not changed, instead of being cut at the damage. |
 | `mp4::a_box_size_that_wraps_around_ends_the_scan` | A 64-bit box size that wraps past 2^64 is taken as a box past the end, not as a jump back to the start of the file. |
-| `mp4::a_damaged_index_is_refused_without_crashing` | An initial index with an empty `mvhd` or `tkhd`, an `mdhd` with no duration, or containers nested 100 000 deep makes the repair fail instead of crashing obs-lite. |
+| `mp4::a_damaged_index_is_refused_without_crashing` | An initial index with an empty `mvhd` or `tkhd`, an `mdhd` with no duration, or containers nested 100 000 deep makes the repair fail instead of crashing tinycorder. |
 | `mp4::a_damaged_sample_count_is_refused_before_reading_the_samples` | A fragment claiming four billion samples with no data of their own is refused before any is read. |
 | `mp4::an_index_written_with_64_bit_sizes_is_read` | An index box written with a 64-bit size field is read from after its 16-byte header. |
 | `mp4::a_fragment_index_before_other_fragments_is_not_written_over` | The new index goes where the fragment index was only if that is the last box; otherwise at the end, so no fragment is written over. |
 | `mp4::the_new_index_is_on_disk_before_one_write_hides_the_old_ones` | The new index is on the disk before a single write turns the old ones and all the fragments into one box of data, and that write is on the disk before the recording is said to be saved: what is left is `ftyp`, `mdat`, `moov`. |
-| `mp4::a_conversion_an_older_version_left_halfway_is_finished` | A file that Obs Lite up to 0.9.13 left with its full index written and only some fragments' indexes made padding (a power cut) becomes a regular MP4 with that index. |
+| `mp4::a_conversion_an_older_version_left_halfway_is_finished` | A file that Tinycorder up to 0.9.13 left with its full index written and only some fragments' indexes made padding (a power cut) becomes a regular MP4 with that index. |
 | `mp4::an_index_partly_lost_in_a_power_cut_is_made_again` | A conversion stopped right after writing the new index, with part of that index's tables lost (zeros) and the first index and fragments still whole: the repair makes the index again over it from the fragments instead of keeping it, and the file plays every sample. |
 | `mp4::a_repair_stopped_halfway_leaves_out_the_cut_fragment_again` | A recording cut inside its last fragment, whose repair wrote the new index and stopped there: the next repair leaves that fragment out again and gives the same file, instead of taking the index's own bytes for the missing data. |
 | `mp4::a_recording_open_for_writing_elsewhere_is_not_repaired` | Windows only: a recording open for writing in another program (Media Foundation takes no lock) is reported as busy and not changed. |
@@ -166,7 +166,7 @@ cargo test --locked
 | `app::the_volume_slider_moves_only_when_dragged_by_its_handle` | With simulated mouse and keyboard input: a press on the rail beside the handle changes nothing, not even where the handle is drawn while held, nor does a drag started there; a drag from the handle moves it by as much as the pointer, without jumping to it; a double click goes back to 100 %; reached with Tab, the arrow keys step it on whole steps, so up and down again is exactly 100 %. |
 | `app::volume_uses_a_squared_curve` | The volume slider maps to gain as `volume²`: 100 % (0 dB) in the middle, +12 dB at the end. |
 | `app::files_are_named_after_the_local_time` | Recordings, replays and screenshots are named after the local time as `2026-01-02 03-04-05`, with zero-padded fields; the system's local time reads as a real date and time. |
-| `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Obs Lite). |
+| `app::the_webcam_is_pasted_on_a_screenshot_of_any_size` | The webcam is drawn on screenshots of any size, cut to the picture when it is 1 pixel wide or high (that crashed Tinycorder). |
 | `win::camera::rows_outside_the_buffer_are_not_read` | Windows only: a webcam picture is read only if every row, top-down or bottom-up, lies in the buffer, also when the size from the media type is larger than the buffer. |
 | `app::no_preview_pictures_for_a_window_that_is_not_shown` | No preview pictures are made while the window is minimized (Windows says so) or has not been drawn for 3 s (Wayland only stops asking for frames); a shown idle window draws once a second, so it never counts as hidden. |
 | `app::minimized_the_capture_and_desktop_audio_rest_until_needed` | Windows, skipped without a screen to capture: minimized, the preview's capture and desktop audio are closed and the microphone is not; both open again with the window, and only desktop audio for a recording, which captures by itself. A display that came back meanwhile with another handle is still the source. |
@@ -179,7 +179,7 @@ cargo test --locked
 | `i18n::every_locale_is_recognized` | The same for POSIX locales (`es_ES.UTF-8`, `zh_TW`, `es`…), as read on Linux. |
 | `i18n::every_table_translates_every_text_with_the_same_holes` | Each translation table has every text of every `tr!` in the source, with the same `{}` holes, and nothing that is no longer used. |
 | `i18n::fill_puts_the_arguments_in_order` / `i18n::a_translated_format_fills_its_holes` | A translated text with `{}` and `{:.1}` holes gets its values in order. |
-| `app::chinese_or_japanese_without_a_font_shows_in_english` | With no system font for Japanese or Chinese, obs-lite shows in English and says why; other languages need no extra font. |
+| `app::chinese_or_japanese_without_a_font_shows_in_english` | With no system font for Japanese or Chinese, tinycorder shows in English and says why; other languages need no extra font. |
 | `app::titles_have_a_font_with_or_without_the_systems` | On Windows the system's Segoe UI is found and drawn first, with Segoe UI Semibold for titles; elsewhere, or without it, titles use the bundled font. Either way the title font exists and draws the language's letters. |
 | `app::sizes_read_as_the_file_manager_shows_them` | Sizes in the status bar are 1024-based as in the file manager: MB below 1 GB, then GB, then TB from 1024 GB, with one decimal below 10 of each, so a recording of a still screen does not read 0 MB. |
 | `app::clickable_texts_show_the_pointing_hand` | The status bar's new-version link, a saved file's text and its *Show in folder* link, and *Report a bug* in Settings show the pointing hand under the pointer; a plain text such as the CPU keeps the text cursor. |
@@ -271,7 +271,7 @@ cargo test --locked
 | `linux::capture::frames_are_taken_on_the_beat` | Linux only: a frame taken a little late does not delay the next one, and after a still picture the beat starts again. |
 | `linux::tests::a_call_that_does_not_answer_is_waited_for_a_moment_only` | Linux only: a portal call made from the window is waited for a moment at most. |
 | `tray::idle_icon_is_grey_with_the_same_alpha` | The idle tray icon. |
-| `tray::the_desktop_knows_the_icon_as_the_same_one_every_start` | Linux only, skipped without a tray: read over the session bus, the tray icon's id is always `obs-lite`, its title *Obs Lite*, and idle, the hover text does not say the name twice. |
+| `tray::the_desktop_knows_the_icon_as_the_same_one_every_start` | Linux only, skipped without a tray: read over the session bus, the tray icon's id is always `tinycorder`, its title *Tinycorder*, and idle, the hover text does not say the name twice. |
 | `tray::replay_icon_keeps_color_with_half_alpha` | The tray icon while only the replay buffer runs: same colours, half the opacity. |
 | `update::versions_compare_numerically` | Only a strictly newer plain version counts as an update, part by part as numbers (0.10.0 and 1.0.0 are newer than 0.9.9). |
 | `update::release_is_read_from_the_github_response` | The version is read from the tag in GitHub's response; an error response gives nothing. |
@@ -280,7 +280,7 @@ cargo test --locked
 | `update::the_latest_installer_is_downloaded_and_checked` | Windows, ignored by default (needs the network; `cargo test the_latest_installer -- --ignored`): the latest release's installer is downloaded and matches its SHA-256; with a wrong SHA-256 it is refused and no file is left to run. |
 | `report::the_link_fills_in_the_forms_fields` | The *Report a bug* link opens the bug report form with the version, how it was installed and the system as URL values: anything but letters, digits and `-._~` is written as %XX of its UTF-8 bytes, so spaces, parentheses, commas, `+`, `&`, `=` and letters of other scripts reach the form as they are. |
 | `report::the_form_has_the_fields_and_names_every_install_kind` | The bug report form has the version, install and system fields as text fields (GitHub fills only those from a link), and its install field names every kind the app can give, this copy's included. |
-| `update::installed_copies_are_told_apart_from_portable_ones` | A copy in `%LOCALAPPDATA%\Programs\obs-lite` (in any letter case) counts as installed, so the update link offers the installer; anywhere else, a subfolder there included, counts as portable. |
+| `update::installed_copies_are_told_apart_from_portable_ones` | A copy in `%LOCALAPPDATA%\Programs\tinycorder` (in any letter case) counts as installed, so the update link offers the installer; anywhere else, a subfolder there included, counts as portable. |
 | `win::sys::a_mapped_file_reads_as_its_bytes` | Windows only: a file mapped into memory reads as its bytes, and can be deleted once unmapped; an empty or missing file is not mapped. |
 | `win::sys::a_second_start_shows_the_first_window_until_it_closes` | Windows only: a second start with the same settings (any case of the path) does not run and asks the first to show its window; once the first is closing, a start runs and the closing one is not asked; a portable copy with other settings runs beside it. |
 | `win::sys::explorer_is_started_from_the_windows_folder_with_the_path_in_quotes` | Windows only: Explorer is started by its full path in the Windows folder, and paths are given to it in quotes, so a comma in a folder name does not cut it, and with every "/" as a backslash, as Explorer opens another folder otherwise. |
@@ -363,7 +363,7 @@ which wakes at the screen's rate, also without vertical sync. Not verified by ha
 display disconnected while minimized (only its test), Windows 10, and AMD and NVIDIA graphics cards.
 
 2026-12-24, a smaller program, Windows 11, Intel UHD, 1920x1080 at 100 %, the published 1.2.0 and a
-release build of the change: `obs-lite.exe` 8,679,936 bytes before, 8,106,496 now. The main window and
+release build of the change: `tinycorder.exe` 8,679,936 bytes before, 8,106,496 now. The main window and
 the first page of Settings in Spanish, Russian and Japanese are the same pixel for pixel, but for the
 CPU figure. The icon Windows reads from the `.exe` is the same at 16, 24, 32, 48, 64, 128 and 256
 pixels. Window open with something moving on the screen, 2 runs each alternating: 97 and 102 million
@@ -408,7 +408,7 @@ made from the released bundles: 1.0.0 installed from its new bundle updated to 1
 `flatpak update`; so did 0.9.13, from its original bundle, once the new bundle of 1.0.0 was installed
 over it; the `.flatpakref` installed 1.1.0. A repository signed with another key was refused, except
 by the copy first installed from an original bundle: Flatpak leaves the signature check off there
-(`flatpak remote-modify --user --gpg-verify --gpg-import=KEY obslite-origin` turns it on, checked).
+(`flatpak remote-modify --user --gpg-verify --gpg-import=KEY tinycorder-origin` turns it on, checked).
 CI repeats the installation, the update and the refusal (`packaging/flatpak/test-repo.sh`). Not
 verified: GNOME Software, KDE Discover and Mint's Update Manager.
 
@@ -430,7 +430,7 @@ Not verified by hand: Linux and macOS (automated tests and clippy only).
 2026-12-23, Windows 11, Intel UHD with Quick Sync, 1920x1080 at 100 %, debug build. Closing while
 recording: the window's close button asked, with the recording going on; Escape closed the
 question and the recording went on; closed again from the taskbar while minimized, the window came
-back with the question; *Exit* closed Obs Lite and left a regular MP4 of 12.8 s, 766 frames,
+back with the question; *Exit* closed Tinycorder and left a regular MP4 of 12.8 s, 766 frames,
 without gaps. Not verified by hand: Linux and macOS (automated tests and clippy only), the tray's
 *Exit*, and Cmd+Q on macOS.
 
@@ -454,7 +454,7 @@ device).
 2026-12-20, Windows 11, Integrated Camera and the laptop's microphone, debug build. Plain
 errors: with *Let desktop apps access your microphone* and *... your camera* turned off in
 Settings > Privacy & security, a test that opens the default microphone and the first camera got
-"Obs Lite no tiene acceso al micrófono: actívalo en Configuración > Privacidad y seguridad >
+"Tinycorder no tiene acceso al micrófono: actívalo en Configuración > Privacidad y seguridad >
 Micrófono (0x80070005)" and the same for the camera (Spanish system); with both turned on again,
 no error. Turning the same switches off only in the registry (ConsentStore, NonPackaged) had no
 effect. Not verified by hand: an audio device or camera used by another app or unplugged, and a
@@ -530,7 +530,7 @@ comes from `statvfs`, and on macOS, since, from `statfs`).
 
 2026-12-19, Windows 11, 1920x1080 at 100 %, MSI from the Release build workflow (unsigned).
 Installer pictures: installed with the full interface, every page was checked; the welcome and
-finish pages show the dark panel with Obs Lite's icon, the other pages the white banner with the
+finish pages show the dark panel with Tinycorder's icon, the other pages the white banner with the
 icon at the right, at their exact size and without WiX's red pictures. The MSI is 3,469,312
 bytes, 53,248 less than before. The official 0.9.12 was installed back afterwards and its
 executable matched the release.
@@ -546,7 +546,7 @@ and Camera icons of the Sources list and the stop square sit on whole pixels, wi
 a left click on a source opens its options, as a right-click does, and the row stays blue while
 they are open; with the chosen window closed, the preview shows *+ Add Source*, whose menu adds a
 display; while recording, *Stop Recording* is red and the window title reads "● 00:00:06 · Obs
-Lite", "00:00:15 · Obs Lite · Paused" while paused, and "Obs Lite" again once stopped; the saved
+Lite", "00:00:15 · Tinycorder · Paused" while paused, and "Tinycorder" again once stopped; the saved
 recording shows a green check mark and a *Show in folder* link; the *Help* menu has *Check for
 updates…*, *Report a bug* and the version. The longest labels (German, Russian) fit the docks.
 Cost, main against this change, three alternating runs of each: idle with the preview on for 20
@@ -653,7 +653,7 @@ known yet. The file decodes without errors, with a keyframe every 2 s.
 | Recording from the interface's buttons, 21 s with a video playing, before the change to GPU memory | 3420×2224 at a steady 60 fps (every frame 1/60 s apart), a keyframe every 2 s, desktop audio in the file |
 | Recording from the interface at 1080p, with the MacBook Air camera and the built-in microphone | 1660×1080, every frame 1/60 s apart (0 of 362 missed), a keyframe every 2 s; the webcam bottom right from the third frame; the microphone the same on both sides (mono), set in *Settings › Audio*; decodes without errors |
 | The same at the display's 3420×2224 | 17 of 347 and 51 of 1690 frame slots missed (3–5 %): the hardware encoder falls behind while the camera and the preview run too. The old build misses about as many under that load (19 against 24 in an 8 s self-test with the interface open); with nothing else running neither misses any |
-| *Display Capture* menu, and a missing Screen Recording permission | Displays labelled in pixels (`Display 1 (3420×2224)`); without the permission, its message in the status bar and the + menu. An ad-hoc signed app counts as a new app for each build, so the permission has to be given again (`tccutil reset ScreenCapture io.github.25Dark25.ObsLite`) |
+| *Display Capture* menu, and a missing Screen Recording permission | Displays labelled in pixels (`Display 1 (3420×2224)`); without the permission, its message in the status bar and the + menu. An ad-hoc signed app counts as a new app for each build, so the permission has to be given again (`tccutil reset ScreenCapture io.github.25Dark25.Tinycorder`) |
 | *Stretch to 16:9* | Not in the source's menu on macOS |
 | **Not checked** | The microphone permission message when access is denied, hotkeys and the menu-bar menu, Application Audio Capture, macOS 14, 15 and 26, Intel Macs |
 
@@ -723,7 +723,7 @@ and so encoding on the Intel GPU, *Intel Quick Sync Video H.264 Encoder MFT*):
 | Step | Result |
 |---|---|
 | `installer/test.ps1` | All 23 checks passed (install, uninstall, desktop shortcut, upgrade 0.2.1 → 0.2.2 keeping it, clean uninstall) |
-| Installer, interactive | Welcome, *Shortcuts* (box unticked), *Ready*, *Completed*; no UAC prompt; installed to `%LOCALAPPDATA%\Programs\obs-lite`; MSI 3.1 MB. Started from the Start menu shortcut, whose icon is the obs-lite one |
+| Installer, interactive | Welcome, *Shortcuts* (box unticked), *Ready*, *Completed*; no UAC prompt; installed to `%LOCALAPPDATA%\Programs\tinycorder`; MSI 3.1 MB. Started from the Start menu shortcut, whose icon is the tinycorder one |
 | `wix msi validate` | Passes; warnings ICE69 (shortcut and executable in different components of the same feature) and ICE91 (per-user folder), expected for a per-user package |
 
 2026-10-18, release preparation for 0.3.0 (`main` plus the version bump), same machine:
@@ -745,14 +745,14 @@ VM without a GPU, so x264 in software; desktop audio through the VM's dummy outp
 | Interface flow | The app starts with the preview of the shared screen, the desktop's sharing indicator and the tray icon (red while recording); *Start/Stop Recording* saved a 7.6 s file (456 frames at 60 fps, AAC) to `~/Vídeos` |
 | Bug found and fixed | Audio was missing from files: video packet times carried GStreamer encoders' 1000-hour offset, so all audio fell before the file's start. Times are now running times (test added; it fails without the fix) |
 
-Later the same day, hotkeys and webcam, same VM; a desktop entry for `io.github._25Dark25.ObsLite`
+Later the same day, hotkeys and webcam, same VM; a desktop entry for `io.github._25Dark25.Tinycorder`
 installed in `~/.local/share/applications`, as the Flatpak will have:
 
 | Step | Result |
 |---|---|
 | Automated tests and clippy | 41 passed; clippy clean on 1.95 and stable (Linux and Windows); 38 passed on Windows |
 | Hotkeys | GNOME's *Add Keyboard Shortcuts* dialog listed the proposed combinations; `Ctrl+Alt+R` started a recording with another window focused, `Ctrl+Alt+P` paused and resumed it, `Ctrl+Alt+R` stopped it: 24.65 s file (1479 frames, AAC, 0 decode errors), pauses excluded. Without the desktop entry the portal refuses ("An app id is required") and the status bar says so |
-| Webcam | A virtual camera (`v4l2loopback` fed with a GStreamer test pattern). Before access is granted, *Video Capture Device* shows one "Camera" entry and nothing is asked; choosing it brings GNOME's *Allow Obs Lite to Use the Camera?* dialog; then the overlay shows in the preview and in an 8.45 s recording (507 frames, AAC) and the desktop's camera indicator is on. After a restart the camera comes back without asking and the menu lists it by name; choosing it by name works. Without the desktop entry GNOME asks generically ("Allow Apps…") and the camera works too |
+| Webcam | A virtual camera (`v4l2loopback` fed with a GStreamer test pattern). Before access is granted, *Video Capture Device* shows one "Camera" entry and nothing is asked; choosing it brings GNOME's *Allow Tinycorder to Use the Camera?* dialog; then the overlay shows in the preview and in an 8.45 s recording (507 frames, AAC) and the desktop's camera indicator is on. After a restart the camera comes back without asking and the menu lists it by name; choosing it by name works. Without the desktop entry GNOME asks generically ("Allow Apps…") and the camera works too |
 | Bugs found and fixed | GNOME refused the camera dialog ("Only the focused app is allowed to show a system access dialog") because the window did not carry the app id; it does now. The camera list showed each camera twice; it is deduplicated |
 
 Not verified on Linux: VA-API and NVENC encoders (no GPU in the VM), a real microphone (the VM has
@@ -776,7 +776,7 @@ its codecs-extra extension), built with `flatpak-builder` 1.4.8 and installed fr
 | Step | Result |
 |---|---|
 | Build | 3 min; the app is 11.6 MB installed, the bundle 3.6 MB; `desktop-file-validate` and `appstreamcli validate` pass; permissions as listed in the manifest |
-| Install and start | *Obs Lite* in the dock with its icon after the session reloads Flatpak's exports (only needed once, after installing Flatpak itself) |
+| Install and start | *Tinycorder* in the dock with its icon after the session reloads Flatpak's exports (only needed once, after installing Flatpak itself) |
 | Sharing dialog | Shown the first time; the next starts restored the source without it |
 | Recording | 8.7 s, 1024×768 H.264 High at 60 fps + AAC-LC, 0 decode errors, in `~/Vídeos` |
 | Hotkeys | `Ctrl+Alt+R` started and stopped a recording with another window focused |
@@ -830,7 +830,7 @@ its bundle:
 | Release workflow, run by hand on `main` (`c09b40a`) | `windows`, `flatpak` and `checksums` jobs passed; `sha256sum --check SHA256SUMS` passes for the zip, the MSI and the bundle; the CI-built bundle installs in the VM and has `LICENSE` and the Linux `THIRD-PARTY-LICENSES.html` (GStreamer included) |
 | Flatpak version | `flatpak info` shows 0.4.0; `appstreamcli validate` passes |
 | Self-test inside the Flatpak, 8 s with `replay`, tone playing | x264; 1280×720 at 60 fps, 479 frames, 0 lagged, audio −13.5 dB; replay 3.90 s; 0 decode errors |
-| After `flatpak permission-reset` | The sharing dialog names the app ("Obs Lite quiere compartir su pantalla"). The camera, configured but no longer allowed, asked while that dialog had the focus and got "cancelled"; choosing it again showed *Camera* in the menu and *Allow Obs Lite to Use the Camera?*; *Deny* showed an error, and allowing it afterwards (as the privacy settings do) brought the overlay back |
+| After `flatpak permission-reset` | The sharing dialog names the app ("Tinycorder quiere compartir su pantalla"). The camera, configured but no longer allowed, asked while that dialog had the focus and got "cancelled"; choosing it again showed *Camera* in the menu and *Allow Tinycorder to Use the Camera?*; *Deny* showed an error, and allowing it afterwards (as the privacy settings do) brought the overlay back |
 | Bug found and fixed | That error read "Portal request was cancelled"; it now says to choose the camera again or allow it in the privacy settings (#26, test added) |
 | Recording to the folder chosen earlier with *Browse* | 4.67 s, 1280×720, in `~/Descargas`, 0 decode errors |
 
@@ -855,7 +855,7 @@ the real check against GitHub found 0.4.0:
 
 | Check | Result |
 |---|---|
-| Start-up | The dialog said "Ya está disponible obs-lite 0.4.0. Tienes la 0.3.9." and the status bar showed the link |
+| Start-up | The dialog said "Ya está disponible tinycorder 0.4.0. Tienes la 0.3.9." and the status bar showed the link |
 | *Descargar* | Opened the v0.4.0 release page in the browser and closed the dialog |
 | *Cerrar* | Closed it; it came back at the next start |
 | *No recordar esta versión* | Closed it and saved `"skipped_version": "0.4.0"`; at the next start no dialog, the status-bar link still there |
@@ -888,7 +888,7 @@ recordings from the interface with desktop audio on its default device, 0.4.1 ag
 | Muted | −33.7 / −31.1 dBFS (still heard, through desktop audio) | −88.3 / −31.1 dBFS (gone) |
 
 The application's two copies in 0.4.1 arrive slightly apart, so a steady tone partly cancels
-(+2.9 dB rather than +6 dB). With `ffplay` started after obs-lite, its channel muted, the change
+(+2.9 dB rather than +6 dB). With `ffplay` started after tinycorder, its channel muted, the change
 recorded 1 kHz at −97.1 dBFS and 440 Hz at −31.1 dBFS: desktop audio switches when the recording
 starts. Not tested: a chosen output device (left as before by design).
 
@@ -910,7 +910,7 @@ tested: a recording over 4 GiB end to end (the 64-bit offsets have a unit test),
 files in video editors (none on the test machines).
 
 2026-10-25, repairing a recording cut short, from the interface: a recording started with the
-button, obs-lite killed after about 6–8 s, then started again:
+button, tinycorder killed after about 6–8 s, then started again:
 
 | | Windows (`taskkill /F`) | Linux VM (`kill -9`) |
 |---|---|---|
@@ -945,7 +945,7 @@ a counting allocator in a build made for it):
 | Recording 1080p60 | about 260–275 MB | 4.4 MB |
 | Replay buffer of 20 s | about 340 MB | up to 11 MB |
 
-Nearly all of it is the GPU driver, OpenGL, Media Foundation and Windows capture, not obs-lite's
+Nearly all of it is the GPU driver, OpenGL, Media Foundation and Windows capture, not tinycorder's
 own data. Five 8 s recordings in a row, from the interface:
 
 | | Before | After the fix |
@@ -981,7 +981,7 @@ HDR displays.
 
 2026-10-27, Linux on a laptop with Intel UHD (Raptor Lake) and RTX 4060 GPUs: Pop!_OS 24.04 with
 COSMIC on Wayland, NVIDIA driver 595.104.02, 1920×1080 at 144 Hz. The 0.5.0 Flatpak could not record:
-the VA-API and NVENC encoders take only NV12, and obs-lite gave them I420.
+the VA-API and NVENC encoders take only NV12, and tinycorder gave them I420.
 
 | Step | Result |
 |---|---|
@@ -989,7 +989,7 @@ the VA-API and NVENC encoders take only NV12, and obs-lite gave them I420.
 | Automated tests and clippy | 60 passed (one ignored) on 1.95 and stable; clippy clean on both for Linux; the new test fails with I420 (`vah264lpenc does not take I420`) |
 | Self-test 10 s 1080p60, Flatpak built from the change | `vah264enc` (Intel); 581 frames, 0 lagged, 9.68 s, H.264 High + AAC-LC, 0 decode errors |
 
-Not verified: recording with NVENC through obs-lite (VA-API comes first when both are present; only
+Not verified: recording with NVENC through tinycorder (VA-API comes first when both are present; only
 the 120-frame test above used NVENC); AMD. The system's GStreamer 1.24 `nvh264enc` (Ubuntu 24.04)
 fails with this driver ("Selected preset not supported") with either format.
 
@@ -1025,7 +1025,7 @@ GNOME and other desktops with this change.
 
 Not verified: the interface stopping the recording at once (no way to check the window from here);
 an encoder failing mid-recording on Linux (seen only with the system's GStreamer 1.24
-`vah264lpenc` on random noise, outside obs-lite); any of it on Windows.
+`vah264lpenc` on random noise, outside tinycorder); any of it on Windows.
 
 2026-10-27, fixes from a full-code audit (#53–#60), on the same laptop; Flatpak built from `main`
 with all of them:
@@ -1033,7 +1033,7 @@ with all of them:
 | Step | Result |
 |---|---|
 | Automated tests and clippy | 80 passed (one ignored) on 1.95 and stable on Linux; clippy clean on both for Linux and, cross-checked from Linux, for Windows. New tests each fail on the old code where there was one: output names, typed paths, the instance lock, settings written whole, the MP4 sync order and an interrupted conversion, the Linux language, the Flatpak folder check, the Escape and tray rules in Settings, duplicate hotkeys, the camera mode, the self-test length, and a stall in the mixer (50 ms of delay stayed before; within 10 ms after) |
-| Instance lock | With obs-lite open, `flock -n` on `instance.lock` from outside fails; after closing it succeeds |
+| Instance lock | With tinycorder open, `flock -n` on `instance.lock` from outside fails; after closing it succeeds |
 | Mixer, 440 Hz tone on the desktop, self-test 15 s | 14.67 s, no gaps (`silencedetect` −40 dB, 5 ms), energy above 2 kHz at −83 dB against −31.5 dB for the tone |
 | Camera overlay | Shows in the preview (with `on-disconnect=error`) |
 | A typed folder outside the Flatpak (`~/Documentos/prueba`) | Recording refused with the message to choose the folder with *Browse* |
@@ -1103,10 +1103,10 @@ windows, dropping those with a crash of COSMIC's portal:
 
 | | Idle (preview + audio) | Recording |
 |---|---|---|
-| obs-lite | 3.4–3.6 % of a core (0.21–0.22 % of 16 threads), 115 MB, 4 windows | 11.0–11.2 % (0.69–0.70 %), 214–227 MB, 7 windows (2 dropped) |
+| tinycorder | 3.4–3.6 % of a core (0.21–0.22 % of 16 threads), 115 MB, 4 windows | 11.0–11.2 % (0.69–0.70 %), 214–227 MB, 7 windows (2 dropped) |
 | OBS Studio 33.0 | 5.0–5.3 %, 279 MB, 4 windows | 8.7–9.0 % (0.54–0.56 %), 293–294 MB, 6 windows |
 
-The recording obs-lite made from the interface: 2 min 41 s, 1920×1080, 60 fps, 9663 frames, 0
+The recording tinycorder made from the interface: 2 min 41 s, 1920×1080, 60 fps, 9663 frames, 0
 decode errors.
 
 2026-10-29, pausing a recording without pausing the replay buffer (audit finding 12), same laptop,
@@ -1209,8 +1209,8 @@ while the screen-sharing dialog is open (only built and tested in CI).
 
 | Automated tests and clippy | 120 passed (two ignored) on Windows; clippy clean on stable. Each new test fails with its fix turned off |
 
-Not verified: two Obs Lite windows saving at the same moment (each now writes its own temporary
-file); plugging a device in while Obs Lite runs and pressing OK in Settings.
+Not verified: two Tinycorder windows saving at the same moment (each now writes its own temporary
+file); plugging a device in while Tinycorder runs and pressing OK in Settings.
 
 2026-11-22, opening links and folders, Windows 11 (same PC as release 0.8.0):
 
@@ -1276,7 +1276,7 @@ sending padded or offset frames, an encoder that does not drain, two quick hotke
 
 Checked by hand afterwards with the release build and the built-in camera: the webcam dragged and
 resized on the preview, the same place and size in a recording and a screenshot, and kept after
-closing and opening Obs Lite.
+closing and opening Tinycorder.
 
 2026-11-23, each source's options on a right click, Windows 11 (same PC as release 0.8.0):
 
@@ -1312,7 +1312,7 @@ encoding on its Intel GPU (Quick Sync):
 | Automated tests and clippy | 136 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
 
 Checked by hand with this release's changes: *Update now* from a build labelled 0.8.99 installed
-with its own MSI, which installed the 0.9.0 release's package and opened Obs Lite again with no
+with its own MSI, which installed the 0.9.0 release's package and opened Tinycorder again with no
 notice; the website opened with `?file=zip` and `?file=msi`. Not verified for this release: Linux
 outside CI (nothing changes there; the Flatpak is built and validated in CI).
 
@@ -1327,7 +1327,7 @@ encoding on its Intel GPU (Quick Sync):
 | Automated tests and clippy | 138 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
 
 Checked by hand with this release's changes: *File › Export Settings* in a portable copy, saved as
-`settings.json` next to `obs-lite.exe`; that copy then kept a changed setting after a restart, and
+`settings.json` next to `tinycorder.exe`; that copy then kept a changed setting after a restart, and
 the settings in `%APPDATA%` were left as they were. Not verified for this release: the Portuguese
 interface on screen, and Linux outside CI (the Flatpak is built and validated there).
 
@@ -1343,7 +1343,7 @@ encoding on its Intel GPU (Quick Sync):
 
 Checked by hand with this release's changes: *Download* in the new-version notice of a build
 labelled 0.9.1 opened the website in the default browser (Firefox) instead of the Documents folder.
-Not verified for this release: Linux outside CI (ashpd 0.14.3 changes nothing Obs Lite uses; the
+Not verified for this release: Linux outside CI (ashpd 0.14.3 changes nothing Tinycorder uses; the
 Flatpak is built and validated in CI).
 
 2026-12-04, release 0.9.4, Windows 11 (the release build of that branch), same PC as release 0.9.3,
@@ -1357,7 +1357,7 @@ encoding on its Intel GPU (Quick Sync):
 | Automated tests and clippy | 139 passed (three ignored) on Windows; clippy clean on stable; CI green on Windows and Linux |
 
 Checked by hand with this release's changes: with *Show notifications* on, saved files showed a
-Windows notification headed *Obs Lite* (on the build of #137). The tray icon was grey when idle, half transparent with only the replay buffer running, in
+Windows notification headed *Tinycorder* (on the build of #137). The tray icon was grey when idle, half transparent with only the replay buffer running, in
 full colour while recording, and half transparent again once that recording stopped while the
 replay buffer went on. Not verified for this release: notifications and the tray icon on Linux
 outside CI (the Flatpak is built and validated there), and Windows 10.
@@ -1370,15 +1370,15 @@ full-screen game was a small OpenGL program that goes full screen the way Minecr
 | Check | Result |
 |---|---|
 | Self-test 5 s with that program in full screen | `main` (Windows Graphics Capture): 44 frames captured in 5 s, the picture frozen. This change: 294 frames (59 a second), 0 lagged |
-| Self-test 6 s, desktop, `preview` and `shot` | 356 frames, 0 lagged; 29 preview pictures; the screenshot has the mouse pointer, drawn by Obs Lite as duplication leaves it out |
-| *Hide from capture* | On: the Obs Lite window is not in a recording of the screen. Off: it is, with its own preview in it |
+| Self-test 6 s, desktop, `preview` and `shot` | 356 frames, 0 lagged; 29 preview pictures; the screenshot has the mouse pointer, drawn by Tinycorder as duplication leaves it out |
+| *Hide from capture* | On: the Tinycorder window is not in a recording of the screen. Off: it is, with its own preview in it |
 | CPU, self-test 8 s 1080p60 with `preview`, 3 runs each alternating with `main` | 1.56–1.72 s of CPU against 1.27–1.95 s: the same within run-to-run noise |
 | CPU with the window open on the screen preview, 30 s, 3 runs each alternating with `main` | 0.20–0.23 % against 0.24–0.28 % of 16 threads (duplication is asked for at most 5 pictures a second for the preview); working set 151–158 MB against 153–159 MB |
 | Window Capture following a new window | A window "FollowTest" closed and another with the same title opened half a second later (as a game switching to full screen does): the preview went on with the new window. Not by hand: the same search after a recording of such a window stops (`app::saved_message_survives_a_source_that_is_gone` covers the waiting and the message) |
 | Executable | 7,777,280 bytes against 7,753,216 for `main` (+24 KB) |
 
 Not verified: Windows 10 itself (the reporter's system; OBS Studio's Display Capture uses the same
-duplication there by default), the real Minecraft, a rotated screen and a laptop running Obs Lite on
+duplication there by default), the real Minecraft, a rotated screen and a laptop running Tinycorder on
 its second GPU (both fall back to Windows Graphics Capture, as before), and a window closed and
 reopened by a real game.
 
@@ -1441,7 +1441,7 @@ Linux outside CI (unchanged in this release; the Flatpak is built and validated 
 2026-12-05, fewer wake-ups (desktop sound checked every 20 ms after 50 ms without a packet, the
 window drawn 4 times a second while recording with silent meters), Windows 11 on the same PC as
 release 0.9.6 (its screen on the Intel GPU, Quick Sync). Release builds of `main` and the change,
-CPU of the obs-lite process only, from 8 s after start for 17 s, 3 runs each alternating, desktop
+CPU of the tinycorder process only, from 8 s after start for 17 s, 3 runs each alternating, desktop
 sound on and nothing playing:
 
 | Scenario | `main`, % of one core | The change | Where |
@@ -1492,7 +1492,7 @@ alternating:
 | The change, every 10 ms | 13.8 / 13.5 / 14.4 (13.9) | 0.6 % |
 
 Recording 1080p60 from the window (*Ctrl+Alt+R*) with a square changing colour every frame on
-screen, 3 runs each alternating, CPU of the obs-lite process: 0.9.6 21.69 / 24.78 / 24.06 (23.51) %
+screen, 3 runs each alternating, CPU of the tinycorder process: 0.9.6 21.69 / 24.78 / 24.06 (23.51) %
 of one core, the change 22.69 / 22.21 / 21.36 (22.09) %; the window's thread 2.35 / 2.52 / 2.61
 against 0.99 / 0.72 / 0.45. Private memory the same (275–276 MB). The executable is the same size
 as `main`'s. `cargo test` (145 passed) and clippy clean.
@@ -1515,7 +1515,7 @@ through the real tray icon (in the hidden icons):
 | *Stop recording* from the menu | The file is finished; a recording started and stopped from the menu had every frame (6 s at 60 fps) |
 | *Take screenshot* from the menu | PNG saved in the output folder |
 | Left click on the icon with the window minimized | The window comes back |
-| *Exit* from the menu | Obs Lite exits |
+| *Exit* from the menu | Tinycorder exits |
 | CPU cycles with the window open and the preview on, 20 s, 3 runs each against `main` | The same within run-to-run noise (the window's thread 13.5 million cycles a second in both) |
 | Executable | 7,853,568 bytes against 7,855,616 (2 KB smaller) |
 
@@ -1525,9 +1525,9 @@ change:
 | Check | Result |
 |---|---|
 | Main window and *Settings* (General, Output) in German, screenshots side by side | The same to the eye |
-| The same in Japanese | The same layout; Japanese text now sits on the same line as Latin text next to it (with `main` it sat a few pixels higher, e.g. "画面キャプチャに Obs Lite を映さない") |
+| The same in Japanese | The same layout; Japanese text now sits on the same line as Latin text next to it (with `main` it sat a few pixels higher, e.g. "画面キャプチャに Tinycorder を映さない") |
 | A path put on the clipboard by another program, then *Ctrl+A* and *Ctrl+V* in *Settings › Output › Recording Path*; then *Ctrl+A* and *Ctrl+C* | Pasted; the clipboard then held the field's path |
-| CPU of the obs-lite process, 3 runs each alternating, % of one core: window open, preview on, still screen | `main` 3.16 / 3.80 / 3.43 (3.46), the change 4.52 / 3.35 / 3.61 (3.83) |
+| CPU of the tinycorder process, 3 runs each alternating, % of one core: window open, preview on, still screen | `main` 3.16 / 3.80 / 3.43 (3.46), the change 4.52 / 3.35 / 3.61 (3.83) |
 | The same with a square changing colour every frame on screen | `main` 4.16 / 3.81 / 4.16 (4.04), the change 3.62 / 3.07 / 3.07 (3.25) |
 | Recording 1080p60 from the window (*Ctrl+Alt+R*), the same square | `main` 21.58 / 15.15 / 20.88 (19.20), the change 14.83 / 19.19 / 20.27 (18.10) |
 | CPU cycles, window open, preview on, 20 s, 3 runs each | `main` 94.7 million a second, the change 91.2: the same within run-to-run noise |
@@ -1655,15 +1655,15 @@ decimal places, and none had a black interval at the detection threshold. A gene
 freeze detector flagged three clips. Tracking the moving circle in those decoded clips
 found a longest stationary span of 50 ms in each.
 
-2026-12-06, file pickers owned by the Obs Lite window (#204), checked by the contributor on Windows
+2026-12-06, file pickers owned by the Tinycorder window (#204), checked by the contributor on Windows
 11. Open **Settings → Output → Browse** and **File → Export Settings**. Switch away and back while
-each dialog is open. The dialog should stay above Obs Lite whenever Obs Lite is active. Close the
+each dialog is open. The dialog should stay above Tinycorder whenever Tinycorder is active. Close the
 picker once with Cancel and once by selecting a local folder with spaces or accented characters.
-Check that focus returns to Obs Lite and that only the selection updates the draft.
+Check that focus returns to Tinycorder and that only the selection updates the draft.
 
 An optimized diagnostic build alternated the owner handle off and on for four folder-picker runs per
 mode. With no owner, the main window stayed enabled while the picker blocked its UI. With the owner
-set, the picker belonged to Obs Lite and Windows disabled the main window until dismissal.
+set, the picker belonged to Tinycorder and Windows disabled the main window until dismissal.
 Cancelling to the first app redraw took 350–380 ms without the owner and 112–119 ms with it. Time to
 first visibility overlapped (262–313 ms and 278–296 ms, respectively). The export dialog also took
 ownership and re-enabled the app on Cancel. The owned picker returned a selection from a test folder
@@ -1745,10 +1745,10 @@ F13 and Take Screenshot on F14, keys sent with `keybd_event`:
 
 | Check | Result |
 |---|---|
-| F13 pressed with another window in front | Recording started; 0.6 s later a window of class `ObsLiteFlash` was shown with display affinity 17 (`WDA_EXCLUDEFROMCAPTURE`); 2.4 s later it was gone |
+| F13 pressed with another window in front | Recording started; 0.6 s later a window of class `TinycorderFlash` was shown with display affinity 17 (`WDA_EXCLUDEFROMCAPTURE`); 2.4 s later it was gone |
 | A screen copy (GDI) and the app's own screenshot through Display Capture, 0.6 s after F13 | No trace of the notice: none of its red dot's pixels at the top centre |
 | The same with a test build that leaves the notice capturable | The notice in both, at the top centre: a rounded dark box with a red dot and "Recording started" (51 red pixels) |
-| With a recording running and Start / Stop Replay Buffer on F15, F15 pressed twice in a row, five times | 0.4 s later each time exactly one `ObsLiteFlash` window, the newer notice; gone 2.6 s later |
+| With a recording running and Start / Stop Replay Buffer on F15, F15 pressed twice in a row, five times | 0.4 s later each time exactly one `TinycorderFlash` window, the newer notice; gone 2.6 s later |
 | Executable | 8,327,168 bytes (`main`: 8,320,000) |
 | Automated tests and clippy | 185 passed (four ignored) on Windows; clippy clean |
 
@@ -1819,10 +1819,10 @@ rest of the screen:
 
 | Check | Result |
 |---|---|
-| Pictures and window passes a second, from a build that logs them, preview at 5 fps | `main`: 5 desktop frames a second, all 5 the same as the picture before, and 5 window passes a second. With Obs Lite under the grey window too: 0 frames and 1 pass a second. So each pass of our own window (hidden from capture) made the desktop present a frame, which made the next picture and the next pass |
+| Pictures and window passes a second, from a build that logs them, preview at 5 fps | `main`: 5 desktop frames a second, all 5 the same as the picture before, and 5 window passes a second. With Tinycorder under the grey window too: 0 frames and 1 pass a second. So each pass of our own window (hidden from capture) made the desktop present a frame, which made the next picture and the next pass |
 | CPU, 15 s, 3 runs each alternating with `main`, preview at 5 fps | In % of one core: `main` 3.02 / 3.96 / 3.96 (3.65), this change 0.10 / 0.62 / 0.73 (0.48) |
 | The same at 30 fps | `main` 23.65 / 23.23 / 22.40 (23.1), this change 2.71 / 1.67 / 3.33 (2.57) |
-| The preview with the grey window changing between red and blue every 2 s, Obs Lite not hidden from capture, 4 screenshots 1 s apart | The preview follows each change |
+| The preview with the grey window changing between red and blue every 2 s, Tinycorder not hidden from capture, 4 screenshots 1 s apart | The preview follows each change |
 | Self-test 6 s with `preview`, 2 runs each alternating with `main` | 258 and 324 frames encoded, 22 and 27 preview pictures, 0 lagged (`main` 325 and 325, 27 and 28, 0 lagged); the counts follow what moved on the screen |
 | Unit test | A picture the same as the last one, at the same size, is not stored again and asks for no pass; a changed pixel or another size is a new picture |
 | Executable | 8,346,112 bytes (`main`: 8,345,600) |
@@ -1964,7 +1964,7 @@ CPU than those. Not verified: Linux, which uses the same code in the window.
 
 2026-12-11, no preview pictures while another window hides the whole window, Windows 11, the same
 PC, release builds, a portable copy with no webcam and no audio, Display Capture, preview at 5 fps.
-The screen was covered by a topmost window changing colour every 15 ms, the Obs Lite window under it
+The screen was covered by a topmost window changing colour every 15 ms, the Tinycorder window under it
 (covered), then put above it (shown), then put back under it:
 
 | Check | Result |
@@ -2072,7 +2072,7 @@ CPU cycles a second (millions):
 | Window covered by another window, still screen | Process: `main` 192.3 / 185.7 / 183.4, this change 36.6 / 28.1 / 32.0. The window's thread: `main` 92–99, this change 3–5. Private memory 82.8–83.2 MB against 77.2–78.2 MB |
 | Window in view, still screen, microphone with push-to-talk waiting (its meter shows nothing) | Process: `main` 201.8 / 180.5 / 193.4, this change 42.3 / 55.8 / 50.8 |
 | Window in view, still screen, microphone without push-to-talk | Process: `main` 284.4 / 270.0 / 259.5, this change 216.8 / 225.5 / 206.1; the window's thread 95–104 against 67–77 (no second pass for each wake) |
-| Recording 1080p60 above a window changing colour every 15 ms, Obs Lite covered, microphone without push-to-talk, 2 runs | Process: `main` 600.1 / 648.2, this change 530.3 / 552.7; the window's thread 72–79 against 4–5. MP4s of 4.6 to 4.8 MB |
+| Recording 1080p60 above a window changing colour every 15 ms, Tinycorder covered, microphone without push-to-talk, 2 runs | Process: `main` 600.1 / 648.2, this change 530.3 / 552.7; the window's thread 72–79 against 4–5. MP4s of 4.6 to 4.8 MB |
 | Covered 12 s, shown 12 s, covered again 12 s | 33.8, 238.1 and 37.1: the meters start again when the window shows |
 | Screenshots with a quiet tone playing and the microphone on | The desktop meter shows the tone at about −34 dB and the microphone's its noise and peak mark, as before |
 | Automated tests and clippy | 217 passed (five ignored) on Windows; clippy clean |
@@ -2104,7 +2104,7 @@ change, portable copies, Display Capture, preview at 5 fps, no audio, alternatin
 | Idle with the preview off | `main` 76.9 MB, this change 64.6 MB |
 | CPU recording a moving screen, 15 s, 3 runs each (millions of cycles a second) | `main` 501 / 435 / 477, this change 493 / 467 / 483: the same within the noise |
 | Five hotkey screenshots of a white screen, the pointer moved between them | 1920×1080 each, with the pointer drawn where it was (the same dark pixels as `main`) and nothing else |
-| Size of `obs-lite.exe` | 512 bytes more |
+| Size of `tinycorder.exe` | 512 bytes more |
 | Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
 
 Not verified: a 4K screen (the copy saved there is 33 MB), and a graphics card with its own
@@ -2120,7 +2120,7 @@ of `main` and of the change, portable copies, Display Capture, preview at 5 fps,
 | Private memory recording 1080p60 for 20 s, no audio, 3 runs each | `main` 261.0 / 261.2 / 262.2 MB, this change 237.0 / 236.5 / 236.3 MB |
 | The same with the microphone and desktop audio | `main` 273.4 MB, this change 247.6 MB |
 | CPU recording a moving screen, 15 s, 3 runs each (millions of cycles a second) | `main` 450 / 453 / 499, this change 454 / 462 / 487: the same within the noise |
-| Size of `obs-lite.exe` | 1 KB more |
+| Size of `tinycorder.exe` | 1 KB more |
 | Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
 
 Not verified: NVIDIA and AMD hardware encoders (here the screen is on the Intel card, so its
@@ -2136,7 +2136,7 @@ Display Capture, preview at 5 fps, English, alternating:
 | Private memory idle, 15 s after start, 3 runs each | `main` 93.6 / 93.2 / 93.5 MB, this change 92.3 / 92.0 / 92.3 MB; the memory our code allocates 4.2 against 2.7 MB |
 | Japanese, 2 runs each (a temporary build with the same limit) | `main` 106.6 / 106.8 MB, the limit 105.8 / 105.4 MB |
 | Screenshot of the whole window, `main` against this change | The same pixels except the CPU figure in the status bar (0.2 % against 0.0 %) |
-| Size of `obs-lite.exe` | The same |
+| Size of `tinycorder.exe` | The same |
 | Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
 
 The preview is no longer asked wider than 4096 pixels (only reached with the window maximized on
@@ -2153,7 +2153,7 @@ Capture, preview at 5 fps, alternating, 2 runs each; private memory idle, 15 s a
 | Traditional Chinese (Microsoft JhengHei) | `main` 113.5 / 113.6 MB, this change 93.3 / 93.6 MB |
 | English (no extra font), 1 run each | `main` 93.4 MB, this change 93.7 MB |
 | Screenshot of the whole window in Japanese, `main` against this change | The same pixels except the CPU figure in the status bar |
-| Size of `obs-lite.exe` | The same |
+| Size of `tinycorder.exe` | The same |
 | Automated tests and clippy | 220 passed (five ignored) on Windows; clippy clean |
 
 Not changed: Linux and macOS still read the font file into memory.
@@ -2170,9 +2170,9 @@ screen where noted:
 | Private memory recording 1080p60 for 20 s, no audio, 3 runs each, alternating | `main` 270.8 / 270.6 / 270.5 MB, this change 268.9 / 267.4 / 268.8 MB; files 7.6 to 7.9 MB both |
 | CPU recording a moving screen, 15 s, 3 runs each (millions of cycles a second) | `main` 473 / 504 / 472, this change 507 / 475 / 464: the same within the noise |
 | A recording of 12 s and a replay of 20 s with desktop audio (a tone playing) and a moving screen, Quick Sync, decoded by Media Foundation | Recording: 723 frames over 12.03 s and 11.95 s of sound; replay: 1247 frames over 20.77 s and 20.69 s of sound; no errors, no frame out of order. Explorer shows their length and size |
-| Obs Lite killed 9 s into a recording, then started again | The file was repaired at the start into a regular MP4 (no fragments left), which decodes to 510 frames over 8.48 s and 8.43 s of sound |
+| Tinycorder killed 9 s into a recording, then started again | The file was repaired at the start into a regular MP4 (no fragments left), which decodes to 510 frames over 8.48 s and 8.43 s of sound |
 | `--selftest 6 test.mp4 replay` | 257 frames encoded, 257 in `test.mp4` and 256 in `test-replay.mp4`, each with its sound, decoded without errors |
-| Size of `obs-lite.exe` | 22 KB more |
+| Size of `tinycorder.exe` | 22 KB more |
 | Automated tests and clippy | 229 passed (five ignored) on Windows; clippy clean |
 
 Not verified: NVIDIA and AMD hardware encoders (their output goes through the same conversion,
@@ -2193,7 +2193,7 @@ Capture 1920×1080 at 60 fps, High quality, preview at 5 fps, alternating:
 | A still screen of text, stripes and red and blue blocks recorded 6 s by each, frame 120 of each file decoded with Media Foundation and compared | Luma the same in every pixel; chroma at most 3 apart (mean 0.006); zoomed crops of the text and of a red edge look the same |
 | A 6 s recording and a 20 s replay saved with this change, every frame decoded with Media Foundation | 592 and 1194 frames, 1920×1080, none out of order, no errors |
 | Unit tests | The shaders' output read back equals a Rust reference to the byte on the software device (WARP) and on the graphics card; against the video processor, on random pixels, every value at most 1 apart; the built-in shader bytes are checked against the source compiled again |
-| Size of `obs-lite.exe` | 8,390,656 bytes (`main`: 8,381,952) |
+| Size of `tinycorder.exe` | 8,390,656 bytes (`main`: 8,381,952) |
 | Automated tests and clippy | 237 passed (five ignored) on Windows; clippy clean |
 
 Chroma is taken as Intel's video processor takes it (the left column of each pair, the two rows
@@ -2226,7 +2226,7 @@ macOS outside CI (the install script is run twice in CI on a macOS runner; the a
 tested by a contributor on macOS 27), a hand test of this build by the owner, and *Update now* from
 0.9.10 to 0.9.11 (only possible once 0.9.11 is published).
 
-2026-12-14, Obs Lite 0.9.11 against OBS Studio 33.0.3 on Windows 11, the same laptop (Intel Core
+2026-12-14, Tinycorder 0.9.11 against OBS Studio 33.0.3 on Windows 11, the same laptop (Intel Core
 i7-13620H; the screen, 1920×1080 at 144 Hz, on the Intel UHD Graphics; RTX 4060), for the README
 and the website. The published 0.9.11 portable zip with default settings (preview at 5 fps,
 desktop audio on, Medium quality, 60 fps); the OBS Studio 33.0.3 portable zip with a profile and
@@ -2238,9 +2238,9 @@ Quick Sync encoder did not start (`MFX_ERR_NOT_FOUND`, with the new and the old 
 VBR or CBR, normal or ultra-low latency), and on the RTX 4060 with DXGI capture the picture was
 black. Each run: a window changing colour every 15 ms or a still red window over the screen, the
 app's window on top, 3 runs each alternating; private memory at the end and CPU time of all of the
-app's processes over 15 s (only `obs64.exe` and `obs-lite.exe` ran; no browser or muxer process).
+app's processes over 15 s (only `obs64.exe` and `tinycorder.exe` ran; no browser or muxer process).
 
-| Check | Obs Lite 0.9.11 | OBS Studio 33.0.3 |
+| Check | Tinycorder 0.9.11 | OBS Studio 33.0.3 |
 |---|---|---|
 | Idle with the preview, still screen: CPU (% of one core) / private memory | 1.35 / 1.56 / 3.23 %, 78 MB | 13.65 / 20.21 / 19.17 %, 238–241 MB |
 | Idle with the preview, changing window | 3.02 / 2.81 / 3.65 %, 89 MB | 15.21 / 17.40 / 14.38 %, 238–239 MB |
@@ -2249,7 +2249,7 @@ app's processes over 15 s (only `obs64.exe` and `obs-lite.exe` ran; no browser o
 | Download | MSI 3,502,080 bytes | installer 193,809,816 bytes (portable zip 235,774,237) |
 | On disk | 8,738,126 bytes (what the MSI installs: the exe and two licence files) | 616,829,610 bytes (the portable zip unpacked, 2,404 files) |
 
-Obs Lite's memory while recording, sampled every 2 s from 2 s to 28 s into a recording: 191, then
+Tinycorder's memory while recording, sampled every 2 s from 2 s to 28 s into a recording: 191, then
 180 MB to the end without its window set on top; 197–198 MB with it set on top above the changing window
 (the preview drawn). The published 0.9.10 and 0.9.11 portable copies, the same settings, recording
 above the changing window, 2 runs each alternating, without the window set on top: 0.9.10 249.9 /
@@ -2414,7 +2414,7 @@ draws the pointer into the duplicated picture and says that there is no separate
 
 | Step | Result |
 |---|---|
-| Before, *Capture Cursor* on, picture taken during the drag | Two pointers a few pixels apart: the one Windows drew and the one Obs Lite drew |
+| Before, *Capture Cursor* on, picture taken during the drag | Two pointers a few pixels apart: the one Windows drew and the one Tinycorder drew |
 | Now, *Capture Cursor* off, 9 pictures during the drag and one after it | No pointer in any, and the window whole in all of them. The first of them came about 50 ms after the button was pressed |
 | Every picture of 12 drags at 120 fps, *Capture Cursor* off, looked at for the pointer's dark pixels | None of 793 had it, before, during or after a drag |
 | The same in 75 drags, *Capture Cursor* on | One pointer in 5,847 of 5,851, and none in 4 just after the button was released, where nothing tells whether Windows had drawn it. Since then it is drawn there too, over itself or at most a movement of the mouse away: seen in the automated test, not measured again |

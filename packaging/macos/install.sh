@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds Obs Lite from its source code and installs it in Applications, on macOS 14 or later:
+# Builds Tinycorder from its source code and installs it in Applications, on macOS 14 or later:
 #
-#   curl -fsSL https://raw.githubusercontent.com/25Dark25/ObsLite/main/packaging/macos/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/25Dark25/Tinycorder/main/packaging/macos/install.sh | sh
 #
 # Run the same command again to update. What the build needs is installed when it is missing: the
 # Xcode Command Line Tools (macOS asks first) and Rust, with rustup. The latest release is built
@@ -12,14 +12,14 @@
 # Screen Recording, Camera and Microphone permissions. The old ones are cleared first, as macOS
 # would otherwise show them as given while refusing them.
 #
-#   OBSLITE_VERSION=v1.0.0    builds that release instead of the latest one; "main" builds the
+#   TINYCORDER_VERSION=v1.0.0    builds that release instead of the latest one; "main" builds the
 #                             development version
-#   OBSLITE_SOURCE=folder     builds a source folder already on disk instead of downloading one
+#   TINYCORDER_SOURCE=folder     builds a source folder already on disk instead of downloading one
 set -eu
 
-repo=https://github.com/25Dark25/ObsLite
-bundle_id=io.github.25Dark25.ObsLite
-app_name="Obs Lite.app"
+repo=https://github.com/25Dark25/Tinycorder
+bundle_id=io.github.25Dark25.Tinycorder
+app_name="Tinycorder.app"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -28,18 +28,18 @@ check_mac() {
     [ "$(uname -s)" = Darwin ] || die "this script is for macOS."
     [ "$(id -u)" -ne 0 ] || die "run it as yourself, without sudo."
     os=$(sw_vers -productVersion)
-    [ "${os%%.*}" -ge 14 ] || die "Obs Lite needs macOS 14 or later; this Mac has $os."
+    [ "${os%%.*}" -ge 14 ] || die "Tinycorder needs macOS 14 or later; this Mac has $os."
     free_kb=$(df -k "$HOME" | awk 'NR == 2 { print $4 }')
     [ "$free_kb" -ge 3000000 ] || die "the build needs about 3 GB of free disk space."
 }
 
 get_source() {
-    if [ -n "${OBSLITE_SOURCE:-}" ]; then
-        src=$(CDPATH='' cd -- "$OBSLITE_SOURCE" && pwd)
-        say "Building Obs Lite from $src."
+    if [ -n "${TINYCORDER_SOURCE:-}" ]; then
+        src=$(CDPATH='' cd -- "$TINYCORDER_SOURCE" && pwd)
+        say "Building Tinycorder from $src."
         return
     fi
-    version=${OBSLITE_VERSION:-}
+    version=${TINYCORDER_VERSION:-}
     if [ -z "$version" ]; then
         # The release page's redirect names the latest release, without GitHub's API limit.
         url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repo/releases/latest") || die "could not reach GitHub."
@@ -50,11 +50,11 @@ get_source() {
         main) archive="$repo/archive/refs/heads/main.tar.gz" ;;
         *) archive="$repo/archive/refs/tags/$version.tar.gz" ;;
     esac
-    say "Downloading Obs Lite $version..."
+    say "Downloading Tinycorder $version..."
     curl -fsSL -o "$tmp/source.tar.gz" "$archive" || die "could not download $archive."
     tar -xzf "$tmp/source.tar.gz" -C "$tmp"
-    for dir in "$tmp"/ObsLite-*; do src=$dir; done
-    [ -f "$src/packaging/macos/bundle.sh" ] || die "Obs Lite $version has no macOS version yet. To build the development version, run: curl -fsSL https://raw.githubusercontent.com/25Dark25/ObsLite/main/packaging/macos/install.sh | OBSLITE_VERSION=main sh"
+    for dir in "$tmp"/Tinycorder-*; do src=$dir; done
+    [ -f "$src/packaging/macos/bundle.sh" ] || die "Tinycorder $version has no macOS version yet. To build the development version, run: curl -fsSL https://raw.githubusercontent.com/25Dark25/Tinycorder/main/packaging/macos/install.sh | TINYCORDER_VERSION=main sh"
 }
 
 # Only `xcode-select -p` may be asked first: the clang and xcrun stand-ins open the installer's
@@ -104,11 +104,11 @@ get_rust() {
         curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/rustup-init.sh" https://sh.rustup.rs || die "could not download rustup."
         sh "$tmp/rustup-init.sh" -y --profile minimal --default-toolchain stable </dev/null
     fi
-    rust_is_new_enough || die "Obs Lite needs Rust $need or later; $(rustc -V) is installed. Update it, or uninstall it and run this again."
+    rust_is_new_enough || die "Tinycorder needs Rust $need or later; $(rustc -V) is installed. Update it, or uninstall it and run this again."
 }
 
 build() {
-    say "Building Obs Lite: this takes about 5 to 15 minutes."
+    say "Building Tinycorder: this takes about 5 to 15 minutes."
     unset CARGO_TARGET_DIR
     # Builds the app and signs it ad hoc.
     sh "$src/packaging/macos/bundle.sh" </dev/null >/dev/null
@@ -123,7 +123,7 @@ requirement() {
 }
 
 running() {
-    pgrep -x -U "$(id -u)" obs-lite >/dev/null 2>&1
+    pgrep -x -U "$(id -u)" tinycorder >/dev/null 2>&1
 }
 
 install_app() {
@@ -134,12 +134,12 @@ install_app() {
         mkdir -p "$dest"
     fi
     if running; then
-        say "Closing Obs Lite..."
-        osascript -e 'tell application "Obs Lite" to quit' >/dev/null 2>&1 || true
+        say "Closing Tinycorder..."
+        osascript -e 'tell application "Tinycorder" to quit' >/dev/null 2>&1 || true
         tries=0
         while running; do
             tries=$((tries + 1))
-            [ "$tries" -le 60 ] || die "Obs Lite is still open. Close it and run this again."
+            [ "$tries" -le 60 ] || die "Tinycorder is still open. Close it and run this again."
             sleep 1
         done
     fi
@@ -153,7 +153,7 @@ install_app() {
         for service in ScreenCapture Camera Microphone; do
             tccutil reset "$service" "$bundle_id" >/dev/null 2>&1 || true
         done
-        say "As after every update, macOS asks again for the permissions Obs Lite had."
+        say "As after every update, macOS asks again for the permissions Tinycorder had."
     fi
 }
 
@@ -168,8 +168,8 @@ main() {
     build
     install_app
     say ""
-    say "Obs Lite is installed in $dest. To update it, run the same command again."
-    say "When it first records, macOS asks for Screen Recording permission (System Settings > Privacy & Security), then wants Obs Lite opened again."
+    say "Tinycorder is installed in $dest. To update it, run the same command again."
+    say "When it first records, macOS asks for Screen Recording permission (System Settings > Privacy & Security), then wants Tinycorder opened again."
     # Not from CI or any other run without a terminal.
     if (: </dev/tty) 2>/dev/null; then
         open "$dest/$app_name"
