@@ -354,8 +354,8 @@ of the interface.
   the recording), which apps can't remove; not while the window fills its screen (a game in full
   screen), nor with Display Capture.
 - While the Windows session is locked, Windows delivers no new frames.
-- A PC without a GPU driver (for example a virtual machine without graphics acceleration) cannot
-  record: colour conversion needs the GPU's video processor.
+- On a PC without a GPU driver (for example a virtual machine without graphics acceleration) the CPU
+  does all the work, and a slow one may lose frames. A lower *Resolution* or *FPS* helps.
 - Push-to-talk can also be Ctrl, Alt, Shift or Caps Lock alone; while it is, Tinycorder is told of
   every key press (it looks only at that key), as Windows has no other way to watch a key alone.
   The key still does what it does in Windows: Caps Lock turns capitals on and off, Alt let go by

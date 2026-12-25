@@ -181,7 +181,7 @@ impl Processor {
 
 /// Converts the BGRA canvas into NV12 textures at the output size, on the GPU: with our own
 /// shaders where the size stays the same (see `nv12`), else with the video processor, which also
-/// scales. A texture is made the first time its slot is used: while the encoder keeps up only a
+/// scales, or with our shaders again if the driver has none that works. A texture is made the first time its slot is used: while the encoder keeps up only a
 /// few are, and each is 3 MB at 1080p, 12 MB at 4K.
 pub struct Converter {
     by: By,
@@ -203,14 +203,14 @@ enum Target {
 
 impl Converter {
     pub fn new(device: &ID3D11Device, canvas: &ID3D11Texture2D, input: (u32, u32), output: (u32, u32), count: usize) -> Result<Self> {
-        let shaders = if input == output { Shaders::new(device, canvas, output) } else { None };
-        // Should the first texture not take the shaders' views, the video processor does it.
-        if let Some(shaders) = shaders
-            && let Ok(converter) = Self::with(device, canvas, input, output, count, Some(shaders))
-        {
-            return Ok(converter);
+        let with = |shaders| Self::with(device, canvas, input, output, count, shaders);
+        if input != output {
+            // The software device of a PC without a graphics driver has no video processor, and an
+            // old driver's may fail.
+            return with(None).or_else(|e| Shaders::scaled(device, canvas, input, output).and_then(|s| with(Some(s)).ok()).ok_or(e));
         }
-        Self::with(device, canvas, input, output, count, None)
+        // Should the first texture not take the shaders' views, the video processor does it.
+        Shaders::new(device, canvas, output).and_then(|s| with(Some(s)).ok()).map_or_else(|| with(None), Ok)
     }
 
     /// With `shaders`, or the video processor if none.
@@ -1246,6 +1246,33 @@ pub mod tests {
             assert_eq!(packets.len(), FRAMES as usize);
             assert!(packets[0].key);
             assert!(h264.format().is_ok());
+            drop((h264, converter, media));
+        }
+    }
+
+    /// A recording at a lower resolution where there is no video processor: Windows' software
+    /// device, a PC without a graphics driver. It runs on CI too.
+    #[test]
+    fn a_smaller_recording_needs_no_video_processor() {
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+        const CANVAS: (u32, u32) = (640, 360);
+        const SIZE: (u32, u32) = (320, 180);
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+            let media = Media::start().unwrap();
+            let mut device = None;
+            let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, Default::default(), flags, None, D3D11_SDK_VERSION, Some(&mut device), None, None).unwrap();
+            let device = device.unwrap();
+            let picture = super::super::nv12::noise(CANVAS);
+            let canvas = super::super::nv12::texture(&device, CANVAS, DXGI_FORMAT_B8G8R8A8_UNORM, Some(&picture)).unwrap();
+            if Processor::new(&device, CANVAS, SIZE).is_ok() {
+                eprintln!("this Windows' software device has a video processor");
+            }
+            let converter = Converter::new(&device, &canvas, CANVAS, SIZE, 1).unwrap();
+            let activate = software_encoders().unwrap().into_iter().next().expect("no software H.264 encoder");
+            let h264 = H264::open(&device, &activate, false, SIZE, 30, 1_000_000).unwrap();
+            assert_eq!(encode(&h264, &converter, 10, 30).len(), 10);
             drop((h264, converter, media));
         }
     }

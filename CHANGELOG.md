@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Repairing a damaged recording whose index comes right after an empty fragment no longer writes over
   that index: the file is left as it was. Thanks to @louisdibiasi.
+- Windows: recording at a lower *Resolution* than the screen's no longer fails with "the graphics driver
+  cannot convert the video" on a PC whose driver cannot make the picture smaller. Tinycorder then does
+  it itself on the graphics card.
 
 ## [1.3.0] - 2026-12-24
 
