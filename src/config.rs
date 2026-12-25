@@ -118,10 +118,12 @@ pub enum Resolution {
     P1440,
     P1080,
     P720,
+    P480,
+    P360,
 }
 
 impl Resolution {
-    pub const ALL: [Self; 4] = [Self::Native, Self::P1440, Self::P1080, Self::P720];
+    pub const ALL: [Self; 6] = [Self::Native, Self::P1440, Self::P1080, Self::P720, Self::P480, Self::P360];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -129,6 +131,8 @@ impl Resolution {
             Self::P1440 => "1440p",
             Self::P1080 => "1080p",
             Self::P720 => "720p",
+            Self::P480 => "480p",
+            Self::P360 => "360p",
         }
     }
 
@@ -139,6 +143,8 @@ impl Resolution {
             Self::P1440 => 1440,
             Self::P1080 => 1080,
             Self::P720 => 720,
+            Self::P480 => 480,
+            Self::P360 => 360,
         };
         if h <= target {
             return (w & !1, h & !1);
@@ -916,7 +922,10 @@ mod tests {
     fn resolution_scales_down_only_and_keeps_aspect() {
         assert_eq!(Resolution::P1080.apply((3840, 2160)), (1920, 1080));
         assert_eq!(Resolution::P720.apply((2560, 1440)), (1280, 720));
+        assert_eq!(Resolution::P480.apply((3840, 2160)), (852, 480));
+        assert_eq!(Resolution::P360.apply((1920, 1080)), (640, 360));
         assert_eq!(Resolution::P1080.apply((1280, 720)), (1280, 720));
+        assert_eq!(Resolution::P360.apply((640, 360)), (640, 360));
         assert_eq!(Resolution::P720.apply((3440, 1440)), (1720, 720));
         assert_eq!(Resolution::Native.apply((1001, 777)), (1000, 776));
         // A narrow region is not made narrower than H.264 encoders take.

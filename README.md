@@ -164,7 +164,7 @@ General*):
 - **A camera or USB capture card by itself** (Windows): with *Record Only the Camera*, in the camera's
   options, it fills the recording in place of the screen, at up to 1080p and 60 fps. Windows lists
   a capture card's sound as a microphone: choose it in *Settings › Audio*.
-- **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
+- **Hardware scaling** to 1440p, 1080p, 720p, 480p or 360p (downscale only, aspect ratio preserved).
 - **Constant frame rate** (30, 60 or 120 fps), suitable for video editors. When the screen does not
   change the last frame is repeated; when the machine falls behind, slots are skipped and reported
   as dropped frames. 120 is for screens of 120 Hz or more; sizes that H.264 cannot take at 120,
