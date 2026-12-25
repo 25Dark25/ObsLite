@@ -617,9 +617,10 @@ fn rebuild_trak(trak: Vec<Node>, track: &Track, duration: u64, in_movie: u64) ->
 /// `from` did and ends at the full index, at `index`. A single write within a disk sector: a power
 /// cut leaves the file either as it was, or converted.
 fn cover(file: &mut impl Storage, from: u64, index: u64) -> io::Result<()> {
+    let size = index.checked_sub(from).filter(|&n| n >= 16).ok_or_else(|| invalid("moov too close to moof"))?;
     // Size 1: the real one follows the type, in 64 bits.
     let mut header = [0, 0, 0, 1, b'm', b'd', b'a', b't', 0, 0, 0, 0, 0, 0, 0, 0];
-    header[8..].copy_from_slice(&(index - from).to_be_bytes());
+    header[8..].copy_from_slice(&size.to_be_bytes());
     file.seek(SeekFrom::Start(from))?;
     file.write_all(&header)?;
     file.sync()
@@ -675,6 +676,9 @@ fn convert(file: &mut impl Storage, cut_short: bool) -> io::Result<bool> {
     // than adding a second index made from them.
     let indexed = top[first_moof..].iter().find(|h| &h.kind == b"moov" && h.read_body(file).is_ok_and(|b| parse(&b).is_ok()));
     if let (Some(index), None) = (indexed, init_header) {
+        if index.start.checked_sub(top[first_moof].start).is_none_or(|n| n < 16) {
+            return Err(invalid("moov too close to moof"));
+        }
         if end < len {
             file.truncate(end)?;
         }
@@ -1327,5 +1331,21 @@ pub(crate) mod tests {
         assert_eq!((u64_at(&mdhd, 4).unwrap(), u64_at(&mdhd, 12).unwrap(), u32_at(&mdhd, 20).unwrap()), (1, 2, 48_000));
         assert_eq!(u64_at(&mdhd, 24).unwrap(), 5_000_000_000);
         assert_eq!(&mdhd[32..], &[0x55, 0xC4, 0, 0], "language kept");
+    }
+
+    #[test]
+    fn cover_rejects_a_span_smaller_than_an_extended_mdat_header() {
+        let original = vec![0xAAu8; 32];
+        let mut cursor = Cursor::new(original.clone());
+        assert!(cover(&mut cursor, 16, 24).is_err());
+        assert!(cover(&mut cursor, 24, 16).is_err());
+        assert_eq!(cursor.into_inner(), original, "the file must not be modified");
+
+        // An 8-byte empty moof directly before a valid moov, with trailing bytes after it:
+        // convert must refuse before truncating or overwriting the moov header.
+        let data = [bx(b"moof", &[]), init_moov(), vec![0x55u8; 4]].concat();
+        let mut cursor = Cursor::new(data.clone());
+        assert!(convert(&mut cursor, true).is_err());
+        assert_eq!(cursor.into_inner(), data, "the file must stay intact when moov is too close to moof");
     }
 }
