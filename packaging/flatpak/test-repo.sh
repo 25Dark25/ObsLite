@@ -57,9 +57,21 @@ publish 2 "$ours"
 flatpak update --user --noninteractive "$app"
 check "updated from the repository" "$(installed)" "$published"
 
+# A copy of the repository stays at the address it had before, with nothing newer in it: updating
+# from there moves to the present address, and then gets the new version from it.
+cp -r "$work/site/flatpak" "$work/site/former"
+origin=$(flatpak info --user --show-origin "$app")
+flatpak remote-modify --user --url=http://127.0.0.1:8123/former "$origin"
+sleep 1
+publish 3 "$ours"
+flatpak update --user --noninteractive "$app"
+check "moved to the present address" "$(flatpak remotes --user --columns=name,url | awk -v name="$origin" '$1 == name { print $2 }')" "$url"
+flatpak update --user --noninteractive "$app"
+check "updated after moving" "$(installed)" "$published"
+
 before=$published
 sleep 1
-publish 3 "$others"
+publish 4 "$others"
 flatpak update --user --noninteractive "$app" || true
 check "refused one signed by somebody else" "$(installed)" "$before"
 remove
@@ -74,7 +86,7 @@ data="$HOME/.var/app/$former/config/obs-lite"
 mkdir -p "$data"
 echo '{"kept": true}' > "$data/settings.json"
 sleep 1
-publish 4 "$ours"
+publish 5 "$ours"
 flatpak update --user --noninteractive
 check "the former name is replaced by the new one" "$(installed)" "$published"
 check "nothing with the former name is left" "$(flatpak list --user --app --columns=application | grep -c "$former" || true)" 0

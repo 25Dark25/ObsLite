@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  SITE: https://25dark25.github.io/ObsLite/
+  SITE: https://25dark25.github.io/Tinycorder/
   # IndexNow key. It is public by design: search engines check that the site serves it.
   INDEXNOW_KEY: 4f75c97aaf53dd96f4ae70c4cc903eb8
 

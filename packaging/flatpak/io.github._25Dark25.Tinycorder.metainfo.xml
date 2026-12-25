@@ -27,12 +27,12 @@
   <developer id="io.github._25dark25">
     <name>25Dark25</name>
   </developer>
-  <url type="homepage">https://github.com/25Dark25/ObsLite</url>
-  <url type="bugtracker">https://github.com/25Dark25/ObsLite/issues</url>
-  <url type="vcs-browser">https://github.com/25Dark25/ObsLite</url>
+  <url type="homepage">https://github.com/25Dark25/Tinycorder</url>
+  <url type="bugtracker">https://github.com/25Dark25/Tinycorder/issues</url>
+  <url type="vcs-browser">https://github.com/25Dark25/Tinycorder</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/25Dark25/ObsLite/bb9915f9805026bba1aecdc0eae8a0e59169ef0b/docs/images/main-window.png</image>
+      <image>https://raw.githubusercontent.com/25Dark25/Tinycorder/bb9915f9805026bba1aecdc0eae8a0e59169ef0b/docs/images/main-window.png</image>
       <caption>Recording, with the preview, the sources, the audio mixer and the controls</caption>
     </screenshot>
   </screenshots>
