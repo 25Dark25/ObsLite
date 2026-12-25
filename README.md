@@ -121,7 +121,7 @@ General*):
   application or a webcam. Click a source (or right-click it) for its options: capture the cursor,
   *Stretch to 16:9* to fill the 16:9 frame with a narrower source, *Select Region…* or *Vertical
   Region 9:16…* (with a region selected, Stretch does nothing), or remove the application audio or
-  the webcam.
+  the webcam. On Windows, the webcam's options also have *Record Only the Camera*.
 - **Audio Mixer**: each channel has a stereo meter that holds its peaks, a mute button (also while
   recording) and a volume slider in dB: 100 % in the middle, up to +12 dB for a quiet source. The
   slider moves only when dragged by its handle, and a double click goes back to 100 %. The
@@ -161,6 +161,9 @@ General*):
   screen), or drag to draw a smaller one.
 - **Webcam overlay** (picture-in-picture): drag it on the preview to move it, or its corner to
   resize it, also while recording. It stays there for the next start.
+- **A camera or USB capture card by itself** (Windows): with *Record Only the Camera*, in the camera's
+  options, it fills the recording in place of the screen, at up to 1080p and 60 fps. Windows lists
+  a capture card's sound as a microphone: choose it in *Settings › Audio*.
 - **Hardware scaling** to 1440p, 1080p or 720p (downscale only, aspect ratio preserved).
 - **Constant frame rate** (30, 60 or 120 fps), suitable for video editors. When the screen does not
   change the last frame is repeated; when the machine falls behind, slots are skipped and reported
@@ -334,8 +337,8 @@ of the interface.
 - Until Tinycorder starts again, a recording cut short by a crash or a power cut is a fragmented
   MP4: it plays, but some players show no duration and some editors may not open it.
   `ffmpeg -i in.mp4 -c copy out.mp4` turns it into a regular MP4 too.
-- One display or window source plus an optional webcam. No streaming, scenes, video filters or other
-  codecs: Tinycorder only records.
+- One display or window source plus an optional webcam, or on Windows the webcam by itself. No
+  streaming, scenes, video filters or other codecs: Tinycorder only records.
 - A window resized while recording keeps the recording's size: on Windows it is scaled down to
   fit (never up, so a smaller window stays sharp) and centred, with black around it; on Linux it
   is cropped or padded with black, except with *Stretch to 16:9* and a GPU, where it stays
@@ -354,8 +357,8 @@ of the interface.
   the recording), which apps can't remove; not while the window fills its screen (a game in full
   screen), nor with Display Capture.
 - While the Windows session is locked, Windows delivers no new frames.
-- A PC without a GPU driver (for example a virtual machine without graphics acceleration) cannot
-  record: colour conversion needs the GPU's video processor.
+- On a PC without a GPU driver (for example a virtual machine without graphics acceleration) the CPU
+  does all the work, and a slow one may lose frames. A lower *Resolution* or *FPS* helps.
 - Push-to-talk can also be Ctrl, Alt, Shift or Caps Lock alone; while it is, Tinycorder is told of
   every key press (it looks only at that key), as Windows has no other way to watch a key alone.
   The key still does what it does in Windows: Caps Lock turns capitals on and off, Alt let go by

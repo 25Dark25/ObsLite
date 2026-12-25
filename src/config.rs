@@ -509,6 +509,23 @@ pub fn export_folder() -> Option<PathBuf> {
 }
 
 impl Config {
+    /// Whether the camera is recorded by itself, in place of a screen or window. On Windows only
+    /// so far.
+    pub fn camera_only(&self) -> bool {
+        cfg!(windows) && self.camera.as_ref().is_some_and(|c| c.only)
+    }
+
+    /// The region that is recorded: it is one of the screen or window, not of a camera recorded by
+    /// itself.
+    pub fn recorded_region(&self) -> Option<Region> {
+        self.region.filter(|_| !self.camera_only())
+    }
+
+    /// Whether a source narrower than 16:9 is stretched; a camera recorded by itself is not.
+    pub fn stretches(&self) -> bool {
+        self.stretch_16_9 && !self.camera_only()
+    }
+
     pub fn load() -> Self {
         let Some(path) = path() else { return Self::default() };
         let mut config = Self::load_from(path);

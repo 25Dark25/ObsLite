@@ -62,6 +62,8 @@ cargo test --locked
 | `win::mf::two_recordings_at_once_have_an_encoder_each` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder): two hardware encoders open at once, of 1280×720 and 1920×1080: the second encodes 30 frames and is shut down, and the first still encodes its 30. Before, the first failed with "Shutdown() has been called" (seen with Quick Sync). |
 | `win::mf::start_codes_become_lengths` | Windows: H.264 from the encoder, NAL units after 3- and 4-byte start codes and zeros at the end, becomes each NAL unit after its length, as MP4 keeps it; data that does not start with a start code is not taken apart. |
 | `win::mf::a_windows_without_media_foundation_says_what_to_install` | Windows: a DLL Windows does not have is told as missing, and the error for a Windows without Media Foundation (N, KN) names the Media Feature Pack. |
+| `win::mf::a_smaller_recording_needs_no_video_processor` | Windows: on Windows' software device, which has no video processor, a 640×360 canvas is converted at 320×180 and encoded by the software H.264 encoder, 10 frames. Before, the converter failed with 0x80004002. |
+| `win::nv12::a_larger_canvas_is_made_small_and_converted_exactly_as_the_cpu` | Windows: a canvas larger than the recording, made small and converted by our shaders (software device, and the graphics card where there is one), equals the CPU's result to the byte, at half the size and at a ratio that does not divide evenly. |
 | `win::mf::the_software_encoder_takes_the_smallest_region` | Windows, skipped without a GPU video processor: the smallest region that can be drawn, 34×34, opens in the software H.264 encoder. |
 | `win::mf::the_decoder_configuration_holds_the_parameter_sets` | Windows: the `avcC` written for the video holds the SPS and PPS of a keyframe, with the chroma format and bit depths for High profile and without them for Main; a frame without both gives none. |
 | `win::mf::the_sps_says_the_colours_are_bt709` | Windows: Quick Sync's SPS, which gives the signal type but no colour description, gets BT.709 primaries, transfer and matrix, with the rest kept bit for bit and its emulation prevention byte put back; the same for an SPS without the signal type and one without a VUI. An SPS that says it already, or is cut short, is left as it is; in a keyframe only the SPS changes, and other frames pass untouched. |
@@ -259,6 +261,9 @@ cargo test --locked
 | `app::the_free_space_is_asked_for_without_waiting` | The free disk space comes without the window waiting for it: one question at a time, every five seconds, and with a drive that does not answer the last figure stays. |
 | `app::a_recordings_folder_that_cannot_be_opened_is_said` | *Show Recordings* with a folder that cannot be made says why, without the window waiting for the answer. |
 | `app::a_source_is_changed_by_right_clicking_it` | Right-clicking a row in Sources opens that source's options and no other: the webcam's *Remove Camera* removes it; the display's menu has *Select Region…*. |
+| `win::capture::a_camera_is_captured_by_itself` | Windows, skipped without a graphics device: a stand-in camera captured in place of a screen is previewed at the preview's rate and not the camera's, gives a screenshot of its own size and colour, and is recorded; its picture growing from 640×360 to 1280×720 meanwhile does not end the recording. Once the capture ends, the camera hands it nothing more. |
+| `app::the_camera_is_recorded_by_itself_until_a_screen_is_chosen` | Windows: *Record Only the Camera*, clicked in the camera's options, takes the screen's row away, leaves its region and Stretch to 16:9 out, and no longer draws the camera over the picture; choosing a screen from the + menu brings the screen back with the camera over it. |
+| `camera::a_camera_mode_fast_enough_wins_over_a_slow_one` | The camera's picture size: at least 25 fps if it can, then the largest up to 1280 wide for an overlay or 1920 recorded by itself, then the fastest up to 60. |
 | `camera::removing_a_camera_stuck_in_its_driver_does_not_freeze_the_window` | A camera whose thread waits for a picture that never comes is removed within the 2 s it is waited for, and nothing from it reaches a recording any more. |
 | `linux::camera::listing_cameras_leaves_no_closed_connection_on_the_shared_provider` | Linux only, skipped without GStreamer's PipeWire plugin (installed in CI): listing cameras through a disconnected socket finishes, without handing it to the shared provider (which sometimes waited forever on one), and leaves the provider's connection fd reset. A test-only lock keeps audio device enumeration off the singleton provider during this fixture. No desktop or camera is required. |
 | `linux::camera::a_connection_is_closed_only_once_its_other_end_is` | Linux only: a portal connection counts as closed only when its other end is gone, not while it is open with nothing or something to read, and looking takes nothing away. |
@@ -348,6 +353,13 @@ cargo test --locked
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
 
+2026-12-25, Windows 11, a laptop's Integrated Camera (1280×720 at 30 fps at most) captured by
+itself, as *Record Only the Camera* does, by a test without a window in an optimized build. Two
+recordings at 60 fps on the hardware encoder: every camera picture used (240 in 8 s), no frame
+slot skipped, 0.8–1.0 s of CPU time in 8 s; only previewed at 5 fps, 0.5 s in 8 s. In a debug
+build, a screenshot and a saved replay were right as well. Not verified: a USB capture card,
+1080p at 60 fps, and unplugging the camera.
+
 2026-12-24, minimized with nothing recording, Windows 11, Intel UHD with Quick Sync, 1920x1080 at
 144 Hz, the published 1.2.0 and a release build of the change, portable copies with the same settings
 (desktop audio on, microphone off, preview at 5 fps), a window changing colour every 15 ms on the
@@ -376,6 +388,17 @@ pixels. Window open with something moving on the screen, 2 runs each alternating
 CPU cycles a second before, 99 and 103 now; 90 and 91 MB of private memory before, 90 and 92 now.
 The tests that lay out dialogs and the window now use the program's own font. Not verified by hand:
 Linux and macOS (automated tests and clippy only), and the installer's icon.
+
+2026-12-25, a lower resolution without the driver's video processor (issue #437), Windows 11, Intel UHD
+with Quick Sync, release build, the 1920x1080 screen recorded at 1280x720 and 60 fps for 6 s, three
+runs each in turn, as usual and with the video processor made to fail with 0x80004005. As usual:
+0.92-1.11 s of CPU, 156-157 MB at most. With our shaders instead: 0.72-1.14 s, 138 MB; 344 or 345
+frames and none lost both ways, and before this change no recording. The two pictures look the same
+side by side, enlarged twice. On Windows' software device, as on a PC without a graphics driver, a
+1202x804 window recorded at 1076x720 with the software encoder lost no frames at 30 or 60 fps, with
+little moving in it. Not verified: a graphics card whose driver fails by itself, a real PC without a
+driver, Display Capture on the software device. A card that cannot draw into NV12 either still cannot
+record.
 
 2026-12-24, frames lost while a game fills an Intel graphics card (issue #447), Windows 11, Intel UHD
 with Quick Sync, 1920x1080, release builds of `main` and of the change, alternating. In place of a

@@ -103,6 +103,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Remove Application Audio", "Rimuovi audio applicazione"),
     ("Camera", "Fotocamera"),
     ("Remove Camera", "Rimuovi fotocamera"),
+    ("Record Only the Camera", "Registra solo la fotocamera"),
+    ("For a capture card: the screen is not recorded.", "Per una scheda di acquisizione: lo schermo non viene registrato."),
     ("Screen or Window Capture", "Cattura schermo o finestra"),
     ("region", "area"),
     ("Not running", "Non in esecuzione"),

@@ -89,7 +89,7 @@ webcam (Media Foundation) ───────────┴─► GPU canvas 
                                                 │
 recording clock ───────────────────► video thread converts the canvas every 1/fps
                                      to NV12 (GPU shaders, or the video processor when scaling)
-                                     into a queue
+                                     into a queue; shaders for both if the driver cannot scale
 WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
                                                 │
       H.264 encoder (hardware, or software) + AAC encoder ─► packets ─┬─► MP4 writer

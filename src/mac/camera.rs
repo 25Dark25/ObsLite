@@ -124,7 +124,7 @@ fn reuse(mut bgra: Vec<u8>, size: usize) -> Vec<u8> {
 
 /// Captures from `device` (the first camera if empty) until asked to stop, handing every
 /// picture to `shared`.
-pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
+pub fn capture(device: &str, _widest: u32, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
     let found = access(shared).map(|()| {
         let devices = unsafe { discovery().devices() };
         devices.iter().find(|d| device.is_empty() || unsafe { d.uniqueID() }.to_string() == device)

@@ -2,6 +2,7 @@
 //! the output is the canvas's size: luma at full size, then chroma at half size, into the two
 //! planes of the same texture. The video processor did it before, and still does when the picture
 //! is scaled: on an Intel card it took about 50 MB (31 MB to make, 21 MB more at its first frame).
+//! Where a driver has none that works, the canvas is made small first by the preview's shader.
 //!
 //! BT.709, limited range, worked out in whole numbers so the graphics card's result can be checked
 //! to the byte. Chroma is the average of each 2x2 block. The video processor of an Intel card
@@ -22,6 +23,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_SAMPLE_DESC,
 };
 use windows::core::{Interface, Result};
+
+use super::preview::Smaller;
 
 /// What the shaders compute (see `luma` and `chroma` below for the same in Rust). Each pixel is
 /// read as its 8-bit values; the coefficients are BT.709's in 16-bit fixed point, the chroma ones
@@ -218,6 +221,8 @@ pub struct Shaders {
     chroma: ID3D11PixelShader,
     canvas: ID3D11ShaderResourceView,
     size: (u32, u32),
+    /// Draws the picture read here, for a canvas larger than `size`.
+    smaller: Option<Smaller>,
 }
 
 /// The two planes of an NV12 texture, as targets to draw into.
@@ -239,6 +244,13 @@ impl Shaders {
         Self::reading(device, canvas, size).ok()
     }
 
+    /// As `new`, for a `canvas` of `input` size, larger than `size`: it is made small first.
+    pub fn scaled(device: &ID3D11Device, canvas: &ID3D11Texture2D, input: (u32, u32), size: (u32, u32)) -> Option<Self> {
+        let smaller = Smaller::new(device, canvas, input, size).ok()?;
+        let shaders = Self::new(device, smaller.picture(), size)?;
+        Some(Self { smaller: Some(smaller), ..shaders })
+    }
+
     fn reading(device: &ID3D11Device, canvas: &ID3D11Texture2D, size: (u32, u32)) -> Result<Self> {
         if unsafe { device.GetFeatureLevel() }.0 < D3D_FEATURE_LEVEL_10_0.0 {
             return Err(windows::core::Error::empty());
@@ -255,7 +267,7 @@ impl Shaders {
         fn made<T>(o: Option<T>) -> Result<T> {
             o.ok_or_else(windows::core::Error::empty)
         }
-        Ok(Self { context, lock, vs: made(vs)?, luma: made(luma)?, chroma: made(chroma)?, canvas: made(view)?, size })
+        Ok(Self { context, lock, vs: made(vs)?, luma: made(luma)?, chroma: made(chroma)?, canvas: made(view)?, size, smaller: None })
     }
 
     /// The planes of `texture`, an NV12 texture of the canvas's size made to be drawn into.
@@ -282,6 +294,9 @@ impl Shaders {
             // Capture, the preview and the encoder use the same context: none of their calls may
             // come between these, which all set what they draw with.
             self.lock.Enter();
+            if let Some(smaller) = &self.smaller {
+                smaller.draw(c);
+            }
             c.IASetInputLayout(None);
             c.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             c.VSSetShader(&self.vs, None);
@@ -488,6 +503,24 @@ mod tests {
             let out = read(&device, &target, size).unwrap();
             assert!(out == nv12(&bgra, 64, 36), "the shaders and the CPU differ");
             assert!(Shaders::new(&device, &picture, (63, 36)).is_none(), "NV12 needs even sizes");
+        }
+    }
+
+    #[test]
+    fn a_larger_canvas_is_made_small_and_converted_exactly_as_the_cpu() {
+        for (input, size) in [((64, 36), (32, 18)), ((101, 57), (64, 36))] {
+            let bgra = noise(input);
+            let (w, h) = (input.0 as usize, input.1 as usize);
+            let mut small = crate::capture::downscale(&bgra, (w, h), w * 4, (size.0 as usize, size.1 as usize));
+            // It gives RGBA.
+            small.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
+            for device in devices() {
+                let picture = texture(&device, input, DXGI_FORMAT_B8G8R8A8_UNORM, Some(&bgra)).unwrap();
+                let shaders = Shaders::scaled(&device, &picture, input, size).expect("no shaders on this device");
+                let target = texture(&device, size, DXGI_FORMAT_NV12, None).unwrap();
+                shaders.convert(&shaders.planes(&device, &target).unwrap());
+                assert!(read(&device, &target, size).unwrap() == nv12(&small, size.0 as usize, size.1 as usize), "{input:?} to {size:?}");
+            }
         }
     }
 }
