@@ -13,8 +13,8 @@ pub mod x11;
 
 use crate::i18n::tr;
 
-/// The app id the desktop knows obs-lite by (the same as the Flatpak's).
-pub const APP_ID: &str = "io.github._25Dark25.ObsLite";
+/// The app id the desktop knows tinycorder by (the same as the Flatpak's).
+pub const APP_ID: &str = "io.github._25Dark25.Tinycorder";
 
 /// Error for what the Linux version cannot do yet.
 fn not_yet() -> String {

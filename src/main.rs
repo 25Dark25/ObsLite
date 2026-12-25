@@ -49,6 +49,13 @@ fn main() -> eframe::Result {
         });
     }
 
+    #[cfg(windows)]
+    if let Some(installed) = update::renamed_to()
+        && std::process::Command::new(installed).spawn().is_ok()
+    {
+        return Ok(());
+    }
+
     // Started again while it runs (hidden in the tray, say): the open window comes back instead.
     #[cfg(windows)]
     if !platform::sys::single_instance(config::path()) {
@@ -60,7 +67,7 @@ fn main() -> eframe::Result {
     // As big as when it closed (eframe keeps it within the largest screen), maximized if it was;
     // `App::new` puts it back where it was before it is first shown.
     let viewport = eframe::egui::ViewportBuilder::default()
-        .with_title("Obs Lite")
+        .with_title("Tinycorder")
         .with_icon(icon)
         .with_inner_size(place.map_or([1180.0, 800.0], |w| w.size))
         .with_min_inner_size([900.0, 620.0])
@@ -70,7 +77,7 @@ fn main() -> eframe::Result {
     #[cfg(target_os = "linux")]
     let viewport = viewport.with_app_id(platform::APP_ID);
     let options = eframe::NativeOptions { viewport, ..Default::default() };
-    let result = eframe::run_native("obs-lite", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, config)))));
+    let result = eframe::run_native("tinycorder", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, config)))));
     // After the window and everything in it are gone, the installer can replace this copy.
     #[cfg(windows)]
     update::run_pending_install();

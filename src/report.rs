@@ -1,4 +1,4 @@
-//! The link to a new bug report on GitHub, with the version, how Obs Lite was installed and the
+//! The link to a new bug report on GitHub, with the version, how Tinycorder was installed and the
 //! system already filled in. Nothing is sent: the browser shows the form, and the user decides.
 
 /// The bug report form, filled in for this copy. Made only when the link is clicked.

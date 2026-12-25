@@ -159,8 +159,8 @@ fn microphone(device_id: Option<&str>, shared: &InputShared) -> Result<(), Box<d
     super::media_access(
         audio,
         tr!(
-            "Obs Lite no tiene acceso al micrófono: actívalo en Ajustes del Sistema > Privacidad y seguridad > Micrófono",
-            "Obs Lite has no access to the microphone: turn it on in System Settings > Privacy & Security > Microphone"
+            "Tinycorder no tiene acceso al micrófono: actívalo en Ajustes del Sistema > Privacidad y seguridad > Micrófono",
+            "Tinycorder has no access to the microphone: turn it on in System Settings > Privacy & Security > Microphone"
         ),
         || shared.stopped(),
     )?;

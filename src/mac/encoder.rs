@@ -325,7 +325,7 @@ fn h264_session(size: (u32, u32), fps: u32, bitrate: u32, delivery: &Arc<Deliver
     let s = &session.0;
     let no: &CFType = CFBoolean::new(false).as_ref();
     unsafe {
-        // Not real time, as in OBS, FFmpeg and HandBrake: with it, at the screen's size (a
+        // Not real time, as in FFmpeg and HandBrake: with it, at the screen's size (a
         // 3420×2224 display) a frame took longer than `QUEUED_FRAMES` at 60 fps to come out of
         // the encoder, so about a quarter of them were dropped. The frames are still timed by
         // the clock and keep up with it.

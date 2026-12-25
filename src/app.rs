@@ -1,8 +1,7 @@
 //! UI and recording lifecycle.
 //!
-//! The layout follows OBS Studio (preview on top; Sources, Audio Mixer and Controls
-//! docks below; status bar; Settings dialog) and uses its Yami palette and Spanish
-//! wording, so OBS users find everything where they expect it.
+//! Everything is in one window: preview on top; Sources, Audio Mixer and Controls docks
+//! below; status bar; Settings dialog.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -29,7 +28,7 @@ use crate::update::{self, Release};
 
 const DOCK_HEIGHT: f32 = 236.0;
 
-// OBS "Yami" theme palette.
+// Palette of the dark theme.
 const GREY1: Color32 = Color32::from_rgb(0x5B, 0x62, 0x73);
 const GREY3: Color32 = Color32::from_rgb(0x46, 0x4B, 0x59);
 const GREY4: Color32 = Color32::from_rgb(0x3C, 0x40, 0x4D);
@@ -175,7 +174,7 @@ struct Recording;
 #[cfg_attr(not(windows), allow(dead_code))]
 enum Updating {
     No,
-    /// The installer is being downloaded and checked; then Obs Lite closes to run it.
+    /// The installer is being downloaded and checked; then Tinycorder closes to run it.
     Downloading(Receiver<Result<PathBuf, String>>),
     /// Why it could not be done; the dialog then links to the website instead.
     Failed(String),
@@ -267,7 +266,7 @@ struct WindowGone {
     error: Option<String>,
 }
 
-/// Process CPU usage as a share of all cores, like the OBS status bar.
+/// Process CPU usage as a share of all cores.
 struct CpuMeter {
     last: Option<(Instant, u64)>,
     percent: f64,
@@ -398,7 +397,7 @@ pub struct App {
     talk_bindings: Vec<usize>,
     /// The main window, for excluding it from capture.
     native_window: Option<isize>,
-    /// Where the window is, kept as it moves and saved when Obs Lite closes.
+    /// Where the window is, kept as it moves and saved when Tinycorder closes.
     window_place: Option<WindowPlace>,
     tray: Option<Tray>,
     tray_commands: Arc<Mutex<Vec<TrayCommand>>>,
@@ -508,7 +507,7 @@ impl App {
             region_drag: None,
             camera_drag: None,
             status: font_warning.map(|text| Status { text, file: None, error: true }),
-            title: "Obs Lite".to_owned(),
+            title: "Tinycorder".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
             disk: DiskMeter::default(),
@@ -556,7 +555,7 @@ impl App {
             Ok(tray) => app.tray = Some(tray),
             Err(e) => app.set_status(tr!("Icono de la bandeja no disponible: {}", "Tray icon unavailable: {}", e), None, true),
         }
-        // Obs Lite started again: as if its tray icon were clicked.
+        // Tinycorder started again: as if its tray icon were clicked.
         #[cfg(windows)]
         {
             let (commands, ctx) = (app.tray_commands.clone(), cc.egui_ctx.clone());
@@ -581,9 +580,9 @@ impl App {
             app.set_status(tr!("Atajos globales no disponibles: {}", "Global hotkeys unavailable: {}", e), None, true);
         }
         if let Some(e) = app.config.unreadable().map(str::to_owned) {
-            app.set_status(tr!("No se pudieron leer los ajustes: {}. Se usan los predeterminados hasta reiniciar Obs Lite.", "Could not read the settings: {}. The defaults are used until Obs Lite restarts.", e), None, true);
+            app.set_status(tr!("No se pudieron leer los ajustes: {}. Se usan los predeterminados hasta reiniciar Tinycorder.", "Could not read the settings: {}. The defaults are used until Tinycorder restarts.", e), None, true);
         }
-        // Another Obs Lite may still be writing that recording.
+        // Another Tinycorder may still be writing that recording.
         if crate::config::first_instance() {
             app.to_repair = app.config.unfinished.iter().map(|u| u.path.clone()).collect();
             app.repair_recordings();
@@ -591,7 +590,7 @@ impl App {
         app
     }
 
-    /// Recordings Obs Lite was writing when it stopped (a crash, a power cut) are still fragmented
+    /// Recordings Tinycorder was writing when it stopped (a crash, a power cut) are still fragmented
     /// MP4s: makes them regular ones, one after another, on a thread of its own, as a slow drive or
     /// one on the network can take its time. A finished recording is left as it is.
     fn repair_recordings(&mut self) {
@@ -603,7 +602,7 @@ impl App {
         }
         let Some(path) = self.to_repair.pop_front() else { return };
         // Saved before the repair: a file that crashes it must not crash every start. A repair that
-        // did not end is tried once more, as Obs Lite may only have been killed meanwhile.
+        // did not end is tried once more, as Tinycorder may only have been killed meanwhile.
         match self.config.unfinished.iter_mut().find(|u| u.path == path) {
             Some(unfinished) if !unfinished.tried => unfinished.tried = true,
             _ => self.config.recording_finished(&path),
@@ -620,7 +619,7 @@ impl App {
     fn recording_repaired(&mut self, path: PathBuf, result: std::io::Result<bool>) {
         match result {
             // Kept to be tried again at the next start, unless the file is gone or is no recording
-            // it can repair. Another Obs Lite may still be writing it (WouldBlock), the disk may still
+            // it can repair. Another Tinycorder may still be writing it (WouldBlock), the disk may still
             // be full, the drive it is on may not be plugged in.
             Err(e) if !repair_given_up(&e, &path) => self.config.recording_started(path),
             result => {
@@ -631,7 +630,7 @@ impl App {
                 }
             }
         }
-        // Saved now too: Windows shutting down ends Obs Lite without its exit.
+        // Saved now too: Windows shutting down ends Tinycorder without its exit.
         let _ = self.config.save();
     }
 
@@ -1181,7 +1180,7 @@ impl App {
         session.shared.outputs.lock().unwrap().start_file(path.clone());
         *recording = Some(Recording);
         self.status = None;
-        // Saved now, so the next start can repair the file if Obs Lite stops while writing it.
+        // Saved now, so the next start can repair the file if Tinycorder stops while writing it.
         self.config.recording_started(path);
         let _ = self.config.save();
     }
@@ -1219,8 +1218,8 @@ impl App {
     fn output_dir_problem(&self) -> Option<String> {
         crate::platform::sys::volatile(&self.config.output_dir).then(|| {
             tr!(
-                "La ruta de grabación no está compartida con Obs Lite: lo que se guardara ahí se perdería al cerrarlo. Elige la carpeta con Examinar.",
-                "The recording path is not shared with Obs Lite: anything saved there would be lost when it closes. Choose the folder with Browse."
+                "La ruta de grabación no está compartida con Tinycorder: lo que se guardara ahí se perdería al cerrarlo. Elige la carpeta con Examinar.",
+                "The recording path is not shared with Tinycorder: anything saved there would be lost when it closes. Choose the folder with Browse."
             )
             .to_owned()
         })
@@ -1708,7 +1707,7 @@ impl App {
                         }
                         self.update_dialog = release.as_ref().is_some_and(|r| manual || self.config.skipped_version.as_ref() != Some(&r.version));
                         if manual && release.is_none() {
-                            self.set_status(tr!("Obs Lite está actualizado.", "Obs Lite is up to date."), None, false);
+                            self.set_status(tr!("Tinycorder está actualizado.", "Tinycorder is up to date."), None, false);
                         } else if manual && self.status.as_ref().is_some_and(|s| s.text == tr!("Buscando actualizaciones…", "Checking for updates…")) {
                             // The dialog opens, and the status bar's link names the new version.
                             self.status = None;
@@ -2036,7 +2035,7 @@ impl App {
     }
 
     /// Saves the settings once a second when they changed (a volume, a mute, the region…):
-    /// signing out or shutting down Windows ends Obs Lite without its exit, which saved them.
+    /// signing out or shutting down Windows ends Tinycorder without its exit, which saved them.
     fn save_changed_settings(&mut self) {
         if self.settings_checked.elapsed() < Duration::from_secs(1) {
             return;
@@ -2156,7 +2155,7 @@ impl App {
                     ui.close();
                 }
                 ui.separator();
-                ui.label(RichText::new(concat!("Obs Lite ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
+                ui.label(RichText::new(concat!("Tinycorder ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
             });
         });
     }
@@ -2533,8 +2532,8 @@ impl App {
                 if ui.checkbox(&mut self.config.cursor, tr!("Capturar el cursor", "Capture Cursor")).changed() {
                     self.restart_preview(&ctx);
                 }
-                // One checkbox: stretch a narrower source to the 16:9 frame, as in
-                // OBS's Transform > Stretch to screen. A single global value, it stays
+                // One checkbox: stretch a narrower source to the 16:9 frame.
+                // A single global value, it stays
                 // on when the source changes. The stretch is only applied when drawing,
                 // so a repaint is enough, no restart of the preview. Not on macOS
                 // yet, whose recordings do not stretch.
@@ -2630,7 +2629,7 @@ impl App {
                 1 => (microphone().to_owned(), &mut c.mic_volume, &mut c.mic_muted, &self.mic),
                 _ => (app_label.clone(), &mut c.app_volume, &mut c.app_muted, &self.app_audio),
             };
-            // Disabled devices are not shown, as in OBS, except the microphone: it is off until turned on,
+            // Disabled devices are not shown, except the microphone: it is off until turned on,
             // and a recording without a voice is only noticed at the end.
             let Some(input) = input else {
                 switch_mic |= i == 1 && mic_off_row(ui, session_active);
@@ -2645,7 +2644,7 @@ impl App {
             // Unseen, they stay at silence (and so do not keep the window drawing).
             let (pl, pr) = if self.meters_shown { input.shared.stereo_peaks() } else { (0.0, 0.0) };
             let stereo_peaks = [pl * gain, pr * gain];
-            // OBS-style smooth exponential ballistics (magnitude integration) + peak hold per channel.
+            // Smooth exponential ballistics (magnitude integration) + peak hold per channel.
             const ATTACK_TAU: f32 = 0.045;
             const RELEASE_TAU: f32 = 0.25;
             const PEAK_FALLOFF_DB_PER_SEC: f32 = 23.53;
@@ -2862,9 +2861,9 @@ impl App {
     /// shows it too. Set only when it changes: once a second.
     fn show_time_in_title(&mut self, ctx: &egui::Context) {
         let title = match self.recorded() {
-            Some((time, false)) => format!("● {} · Obs Lite", clock(time)),
-            Some((time, true)) => format!("{} · {}", clock(time), tr!("Obs Lite · En pausa", "Obs Lite · Paused")),
-            None => "Obs Lite".to_owned(),
+            Some((time, false)) => format!("● {} · Tinycorder", clock(time)),
+            Some((time, true)) => format!("{} · {}", clock(time), tr!("Tinycorder · En pausa", "Tinycorder · Paused")),
+            None => "Tinycorder".to_owned(),
         };
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -2990,7 +2989,7 @@ impl App {
                     // The version, the same in every language, in the row's free space on the left,
                     // and the link to report a bug with it.
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.label(RichText::new(concat!("Obs Lite ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
+                        ui.label(RichText::new(concat!("Tinycorder ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
                         // Drawn as the status bar's update link is.
                         let text = RichText::new(tr!("Reportar un error", "Report a bug")).small().color(LINK).underline();
                         let report = clickable_text(ui, egui::Label::new(text));
@@ -3079,8 +3078,8 @@ impl App {
                 ui.label(title_text(ui, tr!("Nueva versión disponible", "New version available"), 17.0));
                 ui.add_space(8.0);
                 ui.label(tr!(
-                    "Ya está disponible Obs Lite {}. Tienes la {}.",
-                    "Obs Lite {} is available. You have {}.",
+                    "Ya está disponible Tinycorder {}. Tienes la {}.",
+                    "Tinycorder {} is available. You have {}.",
                     release.version,
                     env!("CARGO_PKG_VERSION")
                 ));
@@ -3091,7 +3090,7 @@ impl App {
                     }
                     _ if installer.is_some() => {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(tr!("Obs Lite se cierra, se actualiza y se vuelve a abrir.", "Obs Lite closes, updates and opens again.")).color(TEXT_MUTED));
+                        ui.label(RichText::new(tr!("Tinycorder se cierra, se actualiza y se vuelve a abrir.", "Tinycorder closes, updates and opens again.")).color(TEXT_MUTED));
                     }
                     _ => {}
                 }
@@ -3154,7 +3153,7 @@ impl App {
         }
         #[cfg(not(windows))]
         let _ = start;
-        // While downloading, Escape or a click outside does not close it: it closes Obs Lite.
+        // While downloading, Escape or a click outside does not close it: it closes Tinycorder.
         if response.should_close() && !downloading {
             self.update_dialog = false;
         }
@@ -3208,7 +3207,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 }
                 // Wayland cannot keep a window out of screen captures.
                 if cfg!(windows) {
-                    setting_switch(ui, tr!("Ocultar Obs Lite de la captura de pantalla", "Hide Obs Lite from screen capture"), "", &mut c.hide_from_capture);
+                    setting_switch(ui, tr!("Ocultar Tinycorder de la captura de pantalla", "Hide Tinycorder from screen capture"), "", &mut c.hide_from_capture);
                 }
                 let cost = tr!("Más FPS gastan más CPU. La grabación no cambia.", "More FPS use more CPU. The recording does not change.");
                 setting(ui, tr!("FPS de la vista previa", "Preview FPS"), cost, |ui| {
@@ -3325,12 +3324,12 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     take_from_others(&mut slots, row);
                 }
             });
-            ui.label(RichText::new(tr!("Funcionan aunque Obs Lite esté minimizado o en segundo plano.", "They work even when Obs Lite is minimized or in the background.")).small().color(TEXT_MUTED));
+            ui.label(RichText::new(tr!("Funcionan aunque Tinycorder esté minimizado o en segundo plano.", "They work even when Tinycorder is minimized or in the background.")).small().color(TEXT_MUTED));
             #[cfg(target_os = "linux")]
             ui.label(
                 RichText::new(tr!(
-                    "El escritorio guarda los atajos: Obs Lite le propone estos, y se pueden cambiar en la configuración del sistema.",
-                    "The desktop keeps the shortcuts: Obs Lite proposes these, and they can be changed in the system settings."
+                    "El escritorio guarda los atajos: Tinycorder le propone estos, y se pueden cambiar en la configuración del sistema.",
+                    "The desktop keeps the shortcuts: Tinycorder proposes these, and they can be changed in the system settings."
                 ))
                 .small()
                 .color(TEXT_MUTED),
@@ -3647,7 +3646,7 @@ fn unused_name(dir: &Path, stem: &str, ext: &str, named: &mut HashSet<PathBuf>) 
     path
 }
 
-/// A typed recording path that is empty or relative would put recordings wherever Obs Lite was
+/// A typed recording path that is empty or relative would put recordings wherever Tinycorder was
 /// started from: the previous folder is kept instead.
 fn typed_output_dir(typed: PathBuf, previous: &Path) -> PathBuf {
     // Windows makes "D:\Videos " as "D:\Videos", and then finds nothing to save in under that name.
@@ -4074,7 +4073,7 @@ fn title_family(ui: &egui::Ui) -> egui::FontFamily {
     if loaded { family } else { egui::FontFamily::Proportional }
 }
 
-/// OBS-style stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
+/// Stereo volume meter: dual L/R bars with colour zones, peak hold, and dB scale.
 /// `numbers`: under the scale's marks, the dB they stand for.
 fn meter(ui: &mut egui::Ui, db: [f32; 2], peak_db: [f32; 2], muted: bool, numbers: bool) {
     let width = ui.available_width();
@@ -4476,7 +4475,7 @@ fn fit(ui: &egui::Ui, wanted: f32, then: f32) -> f32 {
     wanted.min(room).max(0.0)
 }
 
-/// OBS-style device picker: "(Por defecto)", "Deshabilitado" or a specific device.
+/// Device picker: "(Por defecto)", "Deshabilitado" or a specific device.
 fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Option<String>, devices: &[Device]) {
     let default = tr!("(Por defecto)", "Default");
     let disabled = tr!("Deshabilitado", "Disabled");
@@ -4517,7 +4516,7 @@ fn bundled_fonts() -> egui::FontDefinitions {
 
 /// Sets the interface language and the fonts it needs. The bundled fonts have no Chinese or
 /// Japanese characters, so those take the system's; without one the text would be empty boxes,
-/// so Obs Lite shows in English and says why.
+/// so Tinycorder shows in English and says why.
 /// `ui_fonts`: the system's interface font, regular and semibold, drawn before the bundled one.
 fn apply_language(
     ctx: &egui::Context,
@@ -4539,7 +4538,7 @@ fn apply_language(
     let found = font.is_some() || !language.needs_cjk_font();
     if let Some((bytes, index)) = font {
         // fontconfig numbers the styles of a variable font in the upper half (Fedora's Noto is
-        // one): taken as the face in the file, there was none, and Obs Lite closed at every start.
+        // one): taken as the face in the file, there was none, and Tinycorder closed at every start.
         let mut data = egui::FontData::from_blob(bytes, index & 0xFFFF);
         if index >> 16 != 0 {
             // Such a font starts at its thinnest.
@@ -4552,7 +4551,7 @@ fn apply_language(
     }
     ctx.set_fonts(fonts);
     i18n::set(if found { language } else { Language::English });
-    (!found).then(|| format!("No font with {} characters was found, so Obs Lite shows in English.", language.english_name()))
+    (!found).then(|| format!("No font with {} characters was found, so Tinycorder shows in English.", language.english_name()))
 }
 
 fn apply_theme(ctx: &egui::Context) {
@@ -4644,7 +4643,7 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                 }
                 wait.frame(&i.events, alone, i.key_down(egui::Key::SuperLeft) || i.key_down(egui::Key::SuperRight))
             });
-            // Taken from egui: Ctrl+Q, its own shortcut, closed Obs Lite and lost what was changed in
+            // Taken from egui: Ctrl+Q, its own shortcut, closed Tinycorder and lost what was changed in
             // Settings, and Ctrl+0, + and - changed the size of the window's contents.
             ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { pressed: true, .. })));
             if pressed.is_some() {
@@ -5075,7 +5074,7 @@ mod tests {
             region_drag: None,
             camera_drag: None,
             status: None,
-            title: "Obs Lite".to_owned(),
+            title: "Tinycorder".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
             disk: DiskMeter::default(),
@@ -5220,7 +5219,7 @@ mod tests {
 
     #[test]
     fn exit_waits_for_the_screenshot_being_written() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-shot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-shot-{}", std::process::id()));
         let mut app = test_app();
         app.config.output_dir = dir.clone();
         app.save_screenshot(&test_context(), 2, 2, vec![255; 2 * 2 * 4]);
@@ -5283,20 +5282,20 @@ mod tests {
         let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = test_app();
         app.saved_settings = serde_json::to_string(&app.config).unwrap();
-        // Signing out or shutting down Windows ends Obs Lite without its exit, which saved them.
+        // Signing out or shutting down Windows ends Tinycorder without its exit, which saved them.
         app.config.mic_muted = true;
         app.config.system_volume = 0.25;
         app.settings_checked -= Duration::from_secs(2);
         app.save_changed_settings();
         let saved = Config::load();
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("tinycorder-test-{}", std::process::id())));
         assert!(saved.mic_muted && saved.system_volume == 0.25, "not saved");
     }
 
     #[test]
     fn a_failed_background_save_is_retried_without_another_edit() {
         let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut app = test_app();
         app.config.save().unwrap();
@@ -5321,7 +5320,7 @@ mod tests {
     #[test]
     fn applying_settings_reports_a_failed_write_and_the_new_choice_can_be_saved_later() {
         let _settings = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-test-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut app = test_app();
         app.config.save().unwrap();
@@ -5652,7 +5651,7 @@ mod tests {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let ctx = test_context();
         let mut app = test_app();
-        app.config.output_dir = std::env::temp_dir().join(format!("obs-lite-kept-replay-{}", std::process::id()));
+        app.config.output_dir = std::env::temp_dir().join(format!("tinycorder-kept-replay-{}", std::process::id()));
         // A session with nothing to capture (no such window), with half a second in its replay buffer.
         let session = |app: &mut App| {
             let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
@@ -5761,7 +5760,7 @@ mod tests {
     #[test]
     fn application_audio_follows_the_application_to_its_new_process() {
         // (process captured, process of that application running now, capture failed)
-        assert!(app_audio_stale(None, Some(2), false), "started after obs-lite");
+        assert!(app_audio_stale(None, Some(2), false), "started after tinycorder");
         assert!(app_audio_stale(Some(1), Some(2), false), "restarted: a new process");
         assert!(app_audio_stale(Some(1), None, false), "exited: desktop audio must take it back");
         assert!(app_audio_stale(Some(1), Some(1), true), "its capture failed");
@@ -6198,7 +6197,7 @@ mod tests {
         i18n::set(Language::English);
         let ctx = test_context();
         for (result, expected, error) in [
-            (Some(Ok(None)), "Obs Lite is up to date.", false),
+            (Some(Ok(None)), "Tinycorder is up to date.", false),
             (Some(Err("offline".into())), "Could not check for updates: offline", true),
             (None, "Could not check for updates: The update check stopped.", true),
         ] {
@@ -6687,7 +6686,7 @@ mod tests {
     #[test]
     fn a_recording_cut_short_is_repaired_at_start_up() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("obs-lite-recover-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-recover-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("cut.mp4");
         // Writing stopped inside the last fragment's data.
@@ -6729,7 +6728,7 @@ mod tests {
         let (app, _) = start(&[path.clone(), gone], false);
         assert!(app.status.is_none() && app.config.unfinished.iter().all(|u| u.path == elsewhere));
         std::fs::remove_dir_all(&dir).unwrap();
-        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("tinycorder-test-{}", std::process::id())));
     }
 
     #[test]
@@ -7170,7 +7169,7 @@ mod tests {
 
     #[test]
     fn outputs_named_in_the_same_second_get_different_names() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-names-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-names-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let name = |n: &str| dir.join(n);
         let mut named = HashSet::new();
@@ -7221,7 +7220,7 @@ mod tests {
 
     #[test]
     fn a_recordings_folder_that_cannot_be_opened_is_said() {
-        let file = std::env::temp_dir().join(format!("obs-lite-not-a-folder-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("tinycorder-not-a-folder-{}", std::process::id()));
         std::fs::write(&file, "").unwrap();
         let (mut app, ctx) = (test_app(), test_context());
         app.config.output_dir = file.join("Videos");
@@ -7491,7 +7490,7 @@ mod tests {
     #[test]
     fn the_webcam_is_pasted_on_a_screenshot_of_any_size() {
         let frame = CameraFrame { width: 4, height: 3, bgra: [10, 20, 30, 255].repeat(12) };
-        // A window 1 pixel wide or high crashed Obs Lite on the screenshot.
+        // A window 1 pixel wide or high crashed Tinycorder on the screenshot.
         for (width, height) in [(1, 1), (1, 500), (500, 1), (2, 2), (640, 360)] {
             let mut rgba = vec![0; width as usize * height as usize * 4];
             paste_camera(&mut rgba, width, height, &frame, Place::default());

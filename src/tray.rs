@@ -79,13 +79,13 @@ impl Tray {
         // The same id every start: Linux desktops keep the choice to show or hide an icon by it,
         // and the default one has the process number in it.
         let builder = TrayIconBuilder::new()
-            .with_id("obs-lite")
+            .with_id("tinycorder")
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .with_icon(idle_icon.clone());
         // The name they list it by (on macOS a title would be drawn next to the icon).
         #[cfg(target_os = "linux")]
-        let builder = builder.with_title("Obs Lite");
+        let builder = builder.with_title("Tinycorder");
         let icon = builder.build().map_err(|e| e.to_string())?;
 
         let on_command = std::sync::Arc::new(on_command);
@@ -131,16 +131,16 @@ impl Tray {
         self.save_replay.set_enabled(state.can_save_replay);
         self.screenshot.set_text(tr!("Hacer captura de pantalla", "Take Screenshot"));
         self.screenshot.set_enabled(!state.saving);
-        self.show.set_text(tr!("Mostrar Obs Lite", "Show Obs Lite"));
+        self.show.set_text(tr!("Mostrar Tinycorder", "Show Tinycorder"));
         self.exit.set_text(tr!("Salir", "Exit"));
         let tooltip = match (state.recording, state.paused, state.replay) {
-            (true, true, _) => tr!("Obs Lite · En pausa", "Obs Lite · Paused"),
-            (true, false, _) => tr!("Obs Lite · Grabando", "Obs Lite · Recording"),
-            (false, _, true) => tr!("Obs Lite · Búfer de repetición", "Obs Lite · Replay Buffer"),
-            _ => "Obs Lite",
+            (true, true, _) => tr!("Tinycorder · En pausa", "Tinycorder · Paused"),
+            (true, false, _) => tr!("Tinycorder · Grabando", "Tinycorder · Recording"),
+            (false, _, true) => tr!("Tinycorder · Búfer de repetición", "Tinycorder · Replay Buffer"),
+            _ => "Tinycorder",
         };
         // Linux desktops show the title, the app's name, above this text: idle, it would say it twice.
-        let repeats_title = cfg!(target_os = "linux") && tooltip == "Obs Lite";
+        let repeats_title = cfg!(target_os = "linux") && tooltip == "Tinycorder";
         let _ = self.icon.set_tooltip((!repeats_title).then_some(tooltip));
         let icon = if state.recording {
             &self.recording_icon
@@ -208,8 +208,8 @@ mod tests {
             (item.get_property::<String>("Id").await.unwrap(), item.get_property::<String>("Title").await.unwrap(), (hover.2, hover.3))
         });
         drop(tray);
-        assert_eq!((id.as_str(), title.as_str()), ("obs-lite", "Obs Lite"));
+        assert_eq!((id.as_str(), title.as_str()), ("tinycorder", "Tinycorder"));
         // The name once when idle, not again as the hover text's second line.
-        assert_eq!(hover, ("Obs Lite".to_string(), String::new()));
+        assert_eq!(hover, ("Tinycorder".to_string(), String::new()));
     }
 }

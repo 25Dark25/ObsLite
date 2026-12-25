@@ -1,4 +1,4 @@
-//! Persistent user settings stored as JSON in %APPDATA%\obs-lite\settings.json, or in a
+//! Persistent user settings stored as JSON in %APPDATA%\tinycorder\settings.json, or in a
 //! settings.json next to the executable when there is one (a portable copy).
 
 use std::fs::{self, File};
@@ -16,7 +16,7 @@ pub enum Quality {
     /// An older Obs Lite reads this as the default, Medium.
     Smaller,
     Low,
-    /// Added after the first three: an older Obs Lite reads it as the default, Medium.
+    /// Added after the first three: an older Tinycorder reads it as the default, Medium.
     LowMedium,
     Medium,
     MediumHigh,
@@ -153,11 +153,11 @@ impl Resolution {
     }
 }
 
-/// A recording obs-lite may have stopped writing partway.
+/// A recording tinycorder may have stopped writing partway.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Unfinished {
     pub path: PathBuf,
-    /// Its repair was started and did not end: obs-lite was killed meanwhile, or the file crashes it.
+    /// Its repair was started and did not end: tinycorder was killed meanwhile, or the file crashes it.
     #[serde(default)]
     pub tried: bool,
 }
@@ -313,7 +313,7 @@ impl Hotkeys {
 /// The volume sliders' top: 1 is 100 % (0 dB) and the gain is the square, so 2 is +12 dB.
 pub const MAX_VOLUME: f32 = 2.0;
 
-/// Where the main window was and how big when Obs Lite last closed.
+/// Where the main window was and how big when Tinycorder last closed.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WindowPlace {
     /// Top-left corner of the window's frame on the desktop, in pixels. Only Windows places a
@@ -334,7 +334,7 @@ pub struct WindowPlace {
 pub struct Config {
     /// `None` follows the Windows display language.
     pub language: Option<Language>,
-    /// Keep the obs-lite window out of every capture, including its own preview.
+    /// Keep the tinycorder window out of every capture, including its own preview.
     pub hide_from_capture: bool,
     /// Minimizing hides the window; the tray icon brings it back.
     pub minimize_to_tray: bool,
@@ -387,15 +387,15 @@ pub struct Config {
     pub hotkeys: Hotkeys,
     /// Seconds the replay buffer keeps.
     pub replay_seconds: u32,
-    /// Saved when Obs Lite closes, so the window opens again where it was.
+    /// Saved when Tinycorder closes, so the window opens again where it was.
     pub window: Option<WindowPlace>,
     /// The recordings started and not known to be finished, the newest last: repaired at start-up in
-    /// case obs-lite stopped while writing them.
+    /// case tinycorder stopped while writing them.
     pub unfinished: Vec<Unfinished>,
-    /// The one that Obs Lite up to 0.9.13 kept.
+    /// The one that Tinycorder up to 0.9.13 kept.
     #[serde(skip_serializing)]
     last_recording: Option<PathBuf>,
-    /// `unfinished` as this obs-lite last read or wrote it (see `save_to`).
+    /// `unfinished` as this tinycorder last read or wrote it (see `save_to`).
     #[serde(skip)]
     unfinished_on_disk: Vec<Unfinished>,
     /// Why the settings file could not be read or kept aside at start (locked by another
@@ -450,14 +450,14 @@ impl Default for Config {
     }
 }
 
-/// Where the settings are, decided once at start: a `settings.json` next to obs-lite makes it
+/// Where the settings are, decided once at start: a `settings.json` next to tinycorder makes it
 /// portable, its settings kept with it; otherwise the user's config folder.
 pub fn path() -> Option<&'static Path> {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
     PATH.get_or_init(|| {
         // Tests never touch the user's settings.
         if cfg!(test) {
-            return Some(std::env::temp_dir().join(format!("obs-lite-test-{}", std::process::id())).join("settings.json"));
+            return Some(std::env::temp_dir().join(format!("tinycorder-test-{}", std::process::id())).join("settings.json"));
         }
         std::env::current_exe().ok().and_then(|exe| portable(&exe)).or_else(usual_path)
     })
@@ -466,7 +466,29 @@ pub fn path() -> Option<&'static Path> {
 
 /// The settings file in the user's config folder.
 fn usual_path() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("obs-lite").join("settings.json"))
+    let config = dirs::config_dir()?;
+    let path = config.join("tinycorder").join("settings.json");
+    bring_settings(&config.join(FORMER_NAME).join("settings.json"), &path);
+    Some(path)
+}
+
+/// What the application was called up to 1.2.0: its settings folder had this name.
+const FORMER_NAME: &str = "obs-lite";
+
+/// Copies the settings at `former` to `path` the first time, when there are none there yet.
+fn bring_settings(former: &Path, path: &Path) {
+    if path.exists() {
+        return;
+    }
+    // Held for a moment by another program (see `Config::load`), they would never be brought: the
+    // defaults are saved as the new ones.
+    for _ in 0..10 {
+        match fs::read(former) {
+            Ok(settings) if write_replacing(path, &settings).is_ok() => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
 }
 
 /// The `settings.json` next to the executable `exe`, if there is one.
@@ -507,8 +529,8 @@ impl Config {
         self.unreadable.as_deref()
     }
 
-    /// Writes the settings in use to `target`, for a backup or another copy of Obs Lite (as the
-    /// `settings.json` next to a portable `obs-lite.exe`). A recording to repair stays with this
+    /// Writes the settings in use to `target`, for a backup or another copy of Tinycorder (as the
+    /// `settings.json` next to a portable `tinycorder.exe`). A recording to repair stays with this
     /// copy, unless `target` is its own settings file.
     pub fn export_to(&mut self, target: &Path) -> std::io::Result<()> {
         self.export_with_settings(target, path())
@@ -545,7 +567,7 @@ impl Config {
     }
 
     /// Settings edited by hand brought within limits: a replay buffer of a day would fill
-    /// the memory, and a relative folder would put recordings wherever obs-lite was started from.
+    /// the memory, and a relative folder would put recordings wherever tinycorder was started from.
     fn within_range(mut self) -> Self {
         self.hotkeys.move_seconds_up();
         self.replay_seconds = self.replay_seconds.clamp(5, 600);
@@ -598,7 +620,7 @@ impl Config {
         self.save_to(path)
     }
 
-    /// Another obs-lite may run with the same settings and have started or finished recordings
+    /// Another tinycorder may run with the same settings and have started or finished recordings
     /// since this one read them: only what this one changed in `unfinished` is changed there.
     fn save_to(&mut self, path: &Path) -> std::io::Result<()> {
         if let Some(e) = &self.unreadable {
@@ -653,13 +675,13 @@ fn write_replacing(path: &Path, data: &[u8]) -> std::io::Result<()> {
     }
 }
 
-/// The new file `write_replacing` writes first: one per process, as another obs-lite saving at the
+/// The new file `write_replacing` writes first: one per process, as another tinycorder saving at the
 /// same moment would otherwise write into the same one and leave a mix of both.
 fn new_file(path: &Path) -> PathBuf {
     path.with_extension(format!("{}.new", std::process::id()))
 }
 
-/// Whether no other obs-lite runs with these settings: the first holds a lock on a file next to
+/// Whether no other tinycorder runs with these settings: the first holds a lock on a file next to
 /// them until it exits. Only that one repairs a recording cut short, which another may still be
 /// writing.
 pub fn first_instance() -> bool {
@@ -680,13 +702,47 @@ fn try_lock(path: &Path) -> Option<File> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_settings_of_the_former_name_are_brought_once() {
+        let dir = std::env::temp_dir().join(format!("tinycorder-former-{}", std::process::id()));
+        let (former, path) = (dir.join("former").join("settings.json"), dir.join("new").join("settings.json"));
+        bring_settings(&former, &path);
+        assert!(!path.exists() && !dir.exists(), "nothing to bring, nothing made");
+
+        fs::create_dir_all(former.parent().unwrap()).unwrap();
+        fs::write(&former, r#"{"fps": 30}"#).unwrap();
+        bring_settings(&former, &path);
+        assert_eq!(Config::load_from(&path).fps, 30);
+        assert!(former.exists(), "the former ones stay, for a former version");
+
+        // Another program holds them for a moment.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::remove_file(&path).unwrap();
+            let held = File::options().read(true).share_mode(0).open(&former).unwrap();
+            let release = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                drop(held);
+            });
+            bring_settings(&former, &path);
+            release.join().unwrap();
+            assert_eq!(Config::load_from(&path).fps, 30, "lost for good");
+        }
+
+        fs::write(&path, r#"{"fps": 120}"#).unwrap();
+        bring_settings(&former, &path);
+        assert_eq!(Config::load_from(&path).fps, 120, "settings in use are not replaced");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn cut(path: &str) -> Vec<Unfinished> {
         vec![Unfinished { path: path.into(), tried: false }]
     }
 
     #[test]
     fn another_instance_does_not_lose_the_recording_to_repair() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-two-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-two-{}", std::process::id()));
         let file = dir.join("settings.json");
         Config::default().save_to(&file).unwrap();
         let (mut first, mut second) = (Config::load_from(&file), Config::load_from(&file));
@@ -704,11 +760,11 @@ mod tests {
 
     #[test]
     fn the_recordings_to_repair_of_two_instances_and_a_repair_are_saved() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-repair-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-repair-{}", std::process::id()));
         let file = dir.join("settings.json");
         let mut config = Config { unfinished: cut("cut.mp4"), ..Config::default() };
         config.save_to(&file).unwrap();
-        // The first obs-lite repairs the recording cut short; another one records meanwhile.
+        // The first tinycorder repairs the recording cut short; another one records meanwhile.
         let (mut first, mut second) = (Config::load_from(&file), Config::load_from(&file));
         first.unfinished = Vec::new();
         second.unfinished = cut("new.mp4");
@@ -735,7 +791,7 @@ mod tests {
 
     #[test]
     fn only_one_process_holds_the_instance_lock() {
-        let path = std::env::temp_dir().join(format!("obs-lite-lock-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("tinycorder-lock-{}", std::process::id()));
         let held = try_lock(&path).expect("free at first");
         // A second open file is what a second process would have.
         assert!(try_lock(&path).is_none());
@@ -746,7 +802,7 @@ mod tests {
 
     #[test]
     fn settings_are_replaced_whole() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-settings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-settings-{}", std::process::id()));
         let path = dir.join("settings.json");
         write_replacing(&path, b"old").unwrap();
         write_replacing(&path, b"new").unwrap();
@@ -761,7 +817,7 @@ mod tests {
 
     #[test]
     fn a_failed_save_does_not_forget_the_recording_before_a_retry() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-retry-save-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-retry-save-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut config = Config::default();
         config.save_to(&path).unwrap();
@@ -779,7 +835,7 @@ mod tests {
 
     #[test]
     fn a_failed_save_does_not_replace_a_newer_recording_from_another_instance() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-retry-other-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-retry-other-{}", std::process::id()));
         let path = dir.join("settings.json");
         let (mut first, mut second) = (Config::default(), Config::default());
         second.unfinished = cut("one.mp4");
@@ -797,7 +853,7 @@ mod tests {
 
     #[test]
     fn a_failed_save_retries_clearing_a_repaired_recording() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-retry-clear-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-retry-clear-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut config = Config { unfinished: cut("repaired.mp4"), ..Config::default() };
         config.save_to(&path).unwrap();
@@ -848,7 +904,7 @@ mod tests {
 
     #[test]
     fn a_quality_this_version_does_not_know_falls_back_to_medium() {
-        // What an older Obs Lite does with LowMedium or MediumHigh, seen from here.
+        // What an older Tinycorder does with LowMedium or MediumHigh, seen from here.
         let c = Config::parse(r#"{"fps": 30, "quality": "Lowest"}"#).expect("one unknown value drops the settings");
         assert_eq!((c.fps, c.quality), (30, Quality::Medium));
         let c = Config::parse(r#"{"quality": "MediumHigh"}"#).unwrap();
@@ -915,7 +971,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_settings_file_is_kept_aside() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-bad-{}", std::process::id()));
         let path = dir.join("settings.json");
         // A hand edit that left a missing quote.
         write_replacing(&path, br#"{"fps": 30, "output_dir": "D:\Videos}"#).unwrap();
@@ -930,7 +986,7 @@ mod tests {
 
     #[test]
     fn a_failed_backup_does_not_replace_damaged_settings_with_defaults() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-backup-blocked-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-backup-blocked-{}", std::process::id()));
         let path = dir.join("settings.json");
         let backup = path.with_extension("json.bad");
         let damaged = br#"{"fps": 30, "output_dir": "unfinished"#;
@@ -959,7 +1015,7 @@ mod tests {
 
     #[test]
     fn a_save_waits_until_damaged_settings_can_be_kept_aside() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-backup-retry-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-backup-retry-{}", std::process::id()));
         let path = dir.join("settings.json");
         let backup = path.with_extension("json.bad");
         write_replacing(&path, br#"{"fps": 30}"#).unwrap();
@@ -1020,7 +1076,7 @@ mod tests {
 
     #[test]
     fn a_settings_file_that_cannot_be_opened_is_not_replaced_by_the_defaults() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-locked-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-locked-{}", std::process::id()));
         let path = dir.join("settings.json");
         write_replacing(&path, br#"{"fps": 30}"#).unwrap();
         let held = Unreadable::new(&path);
@@ -1040,7 +1096,7 @@ mod tests {
 
     #[test]
     fn a_save_while_the_file_cannot_be_read_keeps_the_recording_to_repair() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-held-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-held-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut config = Config { unfinished: cut("cut.mp4"), ..Config::default() };
         config.save_to(&path).unwrap();
@@ -1065,8 +1121,8 @@ mod tests {
 
     #[test]
     fn exported_settings_next_to_the_executable_make_it_portable() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-portable-{}", std::process::id()));
-        let exe = dir.join("obs-lite.exe");
+        let dir = std::env::temp_dir().join(format!("tinycorder-portable-{}", std::process::id()));
+        let exe = dir.join("tinycorder.exe");
         fs::create_dir_all(&dir).unwrap();
         let without = portable(&exe);
         // Exported there: the same settings, without the recording this copy has to repair.
@@ -1085,7 +1141,7 @@ mod tests {
 
     #[test]
     fn exporting_to_a_folder_that_cannot_be_written_says_so() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-export-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-export-{}", std::process::id()));
         // A folder where the file should go: it cannot be replaced by a file.
         fs::create_dir_all(dir.join("settings.json")).unwrap();
         let exported = Config::default().export_to(&dir.join("settings.json"));
@@ -1095,7 +1151,7 @@ mod tests {
 
     #[test]
     fn exporting_over_the_settings_in_use_reports_failure_and_keeps_recovery_state() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-export-own-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-export-own-{}", std::process::id()));
         let path = dir.join("settings.json");
         let mut config = Config { fps: 30, unfinished: cut("cut.mp4"), ..Config::default() };
         config.save_to(&path).unwrap();
@@ -1117,7 +1173,7 @@ mod tests {
 
     #[test]
     fn exporting_through_a_path_alias_preserves_the_recording_to_repair() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-export-alias-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-export-alias-{}", std::process::id()));
         fs::create_dir_all(dir.join("nested")).unwrap();
         let path = dir.join("settings.json");
         let mut aliases = vec![dir.join("nested").join("..").join("settings.json")];
@@ -1154,12 +1210,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn saving_through_a_linked_settings_file_keeps_the_link() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-linked-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-linked-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("dotfiles")).unwrap();
-        let (link, kept) = (dir.join("settings.json"), dir.join("dotfiles").join("obs-lite.json"));
+        let (link, kept) = (dir.join("settings.json"), dir.join("dotfiles").join("tinycorder.json"));
         fs::write(&kept, br#"{"fps": 30}"#).unwrap();
-        std::os::unix::fs::symlink("dotfiles/obs-lite.json", &link).unwrap();
+        std::os::unix::fs::symlink("dotfiles/tinycorder.json", &link).unwrap();
         let mut config = Config::load_from(&link);
         config.fps = 60;
         config.save_to(&link).unwrap();
@@ -1170,7 +1226,7 @@ mod tests {
 
     #[test]
     fn settings_edited_by_hand_stay_within_limits() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-range-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-range-{}", std::process::id()));
         let path = dir.join("settings.json");
         let absolute = std::env::temp_dir().join("recordings");
         let load = |json: String| {
@@ -1181,7 +1237,7 @@ mod tests {
         let huge = load(r#"{"replay_seconds": 1, "fps": 3000000000, "preview_fps": 240, "system_volume": -1.0, "output_dir": "videos"}"#.to_owned());
         let fine = load(serde_json::json!({"replay_seconds": 90, "fps": 30, "mic_volume": 0.5, "output_dir": absolute}).to_string());
         fs::remove_dir_all(&dir).unwrap();
-        // A day of video in memory, and recordings wherever obs-lite was started from.
+        // A day of video in memory, and recordings wherever tinycorder was started from.
         assert_eq!((wild.replay_seconds, wild.fps, wild.preview_fps, wild.mic_volume), (600, 1, 1, MAX_VOLUME));
         assert_eq!(wild.output_dir, Config::default().output_dir);
         assert_eq!((huge.replay_seconds, huge.fps, huge.preview_fps, huge.system_volume), (5, 240, 30, 0.0));

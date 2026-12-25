@@ -1372,7 +1372,7 @@ fn wait_while_writing(bus: &gst::Bus, path: &Path, idle: Duration) -> Option<gst
 }
 
 /// Creates the recording file and starts `pipeline` writing it. filesink takes no lock: the file
-/// is held open until it is finished, which keeps another obs-lite from taking it for a
+/// is held open until it is finished, which keeps another tinycorder from taking it for a
 /// recording cut short and repairing it while it is written. A pipeline that cannot start leaves
 /// no empty file behind.
 fn start_writing(pipeline: &gst::Pipeline, path: &Path) -> Result<std::fs::File, String> {
@@ -1642,7 +1642,7 @@ mod tests {
         // One file per recording: tests run at once.
         static RECORDINGS: AtomicU64 = AtomicU64::new(0);
         let n = RECORDINGS.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("obs-lite-gpu-{}-{n}.mp4", std::process::id()));
+        let path = std::env::temp_dir().join(format!("tinycorder-gpu-{}-{n}.mp4", std::process::id()));
         outputs.lock().unwrap().start_file(path.clone());
         let settings = EncoderSettings {
             origin,
@@ -1823,7 +1823,7 @@ mod tests {
         let _ = source.set_state(gst::State::Null);
         // Create the recording normally, then redirect filesink to /dev/full. Every write to it
         // fails as a full disk does (once filesink's 64 KB buffer fills).
-        let dir = std::env::temp_dir().join(format!("obs-lite-muxer-full-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-muxer-full-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("rec.mp4");
         let mp4 = Mp4::create(&path, &caps.unwrap(), None, packets[0].time).unwrap();
@@ -1844,7 +1844,7 @@ mod tests {
     #[test]
     fn a_file_still_being_written_is_waited_for() {
         gst::init().unwrap();
-        let path = std::env::temp_dir().join(format!("obs-lite-slow-write-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("tinycorder-slow-write-{}", std::process::id()));
         std::fs::write(&path, []).unwrap();
         let (bus, idle) = (gst::Bus::new(), Duration::from_secs(1));
         // A slow drive: it takes twice as long as is waited for with nothing written.
@@ -1898,7 +1898,7 @@ mod tests {
     #[test]
     fn a_muxer_that_cannot_start_leaves_no_empty_file() {
         gst::init().unwrap();
-        let dir = std::env::temp_dir().join(format!("obs-lite-nostart-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-nostart-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // filesink cannot open its file (its folder is missing): the pipeline does not start, as
         // the muxer's cannot where the file cannot be written.
@@ -1913,7 +1913,7 @@ mod tests {
     #[test]
     fn a_muxer_does_not_overwrite_a_file_created_after_naming() {
         gst::init().unwrap();
-        let dir = std::env::temp_dir().join(format!("obs-lite-muxer-existing-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-muxer-existing-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("rec.mp4");
         let original = b"existing recording";

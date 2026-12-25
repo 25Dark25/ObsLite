@@ -148,7 +148,7 @@ pub fn list_sources_now() -> Result<Vec<Source>, String> {
 }
 
 /// Displays first (the main one first, sized in pixels), then the windows on screen, without
-/// Obs Lite's own.
+/// Tinycorder's own.
 fn sources_of(content: &Objc<objc2_screen_capture_kit::SCShareableContent>) -> Vec<Source> {
     let displays = unsafe { content.0.displays() };
     let mut out = displays_in_order(displays.iter().map(|d| {
@@ -210,7 +210,7 @@ fn display_pixels(display: u32) -> Option<(usize, usize)> {
     (size.0 > 0 && size.1 > 0).then_some(size)
 }
 
-/// Normal windows on screen with a title, and their application's name, without Obs Lite's.
+/// Normal windows on screen with a title, and their application's name, without Tinycorder's.
 fn windows(content: &Objc<objc2_screen_capture_kit::SCShareableContent>) -> Vec<(objc2::rc::Retained<objc2_screen_capture_kit::SCWindow>, String, String)> {
     let own = std::process::id() as i32;
     let mut out = Vec::new();
@@ -294,7 +294,7 @@ fn window_info<T>(id: isize, read: impl FnOnce(*const std::ffi::c_void) -> T) ->
     info
 }
 
-/// Applications with a window on screen (one entry each), without Obs Lite.
+/// Applications with a window on screen (one entry each), without Tinycorder.
 fn audio_apps_of(content: &Objc<objc2_screen_capture_kit::SCShareableContent>) -> Vec<AudioApp> {
     let mut apps: Vec<AudioApp> = Vec::new();
     for (window, name, title) in windows(content) {
@@ -626,13 +626,13 @@ impl Drop for Session {
 
 /// What a source is captured as: its filter and its size in pixels.
 fn filter_for(source: SourceId, stop: &AtomicBool) -> Result<(Objc<SCContentFilter>, Size), String> {
-    // Also windows on another Space, as a full-screen one is when Obs Lite is looked at.
+    // Also windows on another Space, as a full-screen one is when Tinycorder is looked at.
     let content = sck::content(false, || stop.load(Ordering::Acquire))?;
     let gone = || tr!("la fuente ya no está disponible", "the source is no longer available").to_owned();
     let filter = match source {
         SourceId::Monitor(id) => {
             let display = unsafe { content.0.displays() }.iter().find(|d| unsafe { d.displayID() } as isize == id).ok_or_else(gone)?;
-            // Obs Lite's own windows are left in: they are what the user sees on that screen.
+            // Tinycorder's own windows are left in: they are what the user sees on that screen.
             unsafe { SCContentFilter::initWithDisplay_excludingWindows(SCContentFilter::alloc(), &display, &NSArray::new()) }
         }
         SourceId::Window(id) => {
@@ -756,7 +756,7 @@ fn run(opts: SessionOptions, shared: &Arc<Shared>, stop: &AtomicBool) -> Result<
     Ok(())
 }
 
-/// Keeps the display, and Obs Lite with its window hidden, from being put to sleep while it lives:
+/// Keeps the display, and Tinycorder with its window hidden, from being put to sleep while it lives:
 /// macOS does so when nobody touches the Mac, and a display asleep is not captured.
 struct Awake(Retained<ProtocolObject<dyn NSObjectProtocol>>);
 

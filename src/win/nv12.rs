@@ -1,4 +1,4 @@
-//! The canvas converted to NV12 for the encoder by two small shaders, as OBS Studio does, when
+//! The canvas converted to NV12 for the encoder by two small shaders when
 //! the output is the canvas's size: luma at full size, then chroma at half size, into the two
 //! planes of the same texture. The video processor did it before, and still does when the picture
 //! is scaled: on an Intel card it took about 50 MB (31 MB to make, 21 MB more at its first frame).

@@ -485,7 +485,7 @@ mod tests {
         // it, a disk full for the index): it stays fragmented, which still plays, and the error
         // keeps it to be repaired at the next start instead of saying it was saved.
         let (video, audio) = formats();
-        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-readonly-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-fmp4-readonly-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("out.mp4");
         let frame = TICKS_PER_SECOND / 60;
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn a_muxer_does_not_overwrite_a_file_created_after_naming() {
-        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-existing-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-fmp4-existing-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("out.mp4");
         let original = b"existing recording";
@@ -558,7 +558,7 @@ mod tests {
     fn written_file_becomes_a_regular_mp4(tracks: usize) {
         let (video, audio) = formats();
         let audio = Audio { tracks, ..audio };
-        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-{}-{tracks}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-fmp4-{}-{tracks}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("out.mp4");
         let frame = TICKS_PER_SECOND / 60;
@@ -638,7 +638,7 @@ mod tests {
     #[test]
     fn a_file_being_written_can_be_read_but_not_moved_or_deleted() {
         let (video, audio) = formats();
-        let dir = std::env::temp_dir().join(format!("obs-lite-fmp4-open-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tinycorder-fmp4-open-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("rec.mp4");
         let file = Mp4::create(&path, &video, Some(&audio), 0).unwrap();

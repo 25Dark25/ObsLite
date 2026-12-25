@@ -1,84 +1,103 @@
 <!--
-  Per-user installer for obs-lite: no administrator rights needed. Installs to
-  %LOCALAPPDATA%\Programs\obs-lite with a Start menu shortcut and, if chosen, a desktop one.
+  Per-user installer for tinycorder: no administrator rights needed. Installs to
+  %LOCALAPPDATA%\Programs\tinycorder with a Start menu shortcut and, if chosen, a desktop one.
 
   Build (installer/build.ps1 runs this; the release build calls it):
-    wix build installer/obs-lite.wxs -arch x64 -ext WixToolset.UI.wixext
-      -d Version=X.Y.Z -d BinDir=<folder with obs-lite.exe, LICENSE, THIRD-PARTY-LICENSES.html>
-      -d Icon=<icon.ico written by build.rs, in target/release/build/obs-lite/<hash>/out>
+    wix build installer/tinycorder.wxs -arch x64 -ext WixToolset.UI.wixext
+      -d Version=X.Y.Z -d BinDir=<folder with tinycorder.exe, LICENSE, THIRD-PARTY-LICENSES.html>
+      -d Icon=<icon.ico written by build.rs, in target/release/build/tinycorder/<hash>/out>
       -d DialogBmp=<installer-dialog.bmp, next to it> -d BannerBmp=<installer-banner.bmp, next to it>
-      -o obs-lite-X.Y.Z-windows-x64.msi
+      -o tinycorder-X.Y.Z-windows-x64.msi
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <!-- Never change the UpgradeCode: it is how a new version finds and replaces the old one. -->
-  <Package Name="Obs Lite" Manufacturer="25Dark25" Version="$(var.Version)" Language="1033"
+  <Package Name="Tinycorder" Manufacturer="25Dark25" Version="$(var.Version)" Language="1033"
            UpgradeCode="19D574EC-41A6-43BC-AFEA-67AA6A48D8FE" Scope="perUser">
-    <SummaryInformation Description="Obs Lite $(var.Version) installer" />
+    <SummaryInformation Description="Tinycorder $(var.Version) installer" />
     <!-- Same-version upgrades too: a rebuilt package of one version replaces the other instead of
          being installed next to it. -->
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Obs Lite is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Tinycorder is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
-    <Icon Id="ObsLite.ico" SourceFile="$(var.Icon)" />
-    <!-- Obs Lite's own pictures instead of WixUI's: drawn by build.rs from the app icon. -->
+    <Icon Id="Tinycorder.ico" SourceFile="$(var.Icon)" />
+    <!-- Tinycorder's own pictures instead of WixUI's: drawn by build.rs from the app icon. -->
     <WixVariable Id="WixUIDialogBmp" Value="$(var.DialogBmp)" />
     <WixVariable Id="WixUIBannerBmp" Value="$(var.BannerBmp)" />
-    <Property Id="ARPPRODUCTICON" Value="ObsLite.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Tinycorder.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/25Dark25/ObsLite" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
 
     <!-- Off by default; an upgrade keeps the previous choice. -->
     <Property Id="DESKTOPSHORTCUT">
+      <RegistrySearch Root="HKCU" Key="Software\tinycorder\Installer" Name="DesktopShortcut" Type="raw" />
       <RegistrySearch Root="HKCU" Key="Software\obs-lite\Installer" Name="DesktopShortcut" Type="raw" />
+    </Property>
+
+    <!-- Set when this replaces the application under the name it had up to 1.2.0, obs-lite, and in
+         every update after that one. -->
+    <Property Id="FORMERNAME">
+      <RegistrySearch Root="HKCU" Key="Software\obs-lite\Installer" Name="App" Type="raw" />
+      <RegistrySearch Root="HKCU" Key="Software\tinycorder\Installer" Name="FormerName" Type="raw" />
     </Property>
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="UserPrograms" Name="Programs">
-        <Directory Id="INSTALLFOLDER" Name="obs-lite" />
+        <Directory Id="INSTALLFOLDER" Name="tinycorder" />
+        <Directory Id="FORMERFOLDER" Name="obs-lite" />
       </Directory>
     </StandardDirectory>
 
     <!-- Files in the user profile need a registry key path (ICE38) and folder clean-up (ICE64). -->
     <Component Id="App" Directory="INSTALLFOLDER" Guid="C262EC46-31D1-469E-AC05-30519FF6D98F">
-      <File Id="ObsLiteExe" Source="$(var.BinDir)\obs-lite.exe" />
+      <File Id="TinycorderExe" Source="$(var.BinDir)\tinycorder.exe" />
       <File Source="$(var.BinDir)\LICENSE" Name="LICENSE.txt" />
       <File Source="$(var.BinDir)\THIRD-PARTY-LICENSES.html" />
-      <RegistryValue Root="HKCU" Key="Software\obs-lite\Installer" Name="App" Type="integer" Value="1" KeyPath="yes" />
+      <RegistryValue Root="HKCU" Key="Software\tinycorder\Installer" Name="App" Type="integer" Value="1" KeyPath="yes" />
       <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
       <RemoveFolder Id="RemoveUserPrograms" Directory="UserPrograms" On="uninstall" />
       <!-- Written by the app the first time it shows a notification (see win/sys.rs). -->
-      <RemoveRegistryKey Root="HKCU" Key="Software\Classes\AppUserModelId\io.github.25Dark25.ObsLite" Action="removeOnUninstall" />
+      <RemoveRegistryKey Root="HKCU" Key="Software\Classes\AppUserModelId\io.github.25Dark25.Tinycorder" Action="removeOnUninstall" />
+    </Component>
+
+    <!-- The program under its former name too: a version with that name opens it there once it has
+         updated, and so do shortcuts pinned to the taskbar. Started there, it opens the installed
+         one (see update.rs). -->
+    <Component Id="FormerName" Directory="FORMERFOLDER" Condition="FORMERNAME">
+      <CopyFile Id="FormerExe" FileId="TinycorderExe" DestinationDirectory="FORMERFOLDER" DestinationName="obs-lite.exe" />
+      <RegistryValue Root="HKCU" Key="Software\tinycorder\Installer" Name="FormerName" Type="integer" Value="1" KeyPath="yes" />
+      <RemoveFolder Id="RemoveFormerFolder" On="uninstall" />
     </Component>
 
     <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
-      <Shortcut Id="StartMenu" Name="Obs Lite" Description="Lightweight screen recorder"
-                Target="[#ObsLiteExe]" WorkingDirectory="INSTALLFOLDER" />
-      <RegistryValue Root="HKCU" Key="Software\obs-lite\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      <Shortcut Id="StartMenu" Name="Tinycorder" Description="Lightweight screen recorder"
+                Target="[#TinycorderExe]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\tinycorder\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
     <Component Id="DesktopShortcut" Directory="DesktopFolder" Condition="DESKTOPSHORTCUT = &quot;1&quot;">
-      <Shortcut Id="Desktop" Name="Obs Lite" Description="Lightweight screen recorder"
-                Target="[#ObsLiteExe]" WorkingDirectory="INSTALLFOLDER" />
-      <RegistryValue Root="HKCU" Key="Software\obs-lite\Installer" Name="DesktopShortcut" Type="string" Value="1" KeyPath="yes" />
+      <Shortcut Id="Desktop" Name="Tinycorder" Description="Lightweight screen recorder"
+                Target="[#TinycorderExe]" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\tinycorder\Installer" Name="DesktopShortcut" Type="string" Value="1" KeyPath="yes" />
     </Component>
 
     <Feature Id="Main">
       <ComponentRef Id="App" />
+      <ComponentRef Id="FormerName" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
     <!-- Run from the last page of the installer, as the user, without waiting for it. -->
-    <CustomAction Id="LaunchObsLite" Directory="INSTALLFOLDER" ExeCommand="&quot;[#ObsLiteExe]&quot;" Return="asyncNoWait" />
+    <CustomAction Id="LaunchTinycorder" Directory="INSTALLFOLDER" ExeCommand="&quot;[#TinycorderExe]&quot;" Return="asyncNoWait" />
 
-    <UIRef Id="ObsLiteUI" />
+    <UIRef Id="TinycorderUI" />
   </Package>
 
-  <!-- Welcome, shortcuts, ready, progress, finish (with Open Obs Lite). No licence page (MIT, shipped as LICENSE.txt)
+  <!-- Welcome, shortcuts, ready, progress, finish (with Open Tinycorder). No licence page (MIT, shipped as LICENSE.txt)
        and no folder choice: the per-user Programs folder needs no administrator rights. -->
   <Fragment>
-    <UI Id="ObsLiteUI">
+    <UI Id="TinycorderUI">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
       <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
       <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
@@ -97,7 +116,7 @@
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
         <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Shortcuts" />
-        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="Choose where to add shortcuts to Obs Lite." />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="Choose where to add shortcuts to Tinycorder." />
         <Control Id="StartMenu" Type="Text" X="20" Y="60" Width="330" Height="15" NoPrefix="yes" Text="A shortcut is always added to the Start menu." />
         <Control Id="Desktop" Type="CheckBox" X="20" Y="80" Width="330" Height="17" Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a shortcut on the &amp;desktop" />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
@@ -108,12 +127,12 @@
         </Control>
       </Dialog>
 
-      <!-- The last page offers to open Obs Lite, ticked. Not after a repair or removal (WixUI shows the
+      <!-- The last page offers to open Tinycorder, ticked. Not after a repair or removal (WixUI shows the
            box only when NOT Installed), and not with /passive or /qn, which show no last page: Update
            now opens the new version itself. -->
-      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Obs Lite" />
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Tinycorder" />
       <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
-      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchObsLite" Order="998" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchTinycorder" Order="998" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ShortcutsDlg" Condition="NOT Installed" />

@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Obs Lite</string>
+	<string>Tinycorder</string>
 	<key>CFBundleExecutable</key>
-	<string>obs-lite</string>
+	<string>tinycorder</string>
 	<key>CFBundleIconFile</key>
-	<string>obs-lite</string>
+	<string>tinycorder</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.25Dark25.ObsLite</string>
+	<string>io.github.25Dark25.Tinycorder</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Obs Lite</string>
+	<string>Tinycorder</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,11 +27,11 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Obs Lite shows your webcam in the preview and in recordings when you add it as a source.</string>
+	<string>Tinycorder shows your webcam in the preview and in recordings when you add it as a source.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Obs Lite records your microphone along with the screen.</string>
+	<string>Tinycorder records your microphone along with the screen.</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
 </dict>
