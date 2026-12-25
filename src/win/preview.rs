@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ,
     D3D11_BIND_SHADER_RESOURCE, D3D11_MAPPED_SUBRESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_IMMUTABLE,
     D3D11_USAGE_STAGING, D3D11_VIEWPORT, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread,
-    ID3D11PixelShader, ID3D11RenderTargetView, ID3D11Texture2D, ID3D11VertexShader,
+    ID3D11PixelShader, ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::core::Interface;
@@ -170,8 +170,8 @@ pub struct Shrinker {
     device: ID3D11Device,
     vs: ID3D11VertexShader,
     ps: ID3D11PixelShader,
-    /// The output picture, its CPU-readable copy and the sizes, for one pair of sizes.
-    sized: Option<Sized>,
+    /// The output picture and its CPU-readable copy, for one pair of sizes.
+    sized: Option<(Sized, ID3D11Texture2D)>,
 }
 
 struct Sized {
@@ -179,7 +179,6 @@ struct Sized {
     constants: ID3D11Buffer,
     target: ID3D11Texture2D,
     view: ID3D11RenderTargetView,
-    staging: ID3D11Texture2D,
 }
 
 impl Shrinker {
@@ -207,11 +206,11 @@ impl Shrinker {
             return Err(windows::core::Error::empty());
         }
         let sizes = [desc.Width, desc.Height, width, height];
-        if self.sized.as_ref().is_none_or(|s| s.sizes != sizes) {
+        if self.sized.as_ref().is_none_or(|(s, _)| s.sizes != sizes) {
             self.sized = None;
-            self.sized = Some(self.make_sized(sizes)?);
+            self.sized = Some((self.make_sized(sizes)?, self.make_staging((width, height))?));
         }
-        let s = self.sized.as_ref().expect("made above");
+        let (s, staging) = self.sized.as_ref().expect("made above");
         let mut source = None;
         unsafe { self.device.CreateShaderResourceView(texture, None, Some(&mut source))? };
         let lock = context.cast::<ID3D11Multithread>()?;
@@ -219,64 +218,112 @@ impl Shrinker {
             // The encoder's threads use the same context while recording: none of its calls may
             // come between these.
             lock.Enter();
-            context.IASetInputLayout(None);
-            context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            context.VSSetShader(&self.vs, None);
-            context.PSSetShader(&self.ps, None);
-            context.PSSetConstantBuffers(0, Some(&[Some(s.constants.clone())]));
-            context.PSSetShaderResources(0, Some(&[source]));
-            context.RSSetState(None);
-            context.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: width as f32, Height: height as f32, MaxDepth: 1.0, ..Default::default() }]));
-            context.OMSetBlendState(None, None, u32::MAX);
-            context.OMSetDepthStencilState(None, 0);
-            context.OMSetRenderTargets(Some(&[Some(s.view.clone())]), None);
-            context.Draw(3, 0);
-            // Let go of the picture, which the next frame is copied into.
-            context.OMSetRenderTargets(None, None);
-            context.PSSetShaderResources(0, Some(&[None]));
-            context.CopyResource(&s.staging, &s.target);
+            self.draw(context, source, s);
+            context.CopyResource(staging, &s.target);
             lock.Leave();
         }
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        unsafe { context.Map(&s.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))? };
+        unsafe { context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))? };
         let (row, pitch) = (width as usize * 4, mapped.RowPitch as usize);
         let rows = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, pitch * (height as usize - 1) + row) };
         let mut rgba = Vec::with_capacity(row * height as usize);
         for y in 0..height as usize {
             rgba.extend_from_slice(&rows[y * pitch..y * pitch + row]);
         }
-        unsafe { context.Unmap(&s.staging, 0) };
+        unsafe { context.Unmap(staging, 0) };
         Ok(rgba)
+    }
+
+    /// Draws `source` small into `s`. The caller holds the context's lock.
+    fn draw(&self, context: &ID3D11DeviceContext, source: Option<ID3D11ShaderResourceView>, s: &Sized) {
+        let (width, height) = (s.sizes[2] as f32, s.sizes[3] as f32);
+        unsafe {
+            context.IASetInputLayout(None);
+            context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.VSSetShader(&self.vs, None);
+            context.PSSetShader(&self.ps, None);
+            context.PSSetConstantBuffers(0, Some(&[Some(s.constants.clone())]));
+            // The target first: the picture read may still be bound as one, which would unbind it.
+            context.OMSetRenderTargets(Some(&[Some(s.view.clone())]), None);
+            context.PSSetShaderResources(0, Some(&[source]));
+            context.RSSetState(None);
+            context.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: width, Height: height, MaxDepth: 1.0, ..Default::default() }]));
+            context.OMSetBlendState(None, None, u32::MAX);
+            context.OMSetDepthStencilState(None, 0);
+            context.Draw(3, 0);
+            // Let go of the picture, which the next frame is copied into.
+            context.OMSetRenderTargets(None, None);
+            context.PSSetShaderResources(0, Some(&[None]));
+        }
     }
 
     fn make_sized(&self, sizes: [u32; 4]) -> windows::core::Result<Sized> {
         let d = &self.device;
-        let (mut constants, mut target, mut view, mut staging) = (None, None, None, None);
+        let (mut constants, mut target, mut view) = (None, None, None);
         let buffer = D3D11_BUFFER_DESC { ByteWidth: 16, Usage: D3D11_USAGE_IMMUTABLE, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() };
-        let mut desc = D3D11_TEXTURE2D_DESC {
-            Width: sizes[2],
-            Height: sizes[3],
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: 0,
-        };
+        let desc = D3D11_TEXTURE2D_DESC { BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32, ..small((sizes[2], sizes[3])) };
         unsafe {
             d.CreateBuffer(&buffer, Some(&D3D11_SUBRESOURCE_DATA { pSysMem: sizes.as_ptr().cast(), ..Default::default() }), Some(&mut constants))?;
             d.CreateTexture2D(&desc, None, Some(&mut target))?;
             let target = target.as_ref().expect("CreateTexture2D returned no texture");
             d.CreateRenderTargetView(target, None, Some(&mut view))?;
-            (desc.Usage, desc.BindFlags, desc.CPUAccessFlags) = (D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32);
-            d.CreateTexture2D(&desc, None, Some(&mut staging))?;
         }
-        fn made<T>(o: Option<T>) -> windows::core::Result<T> {
-            o.ok_or_else(windows::core::Error::empty)
-        }
-        Ok(Sized { sizes, constants: made(constants)?, target: made(target)?, view: made(view)?, staging: made(staging)? })
+        Ok(Sized { sizes, constants: made(constants)?, target: made(target)?, view: made(view)? })
+    }
+
+    /// The CPU-readable copy of an output picture.
+    fn make_staging(&self, size: (u32, u32)) -> windows::core::Result<ID3D11Texture2D> {
+        let desc = D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..small(size) };
+        let mut staging = None;
+        unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut staging))? };
+        made(staging)
+    }
+}
+
+fn made<T>(o: Option<T>) -> windows::core::Result<T> {
+    o.ok_or_else(windows::core::Error::empty)
+}
+
+/// An output picture, not yet bound to anything.
+fn small((width, height): (u32, u32)) -> D3D11_TEXTURE2D_DESC {
+    D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT,
+        ..Default::default()
+    }
+}
+
+/// The recording's canvas made small on the graphics card and left there, for a recording at a
+/// lower resolution where the driver's video processor does not work.
+pub struct Smaller {
+    shrinker: Shrinker,
+    source: ID3D11ShaderResourceView,
+    sized: Sized,
+}
+
+impl Smaller {
+    /// Of `canvas`, `input`-sized, to `output`, which is no larger.
+    pub fn new(device: &ID3D11Device, canvas: &ID3D11Texture2D, input: (u32, u32), output: (u32, u32)) -> windows::core::Result<Self> {
+        let shrinker = made(Shrinker::new(device))?;
+        let sized = shrinker.make_sized([input.0, input.1, output.0, output.1])?;
+        let mut source = None;
+        unsafe { device.CreateShaderResourceView(canvas, None, Some(&mut source))? };
+        Ok(Self { shrinker, source: made(source)?, sized })
+    }
+
+    /// The small picture, as `draw` left it.
+    pub fn picture(&self) -> &ID3D11Texture2D {
+        &self.sized.target
+    }
+
+    /// Draws the canvas as it is now. The caller holds the context's lock.
+    pub fn draw(&self, context: &ID3D11DeviceContext) {
+        self.shrinker.draw(context, Some(self.source.clone()), &self.sized);
     }
 }
 
