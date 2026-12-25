@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A lower recording quality, *Low*, in Settings › Recording, for smaller files: 3 Mbit/s at 1080p60, half
+  of *Standard*. Fast motion looks worse with it. Thanks to @louisdibiasi.
+
 ### Fixed
 
 - Repairing a damaged recording whose index comes right after an empty fragment no longer writes over
