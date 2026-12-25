@@ -13,7 +13,7 @@ use crate::i18n::{Language, tr};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Quality {
-    /// An older Obs Lite reads this as the default, Medium.
+    /// Shown as Low. An older version reads it as the default, Medium.
     Smaller,
     Low,
     /// Added after the first three: an older Tinycorder reads it as the default, Medium.

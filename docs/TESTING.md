@@ -143,7 +143,8 @@ cargo test --locked
 | `audio::a_mix_within_full_scale_is_untouched` | The limiter leaves a mix that fits exactly as it is. |
 | `audio::drops_oldest_samples_beyond_latency_bound` | A backed-up input drops its oldest samples instead of drifting. |
 | `config::stretch_to_16_by_9_widens_only_narrower_sources` | Stretch to 16:9 widens any source narrower than 16:9 to the 16:9 frame at its height (including 4:3 and odd sizes), leaves a 16:9 or wider source alone (also a 5120x2880 one), and scales a portrait frame or one wider than 3840 but narrower than 16:9 (4096x2560) down to 3840x2160, the tallest 16:9 frame within the 36864 macroblocks H.264 level 5.1/5.2 allows; off, the frame is the source, never widened. |
-| `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits, and the five are listed from smallest to largest. |
+| `config::bitrate_scales_with_pixel_rate` | Quality presets scale with resolution and frame rate, within limits, and the six are listed from smallest to largest. |
+| `config::smaller_quality_is_saved_and_reduces_the_1080p_bitrate` | The Low preset is kept in the settings file and takes 3 Mbit/s at 1080p60, half of Standard, never under 1.5 Mbit/s; the default stays Medium. |
 | `config::fps_over_60_drops_to_60_where_h264_cannot_take_it` | 120 fps stays 120 up to 2560×1440 and drops to 60 for 3440×1440 and 3840×2160, over H.264 level 5.2's macroblocks a second; 30 and 60 never change. |
 | `config::a_quality_this_version_does_not_know_falls_back_to_medium` | A quality preset this version does not know (as an older version sees the newer presets) falls back to Medium without dropping the other settings. |
 | `config::resolution_scales_down_only_and_keeps_aspect` | Output scaling never upscales and keeps even dimensions and aspect ratio. |
