@@ -61,8 +61,10 @@ check "updated from the repository" "$(installed)" "$published"
 # from there moves to the present address, and then gets the new version from it.
 cp -r "$work/site/flatpak" "$work/site/former"
 origin=$(flatpak info --user --show-origin "$app")
-# An address set by hand stays; the ones set by installing, as people have, follow the repository.
-flatpak remote-modify --user --url=http://127.0.0.1:8123/former --follow-redirect "$origin"
+# An address set by hand stays, which this line in the settings says (--follow-redirect does nothing
+# in Flatpak 1.14); the ones set by installing, as people have, follow the repository.
+flatpak remote-modify --user --url=http://127.0.0.1:8123/former "$origin"
+sed -i '/^url-is-set=/d' "${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}/repo/config"
 sleep 1
 publish 3 "$ours"
 flatpak update --user --noninteractive "$app"
