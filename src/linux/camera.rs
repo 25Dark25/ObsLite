@@ -155,7 +155,7 @@ fn best_caps(caps: &gst::Caps, can_decode: bool) -> Option<gst::Caps> {
             modes.push(((width.max(0) as u32, height.max(0) as u32, fps), caps.build()));
         }
     }
-    let best = crate::camera::best_mode(modes.iter().map(|(mode, _)| *mode))?;
+    let best = crate::camera::best_mode(modes.iter().map(|(mode, _)| *mode), crate::camera::OVERLAY_WIDTH)?;
     Some(modes.swap_remove(best).1)
 }
 
@@ -170,7 +170,7 @@ fn fastest(mode: &gst::StructureRef) -> Option<gst::Fraction> {
 
 /// Captures from `device` (the default camera if empty) until asked to stop, handing every
 /// picture to `shared`.
-pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
+pub fn capture(device: &str, _widest: u32, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
     gst::init().map_err(|e| e.to_string())?;
     let fd = open()?;
     // Allowed, also when it is not plugged in: it is looked for again.

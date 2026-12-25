@@ -573,8 +573,9 @@ impl App {
         #[cfg(target_os = "macos")]
         capture::set_listing_repaint(cc.egui_ctx.clone());
         app.pick_saved_source();
-        app.restart_preview(&cc.egui_ctx);
+        // The camera first: it may be what is previewed.
         app.restart_camera(&cc.egui_ctx);
+        app.restart_preview(&cc.egui_ctx);
         app.bind_hotkeys();
         if let Some(e) = hotkey_error {
             app.set_status(tr!("Atajos globales no disponibles: {}", "Global hotkeys unavailable: {}", e), None, true);
@@ -738,6 +739,13 @@ impl App {
         // A region belongs to the source it was drawn on.
         (self.config.region, self.config.absent_region) = (None, None);
         self.config.source_label = self.selected_source().map(|s| s.label.clone());
+        // A camera recorded by itself goes over the screen or window chosen now.
+        if self.config.camera_only() {
+            if let Some(camera) = &mut self.config.camera {
+                camera.only = false;
+            }
+            self.restart_camera(ctx);
+        }
         // The last picture is of the previous source, and so is the message that it was gone.
         self.texture = None;
         let said = self.source_lost_said.take();
@@ -831,12 +839,43 @@ impl App {
     fn restart_camera(&mut self, ctx: &egui::Context) {
         (self.camera, self.camera_texture, self.camera_seq, self.camera_ended_shown) = (None, None, None, false);
         if let Some(c) = &self.config.camera {
-            self.camera = Some(Camera::start(c.device.clone(), Some(ctx.clone())));
+            let widest = if self.config.camera_only() { camera::ONLY_WIDTH } else { camera::OVERLAY_WIDTH };
+            self.camera = Some(Camera::start(c.device.clone(), widest, Some(ctx.clone())));
         }
     }
 
-    /// The camera overlay, when a camera is configured and running.
+    /// Uses another camera, none, or the same one in another way.
+    fn set_camera(&mut self, ctx: &egui::Context, camera: Option<CameraConfig>) {
+        let before = self.config.camera_only();
+        self.config.camera = camera;
+        self.restart_camera(ctx);
+        if before || self.config.camera_only() {
+            // The last picture is of the previous source.
+            self.texture = None;
+            self.restart_preview(ctx);
+        }
+    }
+
+    /// Whether there is something to record: a screen or window, or the camera by itself.
+    fn has_source(&self) -> bool {
+        self.config.camera_only() || self.selected.is_some()
+    }
+
+    /// Captures the camera by itself (see `Config::camera_only`).
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn capture_camera(&self, ctx: &egui::Context, fps: u32, record: Option<RecordConfig>) -> Result<Session, String> {
+        #[cfg(windows)]
+        if let Some(camera) = &self.camera {
+            return Session::of_camera(camera.shared.clone(), fps, self.config.preview_fps, record, Some(ctx.clone()));
+        }
+        Err(source_gone().into())
+    }
+
+    /// The camera overlay, when a camera is configured and running, and not recorded by itself.
     fn overlay(&self) -> Option<Place> {
+        if self.config.camera_only() {
+            return None;
+        }
         self.camera.as_ref().filter(|c| !c.shared.ended()).and(self.config.camera.as_ref()).map(|c| c.place)
     }
 
@@ -908,7 +947,7 @@ impl App {
         self.restart_input(InputKind::System);
         // Nobody saw the display go meanwhile, and one that is back has another handle.
         #[cfg(not(target_os = "linux"))]
-        if matches!(self.selected, Some(SourceId::Monitor(m)) if !crate::platform::capture::display_connected(m)) {
+        if !self.config.camera_only() && matches!(self.selected, Some(SourceId::Monitor(m)) if !crate::platform::capture::display_connected(m)) {
             self.source_lost(source_gone().into());
             self.find_display();
         }
@@ -922,6 +961,13 @@ impl App {
         self.preview = None;
         self.texture_seq = None;
         if self.active_session().is_some() {
+            return;
+        }
+        if self.config.camera_only() {
+            match self.capture_camera(ctx, self.config.preview_fps, None) {
+                Ok(s) => self.preview = Some(s),
+                Err(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
+            }
             return;
         }
         #[cfg(not(target_os = "linux"))]
@@ -1004,6 +1050,11 @@ impl App {
     /// The selected source cannot be captured (e.g. its window was closed): stop showing
     /// it as the source and drop its last frame from the preview.
     fn source_lost(&mut self, message: String) {
+        // The screen or window chosen stays, for when the camera goes over it again.
+        if self.config.camera_only() {
+            (self.preview, self.texture, self.texture_seq) = (None, None, None);
+            return self.set_status(message, None, true);
+        }
         #[cfg(not(target_os = "linux"))]
         if matches!(self.selected, Some(SourceId::Monitor(m)) if !crate::platform::capture::display_connected(m)) {
             // One that stands in for the saved source stays that.
@@ -1275,10 +1326,12 @@ impl App {
         self.wake(ctx, false);
         #[cfg(not(target_os = "linux"))]
         self.find_display();
-        let Some(source) = self.selected else {
+        if !self.has_source() {
             self.set_status(tr!("Añade una fuente con el botón + del panel Fuentes.", "Add a source with the + button in the Sources dock."), None, true);
             return false;
-        };
+        }
+        // None: the camera by itself.
+        let source = self.selected.filter(|_| !self.config.camera_only());
         self.audio_ended_shown = [false; 3];
         // One capture session at a time: the recording session also feeds the preview. Its
         // pictures are counted from 0 again, so the one on screen is not taken for its first.
@@ -1320,10 +1373,10 @@ impl App {
         // one is recorded.
         #[cfg(not(target_os = "linux"))]
         let source = match source {
-            SourceId::Window(w) if !capture::window_open(w) => match self.follow_window(ctx).then_some(self.selected).flatten() {
+            Some(SourceId::Window(w)) if !capture::window_open(w) => match self.follow_window(ctx).then_some(self.selected).flatten() {
                 Some(new) => {
                     self.window_gone = None;
-                    new
+                    Some(new)
                 }
                 None => {
                     self.set_status(source_gone(), None, true);
@@ -1334,22 +1387,21 @@ impl App {
         };
         let inputs: Vec<_> =
             [&self.system, &self.mic, &self.app_audio].into_iter().flatten().map(|i| i.shared.clone()).collect();
-        let opts = SessionOptions {
-            source,
-            fps: self.config.fps,
-            cursor: self.config.cursor,
-            preview_fps: self.config.preview_fps,
-            record: Some(RecordConfig {
-                quality: self.config.quality,
-                resolution: self.config.resolution,
-                stretch_16_9: self.config.stretch_16_9,
-                audio_tracks: audio_tracks(inputs.len(), self.config.separate_audio_tracks),
-                region: self.config.region,
-                overlay: self.overlay(),
-                camera: self.overlay().and(self.camera.as_ref()).map(|c| c.shared.clone()),
-            }),
+        let record = Some(RecordConfig {
+            quality: self.config.quality,
+            resolution: self.config.resolution,
+            stretch_16_9: self.config.stretches(),
+            audio_tracks: audio_tracks(inputs.len(), self.config.separate_audio_tracks),
+            region: self.config.recorded_region(),
+            overlay: self.overlay(),
+            camera: self.overlay().and(self.camera.as_ref()).map(|c| c.shared.clone()),
+        });
+        let (fps, preview_fps) = (self.config.fps, self.config.preview_fps);
+        let session = match source {
+            Some(source) => Session::start(SessionOptions { source, fps, cursor: self.config.cursor, preview_fps, record }, Some(ctx.clone())),
+            None => self.capture_camera(ctx, fps, record),
         };
-        let session = match Session::start(opts, Some(ctx.clone())) {
+        let session = match session {
             Ok(s) => s,
             Err(e) => {
                 self.restart_preview(ctx);
@@ -1366,7 +1418,7 @@ impl App {
                 }
             })
         });
-        if let Some(camera) = &self.camera {
+        if let Some(camera) = self.camera.as_ref().filter(|_| !self.config.camera_only()) {
             let shared = session.shared.clone();
             *camera.shared.sink.lock().unwrap() = Some(Box::new(move |frame: &CameraFrame| {
                 // Scale outside the encoder lock: audio and screen frames wait on it, and audio
@@ -1547,7 +1599,7 @@ impl App {
             Ok(image) => image,
             Err(e) => return self.set_status(tr!("No se pudo hacer la captura: {}", "Could not take the screenshot: {}", e), None, true),
         };
-        let area = match capture::recorded_area(self.config.region, (width, height)) {
+        let area = match capture::recorded_area(self.config.recorded_region(), (width, height)) {
             Ok(area) => area,
             Err(e) => return self.set_status(tr!("No se pudo hacer la captura: {}", "Could not take the screenshot: {}", e), None, true),
         };
@@ -1859,7 +1911,7 @@ impl App {
                 self.display_back = None;
             }
             match error {
-                Some(_) if !by_user && retry_display(self.selected, self.display_retried) => {
+                Some(_) if !by_user && (retry_display(self.selected, self.display_retried) || self.config.camera_only() && not_just_tried(self.display_retried)) => {
                     self.display_retried = Some(Instant::now());
                     self.restart_preview(ctx);
                 }
@@ -1910,7 +1962,8 @@ impl App {
 
     /// `with_screen`: a new picture of the screen goes on screen in this pass.
     fn update_camera_texture(&mut self, ctx: &egui::Context, with_screen: bool) {
-        let Some(camera) = &self.camera else { return };
+        // One recorded by itself is the preview's own picture.
+        let Some(camera) = self.camera.as_ref().filter(|_| !self.config.camera_only()) else { return };
         // Not drawn while the preview is disabled; it catches up when enabled again.
         if !self.config.preview && !self.picking_region {
             return;
@@ -2167,8 +2220,8 @@ impl App {
     /// Never on macOS, whose recordings do not stretch yet.
     fn stretch_applies(&self, session: Option<&Session>, size: Option<(u32, u32)>) -> bool {
         !cfg!(target_os = "macos")
-            && self.config.stretch_16_9
-            && self.config.region.is_none()
+            && self.config.stretches()
+            && self.config.recorded_region().is_none()
             && !self.picking_region
             && session.and_then(Session::recorded_area).is_none_or(|area| {
                 size.is_some_and(|s| (s.0 & !1, s.1 & !1) == area)
@@ -2227,7 +2280,7 @@ impl App {
             let line = Stroke::new(ppp.floor().max(1.0) / ppp, color);
             ui.painter().rect_stroke(canvas, 0.0, line, egui::StrokeKind::Outside);
         }
-        if !self.config.preview && !self.picking_region && self.selected.is_some() {
+        if !self.config.preview && !self.picking_region && self.has_source() {
             let msg = tr!("Vista previa desactivada · clic derecho para activarla", "Preview disabled · right-click to enable it");
             painter.text(canvas.center(), Align2::CENTER_CENTER, msg, FontId::proportional(15.0), TEXT_MUTED);
             return;
@@ -2238,7 +2291,7 @@ impl App {
                 painter.image(texture.id(), canvas, uv, Color32::WHITE);
             }
             // Nothing to show yet: the first thing to do is right there.
-            None if self.selected.is_none() => {
+            None if !self.has_source() => {
                 let text = RichText::new(format!("+  {}", tr!("Añadir fuente", "Add Source"))).size(15.0).color(Color32::WHITE);
                 let button = Button::new(text).fill(PRIMARY).min_size(vec2(170.0, 38.0));
                 let place = Rect::from_center_size(canvas.center(), vec2(canvas.width().min(400.0), 38.0));
@@ -2255,7 +2308,7 @@ impl App {
             None => {}
         }
         let Some(source) = source.filter(|_| self.texture.is_some()) else { return };
-        let area = self.config.region.and_then(|r| r.fit(source));
+        let area = self.config.recorded_region().and_then(|r| r.fit(source));
         // The frame the recording is on: the region, or the whole source stretched to 16:9.
         let frame = preview_source.unwrap_or(source);
         let camera = self.overlay().zip(self.camera_texture.as_ref().map(|t| (t.id(), t.resolution())));
@@ -2273,7 +2326,7 @@ impl App {
         }
         if self.picking_region {
             self.pick_region(ui, &response, &painter, canvas, source);
-        } else if let Some(region) = self.config.region.and_then(|r| r.fit(source)) {
+        } else if let Some(region) = area {
             outline_region(&painter, canvas, region_rect(region, canvas, source));
         }
     }
@@ -2483,9 +2536,8 @@ impl App {
             }
             AddChoice::Camera(device) => {
                 // Another camera goes where the last one was.
-                let place = self.config.camera.as_ref().map_or_else(Place::default, |c| c.place);
-                self.config.camera = Some(CameraConfig { device: device.id, name: device.name, place });
-                self.restart_camera(ctx);
+                let (place, only) = self.config.camera.as_ref().map_or_else(Default::default, |c| (c.place, c.only));
+                self.set_camera(ctx, Some(CameraConfig { device: device.id, name: device.name, place, only }));
             }
         }
     }
@@ -2506,14 +2558,10 @@ impl App {
         });
     }
 
-    fn sources_dock(&mut self, ui: &mut egui::Ui) {
-        let recording = matches!(self.rec, RecState::Active { .. });
+    /// The screen's or window's row, with its options on a click; false if there is none.
+    fn source_row(&mut self, ui: &mut egui::Ui, recording: bool) -> bool {
         let ctx = ui.ctx().clone();
-        ui.spacing_mut().item_spacing.y = 6.0;
-        let Some(source) = self.selected_source() else {
-            ui.label(RichText::new(tr!("No hay ninguna fuente. Pulsa + para añadir una.", "No sources. Press + to add one.")).color(TEXT_MUTED));
-            return;
-        };
+        let Some(source) = self.selected_source() else { return false };
         let (kind, icon) = match source.id {
             SourceId::Monitor(_) => (tr!("Captura de pantalla", "Display Capture"), Icon::Display),
             SourceId::Window(_) => (tr!("Captura de ventana", "Window Capture"), Icon::Window),
@@ -2558,6 +2606,19 @@ impl App {
                 }
             });
         }
+        true
+    }
+
+    fn sources_dock(&mut self, ui: &mut egui::Ui) {
+        let recording = matches!(self.rec, RecState::Active { .. });
+        let ctx = ui.ctx().clone();
+        ui.spacing_mut().item_spacing.y = 6.0;
+        // A camera recorded by itself has only its own row: the screen is not recorded.
+        let only = self.config.camera_only();
+        if !only && !self.source_row(ui, recording) {
+            ui.label(RichText::new(tr!("No hay ninguna fuente. Pulsa + para añadir una.", "No sources. Press + to add one.")).color(TEXT_MUTED));
+            return;
+        }
         if let Some(exe) = self.config.app_audio.clone() {
             let running = self.app_audio.is_some();
             let below = if running { tr!("Captura de audio de aplicación", "Application Audio Capture") } else { tr!("No se está ejecutando", "Not running") };
@@ -2575,15 +2636,25 @@ impl App {
         if let Some(name) = self.config.camera.as_ref().map(|c| c.name.clone()) {
             let error = self.camera.as_ref().and_then(|c| c.shared.error.lock().unwrap().clone());
             let below = tr!("Dispositivo de captura de vídeo", "Video Capture Device");
-            let mut row = list_row(ui, Icon::Camera, &name, below, CARD, !recording);
+            let mut row = list_row(ui, Icon::Camera, &name, below, if only { ROW } else { CARD }, !recording);
             if let Some(e) = error {
                 row = row.on_hover_text(tr!("Error de la cámara: {}", "Camera error: {}", e));
             }
             if !recording {
                 row_menu(&row, |ui| {
+                    #[cfg(windows)]
+                    {
+                        let mut checked = only;
+                        let hint = tr!("Para una capturadora: la pantalla no se graba.", "For a capture card: the screen is not recorded.");
+                        if ui.checkbox(&mut checked, tr!("Grabar solo la cámara", "Record Only the Camera")).on_hover_text(hint).changed() {
+                            let camera = self.config.camera.clone().map(|c| CameraConfig { only: checked, ..c });
+                            self.set_camera(&ctx, camera);
+                            ui.close();
+                        }
+                        ui.separator();
+                    }
                     if ui.button(tr!("Quitar cámara", "Remove Camera")).clicked() {
-                        self.config.camera = None;
-                        self.restart_camera(&ctx);
+                        self.set_camera(&ctx, None);
                         ui.close();
                     }
                 });
@@ -3379,7 +3450,8 @@ impl eframe::App for App {
             }
         }
         if let Some(camera) = &self.camera {
-            camera.shared.hidden.store(no_preview || covered, Ordering::Relaxed);
+            // Recorded by itself, it is the session that wakes the window for its pictures.
+            camera.shared.hidden.store(no_preview || covered || self.config.camera_only(), Ordering::Relaxed);
             camera.shared.set_preview_interval(preview_interval(self.config.preview_fps));
             // The camera wakes the window when its next picture is due, once per pass.
             camera.shared.want_picture_at((self.camera_texture.is_some()).then_some(self.camera_due));
@@ -4046,9 +4118,9 @@ struct Rate {
 impl Rate {
     /// For what `c` records of a source of `source` pixels.
     fn new(c: &Config, source: (u32, u32)) -> Self {
-        let area = match c.region.and_then(|r| r.fit(source)) {
+        let area = match c.recorded_region().and_then(|r| r.fit(source)) {
             Some(region) => (region.width, region.height),
-            None => crate::config::canvas_size(c.stretch_16_9, source),
+            None => crate::config::canvas_size(c.stretches(), source),
         };
         let size = c.resolution.apply(area);
         let inputs = [c.system_audio, c.mic, c.app_audio.is_some()].into_iter().filter(|on| *on).count();
@@ -4921,7 +4993,11 @@ fn retry_display(selected: Option<SourceId>, last: Option<Instant>) -> bool {
         Some(SourceId::Window(w)) => capture::window_open(w),
         _ => false,
     };
-    there && last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+    there && not_just_tried(last)
+}
+
+fn not_just_tried(last: Option<Instant>) -> bool {
+    last.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
 }
 
 /// An audio input that stopped with an error (its device was unplugged, say).
@@ -5739,7 +5815,7 @@ mod tests {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         let ctx = test_context();
         let mut app = test_app();
-        app.config.camera = Some(CameraConfig { device: "cam".into(), name: "Cam".into(), place: Place { x: 1.0, y: 1.0, width: 0.2 } });
+        app.config.camera = Some(CameraConfig { device: "cam".into(), name: "Cam".into(), place: Place { x: 1.0, y: 1.0, width: 0.2 }, only: false });
         app.camera = Some(Camera::start_with(|_, _| Err("unplugged".into()), true, None));
         let start = Instant::now();
         while !app.camera.as_ref().unwrap().shared.ended() && start.elapsed() < Duration::from_secs(1) {
@@ -6781,7 +6857,7 @@ mod tests {
         let mut app = test_app();
         app.sources = vec![Source { id: SourceId::Monitor(1), label: "Display 1".into() }];
         app.selected = Some(SourceId::Monitor(1));
-        app.config.camera = Some(CameraConfig { device: "cam".into(), name: "Cam".into(), place: Place::default() });
+        app.config.camera = Some(CameraConfig { device: "cam".into(), name: "Cam".into(), place: Place::default(), only: false });
         let ctx = test_context();
         sources_pass(&ctx, &mut app, Vec::new());
         let texts = sources_pass(&ctx, &mut app, Vec::new());
@@ -6800,6 +6876,39 @@ mod tests {
         let row = find(&texts, tr!("Captura de pantalla", "Display Capture")).expect("source row drawn");
         let texts = click(&ctx, &mut app, row, egui::PointerButton::Secondary);
         assert!(find(&texts, tr!("Seleccionar región…", "Select Region…")).is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_camera_is_recorded_by_itself_until_a_screen_is_chosen() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        app.sources = vec![Source { id: SourceId::Monitor(1), label: "Display 1".into() }];
+        app.selected = Some(SourceId::Monitor(1));
+        let region = Region { x: 0, y: 0, width: 100, height: 100 };
+        (app.config.region, app.config.stretch_16_9) = (Some(region), true);
+        app.config.camera = Some(CameraConfig { device: "cam".into(), name: "Cam".into(), place: Place::default(), only: false });
+        app.camera = Some(Camera::start_with(|_, _| Ok(()), true, None));
+        let ctx = test_context();
+        sources_pass(&ctx, &mut app, Vec::new());
+        let find = |texts: &[(String, egui::Pos2)], start: &str| texts.iter().find(|(t, _)| t.starts_with(start)).map(|(_, at)| *at);
+        let screen = tr!("Captura de pantalla", "Display Capture");
+        let texts = sources_pass(&ctx, &mut app, Vec::new());
+        assert!(find(&texts, screen).is_some());
+        let row = find(&texts, "Cam").expect("camera row drawn");
+        let texts = click(&ctx, &mut app, row, egui::PointerButton::Secondary);
+        let option = find(&texts, tr!("Grabar solo la cámara", "Record Only the Camera")).expect("the option is in the camera's menu");
+        let texts = click(&ctx, &mut app, option, egui::PointerButton::Primary);
+        assert!(app.config.camera_only() && app.has_source());
+        assert!(find(&texts, screen).is_none(), "the screen is not recorded, but its row shows");
+        // Nothing of the screen's applies, and the camera is not drawn over itself.
+        assert!(app.config.recorded_region().is_none() && !app.config.stretches() && app.overlay().is_none());
+        // What was chosen of the screen is kept for later, also when the camera cannot be captured.
+        app.source_lost("no".into());
+        assert!(app.selected == Some(SourceId::Monitor(1)) && app.config.region == Some(region));
+        // A screen chosen from the + menu is what is recorded from then on, with the camera over it.
+        app.select_source(&ctx, SourceId::Monitor(1));
+        assert!(!app.config.camera_only() && app.config.camera.is_some());
     }
 
     #[test]

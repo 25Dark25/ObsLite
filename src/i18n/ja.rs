@@ -100,6 +100,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Remove Application Audio", "アプリケーション音声を削除"),
     ("Camera", "カメラ"),
     ("Remove Camera", "カメラを削除"),
+    ("Record Only the Camera", "カメラだけを録画"),
+    ("For a capture card: the screen is not recorded.", "キャプチャーボード向け：画面は録画されません。"),
     ("Screen or Window Capture", "画面またはウィンドウキャプチャ"),
     ("region", "範囲"),
     ("Not running", "実行されていません"),
