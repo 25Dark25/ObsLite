@@ -34,7 +34,7 @@ env:
   # The key that signs the Flatpak repository, and where pages.yml publishes it. Both are in every
   # installed copy: changing either leaves those without updates.
   FLATPAK_KEY: "126EF43AF428B5C2838B78A9FBD481DE8B2A8A09"
-  FLATPAK_URL: https://25dark25.github.io/Tinycorder/flatpak
+  FLATPAK_URL: https://25dark25.github.io/ObsLite/flatpak
 
 jobs:
   windows:
