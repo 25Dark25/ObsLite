@@ -349,15 +349,15 @@ cargo test --locked
 
 ## Results
 
+Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
+checked on real machines. What was checked, and what was not:
+
 2026-12-25, Windows 11, a laptop's Integrated Camera (1280×720 at 30 fps at most) captured by
 itself, as *Record Only the Camera* does, by a test without a window in an optimized build. Two
 recordings at 60 fps on the hardware encoder: every camera picture used (240 in 8 s), no frame
 slot skipped, 0.8–1.0 s of CPU time in 8 s; only previewed at 5 fps, 0.5 s in 8 s. In a debug
 build, a screenshot and a saved replay were right as well. Not verified: a USB capture card,
 1080p at 60 fps, and unplugging the camera.
-
-Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
-checked on real machines. What was checked, and what was not:
 
 2026-12-24, minimized with nothing recording, Windows 11, Intel UHD with Quick Sync, 1920x1080 at
 144 Hz, the published 1.2.0 and a release build of the change, portable copies with the same settings
