@@ -30,8 +30,9 @@ use windows_capture::d3d11::create_d3d_device;
 use windows_future::AsyncActionCompletedHandler;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, DISPLAY_DEVICEW, EnumDisplayDevicesW, MONITORINFOEXW,  HMONITOR, RGN_ERROR, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
     D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
 };
 use windows::core::{BOOL, Interface, PCWSTR};
@@ -40,6 +41,7 @@ use windows_capture::window::Window;
 use super::duplication::{Duplication, OnFrame, Screen, device_for};
 use super::encoder::{Com, Encoder, EncoderSettings, Outputs};
 use super::preview::Shrinker;
+use crate::camera::{CameraFrame, CameraShared};
 use crate::media::Clock;
 use crate::capture::{
     AudioApp, PREVIEW_DEFAULT_WIDTH, PreviewFrame, RecordConfig, SessionOptions, Source, SourceId, bgra_to_rgba,
@@ -915,6 +917,8 @@ enum Control {
     Duplication(Duplication),
     /// Window Capture.
     Window(WindowCapture),
+    /// A camera recorded by itself, on the camera's own thread.
+    Camera(CameraCapture),
 }
 
 impl Control {
@@ -923,6 +927,7 @@ impl Control {
             Self::Wgc(c) => c.is_finished(),
             Self::Duplication(d) => d.is_finished(),
             Self::Window(w) => w.is_finished(),
+            Self::Camera(c) => c.failed.lock().unwrap().is_some(),
         }
     }
 
@@ -933,7 +938,64 @@ impl Control {
             Self::Wgc(c) => c.stop().map_err(|e| e.to_string()),
             Self::Duplication(d) => d.stop(),
             Self::Window(w) => w.stop(),
+            Self::Camera(c) => c.stop(),
         }
+    }
+}
+
+/// A camera whose pictures are captured as a screen's are.
+struct CameraCapture {
+    camera: Arc<CameraShared>,
+    /// Why its pictures cannot be used, once one failed.
+    failed: Arc<Mutex<Option<String>>>,
+}
+
+impl CameraCapture {
+    fn stop(self) -> Result<(), String> {
+        // Waits for the picture being used, if there is one.
+        *self.camera.sink.lock().unwrap() = None;
+        self.failed.lock().unwrap().take().map_or(Ok(()), Err)
+    }
+}
+
+/// Puts a camera's pictures on the graphics card and hands them on.
+struct CameraPictures {
+    sink: Sink,
+    device: Com<ID3D11Device>,
+    context: Com<ID3D11DeviceContext>,
+    texture: Option<(Size, Com<ID3D11Texture2D>)>,
+    /// When the next picture is due while nothing is recorded: those between are left out.
+    due: Option<Instant>,
+}
+
+impl CameraPictures {
+    fn frame(&mut self, frame: &CameraFrame) -> Result<(), BoxError> {
+        if self.sink.flags.record.is_none()
+            && let Some(interval) = self.sink.flags.preview_interval
+        {
+            let Some(due) = crate::capture::next_preview_deadline(Instant::now(), self.due, interval, 60) else { return Ok(()) };
+            self.due = Some(due);
+        }
+        let size = (frame.width, frame.height);
+        if self.texture.as_ref().is_none_or(|(made, _)| *made != size) {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: size.0,
+                Height: size.1,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                ..Default::default()
+            };
+            let mut texture = None;
+            unsafe { self.device.0.CreateTexture2D(&desc, None, Some(&mut texture))? };
+            self.texture = Some((size, Com(texture.expect("CreateTexture2D returned no texture"))));
+        }
+        let texture = &self.texture.as_ref().expect("made above").1.0;
+        unsafe { self.context.0.UpdateSubresource(texture, 0, None, frame.bgra.as_ptr().cast(), size.0 * 4, 0) };
+        self.sink.frame(&self.device.0, &self.context.0, texture, true)
     }
 }
 
@@ -969,15 +1031,42 @@ impl Session {
         Ok(Self { control: Some(Control::Wgc(control)), shared })
     }
 
+    /// Captures `camera`'s pictures in place of a screen's. One that stops (unplugged, say) leaves
+    /// its last picture until it sends one again.
+    pub fn of_camera(camera: Arc<CameraShared>, fps: u32, preview_fps: u32, record: Option<RecordConfig>, repaint: Option<eframe::egui::Context>) -> Result<Self, String> {
+        let shared = Arc::new(Shared::new(repaint));
+        let (device, context) = create_d3d_device().map_err(|e| e.to_string())?;
+        // The encoder, the screenshot and the window use the device from other threads.
+        let _ = unsafe { context.cast::<ID3D11Multithread>().map_err(|e| e.to_string())?.SetMultithreadProtected(true) };
+        let flags = Flags { shared: shared.clone(), record, fps, preview_interval: preview_interval(preview_fps) };
+        let pictures = Mutex::new(CameraPictures { sink: Sink::new(flags), device: Com(device), context: Com(context), texture: None, due: None });
+        let failed = Arc::new(Mutex::new(None));
+        *camera.sink.lock().unwrap() = Some(Box::new({
+            let failed = failed.clone();
+            move |frame: &CameraFrame| {
+                if failed.lock().unwrap().is_some() {
+                    return;
+                }
+                let mut pictures = pictures.lock().unwrap();
+                if let Err(e) = pictures.frame(frame) {
+                    *failed.lock().unwrap() = Some(e.to_string());
+                    pictures.sink.ended();
+                }
+            }
+        }));
+        Ok(Self { control: Some(Control::Camera(CameraCapture { camera, failed })), shared })
+    }
+
     /// The capture thread exited (source closed or handler error), or no more pictures can come.
     pub fn is_finished(&self) -> bool {
         self.control.as_ref().is_none_or(Control::is_finished) || self.lost().is_some()
     }
 
-    /// Why Windows Graphics Capture of a screen sends no more pictures: the graphics driver
-    /// restarted, of which it says nothing. The other captures end by themselves.
+    /// Why Windows Graphics Capture of a screen sends no more pictures, or a camera's cannot be
+    /// used: the graphics driver restarted, of which they say nothing. The other captures end by
+    /// themselves.
     fn lost(&self) -> Option<String> {
-        let Some(Control::Wgc(_)) = &self.control else { return None };
+        let Some(Control::Wgc(_) | Control::Camera(_)) = &self.control else { return None };
         let last = self.shared.last_frame.lock().unwrap();
         unsafe { last.as_ref()?.0.device.GetDeviceRemovedReason() }.err().map(|e| e.to_string())
     }
@@ -1119,8 +1208,12 @@ fn flags(opts: &SessionOptions, shared: &Arc<Shared>) -> Flags {
         shared: shared.clone(),
         record: opts.record.clone(),
         fps: opts.fps,
-        preview_interval: (opts.preview_fps > 0).then(|| Duration::from_secs_f64(1.0 / opts.preview_fps as f64)),
+        preview_interval: preview_interval(opts.preview_fps),
     }
+}
+
+fn preview_interval(fps: u32) -> Option<Duration> {
+    (fps > 0).then(|| Duration::from_secs_f64(1.0 / f64::from(fps)))
 }
 
 /// Windows Graphics Capture of a screen that cannot be duplicated.
@@ -1592,5 +1685,76 @@ mod tests {
             assert_eq!(min_interval_supported(), first);
         });
         asked.join().unwrap();
+    }
+
+    /// A stand-in camera whose picture grows while it is recorded: its pictures are recorded, kept
+    /// for screenshots and previewed as a screen's are.
+    #[test]
+    fn a_camera_is_captured_by_itself() {
+        use crate::camera::Camera;
+        let blue = |(width, height): Size| CameraFrame { width, height, bgra: [200, 40, 20, 255].repeat((width * height) as usize) };
+        let larger = Arc::new(AtomicBool::new(false));
+        let camera = Camera::start_with(
+            {
+                let larger = larger.clone();
+                move |shared, _| {
+                    while !shared.stopped() {
+                        shared.deliver(blue(if larger.load(Ordering::Relaxed) { (1280, 720) } else { (640, 360) }), None);
+                        thread::sleep(Duration::from_millis(15));
+                    }
+                    Ok(())
+                }
+            },
+            true,
+            None,
+        );
+        let wait_for = |what: &str, done: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !done() {
+                assert!(start.elapsed() < Duration::from_secs(30), "{what}");
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // Only previewed: at the preview's rate, not the camera's.
+        let session = match Session::of_camera(camera.shared.clone(), 5, 5, None, None) {
+            Ok(session) => session,
+            Err(e) => return eprintln!("skipped, no graphics device: {e}"),
+        };
+        wait_for("no preview", &|| session.shared.preview.lock().unwrap().is_some());
+        let before = session.shared.frames.load(Ordering::Relaxed);
+        thread::sleep(Duration::from_millis(500));
+        let taken = session.shared.frames.load(Ordering::Relaxed) - before;
+        assert!(taken <= 4, "{taken} pictures in half a second for a preview of 5 a second");
+        assert_eq!(session.source_size(), Some((640, 360)));
+        let (w, h, rgba) = session.snapshot().unwrap();
+        assert_eq!((w, h, &rgba[..4]), (640, 360, &[20, 40, 200, 255][..]));
+        drop(session);
+        assert!(camera.shared.sink.lock().unwrap().is_none(), "the camera still feeds a session that ended");
+
+        // Recorded, its picture changing size meanwhile.
+        let record = RecordConfig {
+            quality: crate::config::Quality::Low,
+            resolution: crate::config::Resolution::Native,
+            stretch_16_9: false,
+            audio_tracks: 0,
+            region: None,
+            overlay: None,
+            camera: None,
+        };
+        let session = Session::of_camera(camera.shared.clone(), 30, 5, Some(record), None).unwrap();
+        let path = std::env::temp_dir().join(format!("tinycorder-test-camera-{}.mp4", std::process::id()));
+        session.shared.outputs.lock().unwrap().start_file(path.clone());
+        let encoded = || session.shared.encoder.lock().unwrap().as_ref().map_or(0, |e| e.stats().0);
+        wait_for("nothing is recorded", &|| encoded() >= 15 || session.is_finished());
+        larger.store(true, Ordering::Relaxed);
+        let so_far = encoded();
+        wait_for("stopped at the larger picture", &|| encoded() >= so_far + 15 && session.source_size() == Some((1280, 720)) || session.is_finished());
+        assert_eq!(*session.shared.sizes.lock().unwrap(), Some(((640, 360), (640, 360))));
+        let (encoder, error) = session.stop();
+        assert_eq!(error, None);
+        assert_eq!(encoder.unwrap().finish().unwrap().finish(), Ok(path.clone()));
+        let size = std::fs::metadata(&path).unwrap().len();
+        let _ = std::fs::remove_file(&path);
+        assert!(size > 1000, "{size} bytes");
     }
 }

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Windows: *Record Only the Camera*, in the camera's options, records a webcam or a USB capture card
+  by itself, in place of the screen, at up to 1080p and 60 fps.
+
 ### Changed
 
 - The project is now at <https://github.com/25Dark25/Tinycorder>, and its website at

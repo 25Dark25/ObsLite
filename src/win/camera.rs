@@ -91,9 +91,9 @@ unsafe fn picture_format(reader: &IMFSourceReader, stream: u32) -> windows::core
 /// Opening never waits for the user.
 pub const OPENING_ASKS_USER: bool = false;
 
-/// Captures from `device` until asked to stop, handing every picture to `shared`.
-pub fn capture(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
-    with_media_foundation(|| capture_loop(device, shared, repaint)).map_err(|e| explain(&e))
+/// Captures from `device`, at up to `widest` pixels wide, until asked to stop, handing every picture to `shared`.
+pub fn capture(device: &str, widest: u32, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> Result<(), String> {
+    with_media_foundation(|| capture_loop(device, widest, shared, repaint)).map_err(|e| explain(&e))
 }
 
 /// Says why the camera could not be used, where the user can fix it.
@@ -116,7 +116,7 @@ fn explain(e: &windows::core::Error) -> String {
     )
 }
 
-fn capture_loop(device: &str, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> windows::core::Result<()> {
+fn capture_loop(device: &str, widest: u32, shared: &CameraShared, repaint: Option<&eframe::egui::Context>) -> windows::core::Result<()> {
     let not_found = || windows::core::Error::new(windows::core::HRESULT(-1), tr!("cámara no encontrada", "camera not found"));
     let activate = devices()?.into_iter().find(|a| link(a).as_deref() == Some(device)).ok_or_else(not_found)?;
     unsafe {
@@ -139,7 +139,7 @@ fn capture_loop(device: &str, shared: &CameraShared, repaint: Option<&eframe::eg
             let fps = (rate >> 32) as f64 / (rate as u32).max(1) as f64;
             natives.push((native, ((size >> 32) as u32, size as u32, fps)));
         }
-        if let Some(i) = crate::camera::best_mode(natives.iter().map(|(_, mode)| *mode)) {
+        if let Some(i) = crate::camera::best_mode(natives.iter().map(|(_, mode)| *mode), widest) {
             reader.SetCurrentMediaType(stream, None, &natives[i].0)?;
         }
         let rgb = MFCreateMediaType()?;
