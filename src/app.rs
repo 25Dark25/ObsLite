@@ -7289,6 +7289,7 @@ mod tests {
                 });
             });
         });
+        i18n::set(Language::Spanish);
         assert!(height <= 0.5, "{height} points too tall");
     }
 
