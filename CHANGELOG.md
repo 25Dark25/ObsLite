@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Windows: *Record Only the Camera*, in the camera's options, records a webcam or a USB capture card
+  by itself, in place of the screen, at up to 1080p and 60 fps.
+
 ### Fixed
 
 - Repairing a damaged recording whose index comes right after an empty fragment no longer writes over

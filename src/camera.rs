@@ -65,6 +65,8 @@ pub struct CameraConfig {
     pub device: String,
     pub name: String,
     pub place: Place,
+    /// Recorded by itself, in place of a screen or window: a capture card, say.
+    pub only: bool,
 }
 
 /// A camera as saved, by older versions too: they had one of four corners and three sizes.
@@ -75,6 +77,8 @@ struct SavedCamera {
     place: Option<Place>,
     corner: Option<String>,
     size: Option<String>,
+    #[serde(default)]
+    only: bool,
 }
 
 impl From<SavedCamera> for CameraConfig {
@@ -93,7 +97,7 @@ impl From<SavedCamera> for CameraConfig {
             };
             Place { x, y, width }
         });
-        Self { device: saved.device, name: saved.name, place: place.within() }
+        Self { device: saved.device, name: saved.name, place: place.within(), only: saved.only }
     }
 }
 
@@ -230,9 +234,10 @@ const RETRY: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 5000 }
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 impl Camera {
-    pub fn start(device: String, repaint: Option<eframe::egui::Context>) -> Self {
+    /// Opens `device`, at up to `widest` pixels wide (see `best_mode`).
+    pub fn start(device: String, widest: u32, repaint: Option<eframe::egui::Context>) -> Self {
         let opened = !crate::platform::camera::OPENING_ASKS_USER;
-        Self::start_with(move |shared, repaint| crate::platform::camera::capture(&device, shared, repaint), opened, repaint)
+        Self::start_with(move |shared, repaint| crate::platform::camera::capture(&device, widest, shared, repaint), opened, repaint)
     }
 
     /// Runs `capture` on a thread of its own: it delivers pictures until it is stopped. If it ends
@@ -378,15 +383,21 @@ impl Drop for Camera {
     }
 }
 
+/// How wide a camera's picture is at most: plenty for an overlay.
+pub const OVERLAY_WIDTH: u32 = 1280;
+/// The same for a camera recorded by itself. Its pictures go through the CPU: about 500 MB a second
+/// at 1920x1080 and 60 fps.
+pub const ONLY_WIDTH: u32 = 1920;
+
 /// Which camera mode to use, of `modes` as (width, height, frames per second): one at least 25
 /// fps if there is one (many webcams offer 720p uncompressed at only 10 fps, and compressed at
-/// 30), then the largest up to 1280 wide, which is plenty for an overlay, then the fastest.
+/// 30), then the largest up to `widest`, then the fastest up to 60 fps.
 #[cfg(any(windows, target_os = "linux", test))]
-pub(crate) fn best_mode(modes: impl IntoIterator<Item = (u32, u32, f64)>) -> Option<usize> {
-    let rank = |(w, h, fps): (u32, u32, f64)| (fps >= 25.0, u64::from(w) * u64::from(h), (fps * 1000.0) as u64);
-    let mut best: Option<(usize, (bool, u64, u64))> = None;
+pub(crate) fn best_mode(modes: impl IntoIterator<Item = (u32, u32, f64)>, widest: u32) -> Option<usize> {
+    let rank = |(w, h, fps): (u32, u32, f64)| (fps >= 25.0, u64::from(w) * u64::from(h), fps < 61.0, (fps * 1000.0) as u64);
+    let mut best: Option<(usize, (bool, u64, bool, u64))> = None;
     for (i, mode) in modes.into_iter().enumerate() {
-        if mode.0 <= 1280 && best.is_none_or(|(_, b)| rank(mode) > b) {
+        if mode.0 <= widest && best.is_none_or(|(_, b)| rank(mode) > b) {
             best = Some((i, rank(mode)));
         }
     }
@@ -611,12 +622,16 @@ mod tests {
     #[test]
     fn a_camera_mode_fast_enough_wins_over_a_slow_one() {
         // Uncompressed 720p at 10 fps listed before compressed 720p at 30.
-        assert_eq!(best_mode([(1280, 720, 10.0), (1280, 720, 30.0), (640, 480, 30.0)]), Some(1));
+        assert_eq!(best_mode([(1280, 720, 10.0), (1280, 720, 30.0), (640, 480, 30.0)], OVERLAY_WIDTH), Some(1));
         // Nothing fast enough: the largest.
-        assert_eq!(best_mode([(640, 480, 15.0), (1280, 720, 10.0)]), Some(1));
+        assert_eq!(best_mode([(640, 480, 15.0), (1280, 720, 10.0)], OVERLAY_WIDTH), Some(1));
         // Fast enough beats larger, and nothing wider than 1280.
-        assert_eq!(best_mode([(1280, 720, 10.0), (640, 360, 30.0), (1920, 1080, 30.0)]), Some(1));
-        assert_eq!(best_mode([(1920, 1080, 30.0)]), None);
+        assert_eq!(best_mode([(1280, 720, 10.0), (640, 360, 30.0), (1920, 1080, 30.0)], OVERLAY_WIDTH), Some(1));
+        assert_eq!(best_mode([(1920, 1080, 30.0)], OVERLAY_WIDTH), None);
+        // A capture card recorded by itself: 1080p at 60, not faster nor larger.
+        let card = [(1280, 720, 60.0), (1920, 1080, 30.0), (1920, 1080, 120.0), (1920, 1080, 60.0), (3840, 2160, 30.0)];
+        assert_eq!(best_mode(card, ONLY_WIDTH), Some(3));
+        assert_eq!(best_mode(card, OVERLAY_WIDTH), Some(0));
     }
 
     #[test]

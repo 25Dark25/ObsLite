@@ -97,6 +97,8 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Remove Application Audio", "移除應用程式音訊"),
     ("Camera", "攝影機"),
     ("Remove Camera", "移除攝影機"),
+    ("Record Only the Camera", "只錄製攝影機"),
+    ("For a capture card: the screen is not recorded.", "適用於擷取卡：不錄製螢幕。"),
     ("Screen or Window Capture", "螢幕或視窗擷取"),
     ("region", "範圍"),
     ("Not running", "未執行"),

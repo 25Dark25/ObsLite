@@ -260,6 +260,9 @@ cargo test --locked
 | `app::the_free_space_is_asked_for_without_waiting` | The free disk space comes without the window waiting for it: one question at a time, every five seconds, and with a drive that does not answer the last figure stays. |
 | `app::a_recordings_folder_that_cannot_be_opened_is_said` | *Show Recordings* with a folder that cannot be made says why, without the window waiting for the answer. |
 | `app::a_source_is_changed_by_right_clicking_it` | Right-clicking a row in Sources opens that source's options and no other: the webcam's *Remove Camera* removes it; the display's menu has *Select Region…*. |
+| `win::capture::a_camera_is_captured_by_itself` | Windows, skipped without a graphics device: a stand-in camera captured in place of a screen is previewed at the preview's rate and not the camera's, gives a screenshot of its own size and colour, and is recorded; its picture growing from 640×360 to 1280×720 meanwhile does not end the recording. Once the capture ends, the camera hands it nothing more. |
+| `app::the_camera_is_recorded_by_itself_until_a_screen_is_chosen` | Windows: *Record Only the Camera*, clicked in the camera's options, takes the screen's row away, leaves its region and Stretch to 16:9 out, and no longer draws the camera over the picture; choosing a screen from the + menu brings the screen back with the camera over it. |
+| `camera::a_camera_mode_fast_enough_wins_over_a_slow_one` | The camera's picture size: at least 25 fps if it can, then the largest up to 1280 wide for an overlay or 1920 recorded by itself, then the fastest up to 60. |
 | `camera::removing_a_camera_stuck_in_its_driver_does_not_freeze_the_window` | A camera whose thread waits for a picture that never comes is removed within the 2 s it is waited for, and nothing from it reaches a recording any more. |
 | `linux::camera::listing_cameras_leaves_no_closed_connection_on_the_shared_provider` | Linux only, skipped without GStreamer's PipeWire plugin (installed in CI): listing cameras through a disconnected socket finishes, without handing it to the shared provider (which sometimes waited forever on one), and leaves the provider's connection fd reset. A test-only lock keeps audio device enumeration off the singleton provider during this fixture. No desktop or camera is required. |
 | `linux::camera::a_connection_is_closed_only_once_its_other_end_is` | Linux only: a portal connection counts as closed only when its other end is gone, not while it is open with nothing or something to read, and looking takes nothing away. |
@@ -348,6 +351,13 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-25, Windows 11, a laptop's Integrated Camera (1280×720 at 30 fps at most) captured by
+itself, as *Record Only the Camera* does, by a test without a window in an optimized build. Two
+recordings at 60 fps on the hardware encoder: every camera picture used (240 in 8 s), no frame
+slot skipped, 0.8–1.0 s of CPU time in 8 s; only previewed at 5 fps, 0.5 s in 8 s. In a debug
+build, a screenshot and a saved replay were right as well. Not verified: a USB capture card,
+1080p at 60 fps, and unplugging the camera.
 
 2026-12-24, minimized with nothing recording, Windows 11, Intel UHD with Quick Sync, 1920x1080 at
 144 Hz, the published 1.2.0 and a release build of the change, portable copies with the same settings
