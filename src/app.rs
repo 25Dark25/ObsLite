@@ -964,6 +964,7 @@ impl App {
             return;
         }
         if self.config.camera_only() {
+            self.window_gone = None;
             match self.capture_camera(ctx, self.config.preview_fps, None) {
                 Ok(s) => self.preview = Some(s),
                 Err(e) => self.source_lost(tr!("No se pudo capturar la fuente: {}", "Could not capture the source: {}", e)),
@@ -6898,8 +6899,10 @@ mod tests {
         let row = find(&texts, "Cam").expect("camera row drawn");
         let texts = click(&ctx, &mut app, row, egui::PointerButton::Secondary);
         let option = find(&texts, tr!("Grabar solo la cámara", "Record Only the Camera")).expect("the option is in the camera's menu");
+        app.window_gone = Some(WindowGone { until: Instant::now(), next: Instant::now(), known: Default::default(), error: None });
         let texts = click(&ctx, &mut app, option, egui::PointerButton::Primary);
         assert!(app.config.camera_only() && app.has_source());
+        assert!(app.window_gone.is_none(), "a closed window is still looked for");
         assert!(find(&texts, screen).is_none(), "the screen is not recorded, but its row shows");
         // Nothing of the screen's applies, and the camera is not drawn over itself.
         assert!(app.config.recorded_region().is_none() && !app.config.stretches() && app.overlay().is_none());

@@ -337,8 +337,8 @@ of the interface.
 - Until Tinycorder starts again, a recording cut short by a crash or a power cut is a fragmented
   MP4: it plays, but some players show no duration and some editors may not open it.
   `ffmpeg -i in.mp4 -c copy out.mp4` turns it into a regular MP4 too.
-- One display or window source plus an optional webcam, or the webcam by itself. No streaming, scenes, video filters or other
-  codecs: Tinycorder only records.
+- One display or window source plus an optional webcam, or on Windows the webcam by itself. No
+  streaming, scenes, video filters or other codecs: Tinycorder only records.
 - A window resized while recording keeps the recording's size: on Windows it is scaled down to
   fit (never up, so a smaller window stays sharp) and centred, with black around it; on Linux it
   is cropped or padded with black, except with *Stretch to 16:9* and a GPU, where it stays
