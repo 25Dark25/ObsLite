@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Repairing a damaged recording whose index comes right after an empty fragment no longer writes over
+  that index: the file is left as it was. Thanks to @louisdibiasi.
+
 ## [1.3.0] - 2026-12-24
 
 Obs Lite is now called Tinycorder. It is the same program by the same people, with a name of its own.

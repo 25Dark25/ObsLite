@@ -120,6 +120,7 @@ cargo test --locked
 | `mp4::a_tail_of_zeros_left_by_a_power_cut_is_cut_off` | Zeros after the last whole box (a file system that kept the new length but not the data) are cut off: the new index is not hidden inside what reads as a box "to the end of the file". |
 | `mp4::a_damaged_last_fragment_is_dropped` | A last fragment whose index reached the disk as zeros is left out; the fragments before it are repaired. |
 | `mp4::damage_before_the_end_leaves_the_file_as_it_was` | A damaged box, or a fragment whose data is placed past the end, with more of the recording after it: the repair fails and the file is not changed, instead of being cut at the damage. |
+| `mp4::cover_rejects_a_span_smaller_than_an_extended_mdat_header` | A full index less than 16 bytes after the fragment it would hide, where the header that hides it does not fit: the repair fails and the file is not changed or cut. |
 | `mp4::a_box_size_that_wraps_around_ends_the_scan` | A 64-bit box size that wraps past 2^64 is taken as a box past the end, not as a jump back to the start of the file. |
 | `mp4::a_damaged_index_is_refused_without_crashing` | An initial index with an empty `mvhd` or `tkhd`, an `mdhd` with no duration, or containers nested 100 000 deep makes the repair fail instead of crashing tinycorder. |
 | `mp4::a_damaged_sample_count_is_refused_before_reading_the_samples` | A fragment claiming four billion samples with no data of their own is refused before any is read. |
