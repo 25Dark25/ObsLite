@@ -2,6 +2,11 @@ name: Bug report
 description: Something does not work as it should.
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in your own language (中文, español, português…).
+        To ask for something Tinycorder does not do yet, use the [feature request form](https://github.com/25Dark25/Tinycorder/issues/new?template=feature_request.yml).
   - type: input
     id: version
     attributes:

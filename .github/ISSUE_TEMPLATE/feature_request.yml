@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        You can write in your own language (中文, español, português…).
+
         Tinycorder aims to stay light, so streaming, scenes, AV1 and H.265, a virtual camera, multistreaming and on-screen overlays are out of scope (see CONTRIBUTING.md).
   - type: textarea
     id: problem
