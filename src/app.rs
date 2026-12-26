@@ -2229,8 +2229,14 @@ impl App {
             })
     }
 
+    /// Tab stops at the preview only while Enter does something there: it places a vertical region.
+    fn preview_sense(&self) -> Sense {
+        if self.picking_region && self.picking_vertical { Sense::click_and_drag() } else { Sense::CLICK | Sense::DRAG }
+    }
+
     fn preview_area(&mut self, ui: &mut egui::Ui) {
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), self.preview_sense());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tr!("Vista previa", "Preview")));
         let (source, stretch) = {
             let session = self.active_session().or(self.preview.as_ref());
             let source = session.and_then(Session::source_size);
@@ -2336,9 +2342,10 @@ impl App {
     /// on the recorded `area` (pixels), drawn at `rect`; `scale` is pixels per point.
     fn move_camera(&mut self, ui: &egui::Ui, painter: &egui::Painter, rect: Rect, at: PixelRect, area: (u32, u32), scale: f32) {
         let id = ui.scope_id().with("camera overlay");
-        let body = ui.interact(rect, id, Sense::drag());
+        // Not `Sense::drag()`, which Tab stops at: only the mouse can move them.
+        let body = ui.interact(rect, id, Sense::DRAG);
         let handle = Rect::from_center_size(rect.max, vec2(12.0, 12.0));
-        let corner = ui.interact(handle, id.with("corner"), Sense::drag());
+        let corner = ui.interact(handle, id.with("corner"), Sense::DRAG);
         let resizing = corner.hovered() || corner.dragged();
         if body.drag_started() || corner.drag_started() {
             self.camera_drag = Some(CameraDrag { from: at, resize: corner.drag_started(), moved: egui::Vec2::ZERO });
@@ -2491,7 +2498,7 @@ impl App {
         icon_menu(ui, Icon::Window, tr!("Captura de ventana", "Window Capture"), |ui| {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Window(_))) {
-                    if ui.add(egui::Button::new(&s.label).truncate()).on_hover_text(&s.label).clicked() {
+                    if called(ui.add(egui::Button::new(&s.label).truncate()).on_hover_text(&s.label), || s.label.clone(), "").clicked() {
                         chosen = Some(AddChoice::Source(s.id));
                     }
                 }
@@ -2502,7 +2509,7 @@ impl App {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 for app in &self.audio_apps {
                     let text = format!("{}  ·  {}", app.exe, app.title);
-                    if ui.add(egui::Button::new(&text).truncate()).on_hover_text(&text).clicked() {
+                    if called(ui.add(egui::Button::new(&text).truncate()).on_hover_text(&text), || text.clone(), "").clicked() {
                         chosen = Some(AddChoice::AppAudio(app.exe.clone()));
                     }
                 }
@@ -2639,7 +2646,9 @@ impl App {
             let below = tr!("Dispositivo de captura de vídeo", "Video Capture Device");
             let mut row = list_row(ui, Icon::Camera, &name, below, if only { ROW } else { CARD }, !recording);
             if let Some(e) = error {
-                row = row.on_hover_text(tr!("Error de la cámara: {}", "Camera error: {}", e));
+                let error = tr!("Error de la cámara: {}", "Camera error: {}", e);
+                describe(&row, &error);
+                row = row.on_hover_text(error);
             }
             if !recording {
                 row_menu(&row, |ui| {
@@ -2754,7 +2763,7 @@ impl App {
             ui.horizontal(|ui| {
                 let (place, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
                 paint_icon(ui.painter(), if i == 1 { Icon::Mic } else { Icon::Speaker }, place.center(), 6.5, TEXT_LIGHT);
-                ui.label(label);
+                ui.label(&label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if i == 1 {
                         switch_mic |= mic_switch(ui, true, session_active).clicked();
@@ -2769,9 +2778,9 @@ impl App {
             meter(ui, self.meter_db[i], self.meter_peak_db[i], *muted || waiting, numbers);
             ui.horizontal(|ui| {
                 let width = (ui.available_width() - 40.0).max(60.0);
-                let changed = volume_slider(ui, volume, *muted, width);
+                let changed = volume_slider(ui, &label, volume, *muted, width);
                 let tip = if *muted { tr!("Quitar silencio", "Unmute") } else { tr!("Silenciar", "Mute") };
-                let toggled = mute_button(ui, *muted).on_hover_text(tip).clicked();
+                let toggled = called(mute_button(ui, *muted).on_hover_text(tip), || format!("{tip}: {label}"), "").clicked();
                 if toggled {
                     *muted = !*muted;
                 }
@@ -2831,14 +2840,15 @@ impl App {
                 let (time, paused) = self.recorded().unwrap_or_default();
                 let text = format!("{}  {}", tr!("Detener", "Stop"), clock(time));
                 let stop = main_button(ui, Icon::Stop, &text, RECORDING, vec2(full - HEIGHT - ui.spacing().item_spacing.x, HEIGHT));
-                if stop.on_hover_text(format!("{} {hint}", tr!("Detener Grabación", "Stop Recording"))).clicked() {
+                let tip = tr!("Detener Grabación", "Stop Recording");
+                // Without the time: a screen reader would say the button again every second.
+                if called(stop.on_hover_text(format!("{tip} {hint}")), || tip.to_owned(), &hint).clicked() {
                     self.handle(&ctx, Action::ToggleRecording);
                 }
                 let tip = if paused { tr!("Reanudar Grabación", "Resume Recording") } else { tr!("Pausar Grabación", "Pause Recording") };
-                if icon_button(ui, if paused { Icon::Play } else { Icon::Pause }, vec2(HEIGHT, HEIGHT), self.is_live(), if paused { PRIMARY } else { GREY4 })
-                    .on_hover_text(format!("{tip} {}", hotkey_hint(&self.config.hotkeys.pause, &self.config.hotkeys.second.pause)))
-                    .clicked()
-                {
+                let hint = hotkey_hint(&self.config.hotkeys.pause, &self.config.hotkeys.second.pause);
+                let pause = icon_button(ui, if paused { Icon::Play } else { Icon::Pause }, vec2(HEIGHT, HEIGHT), self.is_live(), if paused { PRIMARY } else { GREY4 });
+                if called(pause.on_hover_text(format!("{tip} {hint}")), || tip.to_owned(), &hint).clicked() {
                     self.handle(&ctx, Action::TogglePause);
                 }
             }
@@ -2875,8 +2885,10 @@ impl App {
         }
         if save {
             let mut place = ui.new_child(egui::UiBuilder::new().max_rect(button));
-            let tip = format!("{} {}", tr!("Guardar repetición", "Save Replay"), hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay));
-            if icon_button(&mut place, Icon::Save, button.size(), true, PRIMARY).on_hover_text(tip.trim_end()).clicked() {
+            let name = tr!("Guardar repetición", "Save Replay");
+            let hint = hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay);
+            let save = icon_button(&mut place, Icon::Save, button.size(), true, PRIMARY).on_hover_text(format!("{name} {hint}").trim_end());
+            if called(save, || name.to_owned(), &hint).clicked() {
                 self.handle(&ctx, Action::SaveReplay);
             }
         }
@@ -2896,11 +2908,14 @@ impl App {
                         self.update_dialog = true;
                     }
                 }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                // The same id whatever is at its right, or a screen reader would say the text again as a
+                // new one each time that changes.
+                let place = egui::UiBuilder::new().scope_id(egui::Id::unique("status")).layout(Layout::left_to_right(Align::Center));
+                ui.scope_builder(place, |ui| {
                     let Some(status) = &self.status else { return };
                     let color = if status.error { ERROR_TEXT } else { TEXT_MUTED };
                     let Some(file) = status.file.as_ref().filter(|_| !status.error) else {
-                        ui.add(egui::Label::new(RichText::new(&status.text).small().color(color)).truncate());
+                        announced(&ui.add(egui::Label::new(RichText::new(&status.text).small().color(color)).truncate()));
                         return;
                     };
                     // A file was saved: a check mark, and links to it that are always in sight.
@@ -2915,7 +2930,9 @@ impl App {
                     ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
                         let text = egui::Label::new(RichText::new(&status.text).small().color(TEXT_LIGHT)).truncate();
-                        ui.add(text).on_hover_text(crate::platform::sys::display_path(file).display().to_string());
+                        let text = ui.add(text);
+                        announced(&text);
+                        text.on_hover_text(crate::platform::sys::display_path(file).display().to_string());
                     });
                     let [open, show] = links.map(|link| clickable_text(ui, egui::Label::new(link)));
                     if open.clicked() {
@@ -3012,11 +3029,12 @@ impl App {
         // also close the dialog.
         let capturing = dialog.capturing.is_some();
         let mut decision = None;
+        let read = opens_for_a_screen_reader(ctx, "settings");
         let response = egui::Modal::new(egui::Id::unique("settings"))
             .frame(dialog_frame())
             .show(ctx, |ui| {
                 ui.set_width(SETTINGS_WIDTH);
-                ui.label(title_text(ui, tr!("Ajustes", "Settings"), 17.0));
+                dialog_title(ui, tr!("Ajustes", "Settings"));
                 ui.add_space(10.0);
                 // Fixed body size: a modal has unbounded height, so nothing may grow to fill it. What
                 // does not fit (second hotkeys, a small window) scrolls.
@@ -3031,7 +3049,11 @@ impl App {
                             (SettingsPage::Audio, Icon::Speaker, tr!("Audio", "Audio")),
                             (SettingsPage::Hotkeys, Icon::Keyboard, tr!("Atajos", "Hotkeys")),
                         ] {
-                            if page_button(ui, icon, name, dialog.page == page).clicked() {
+                            let button = page_button(ui, icon, name, dialog.page == page);
+                            if read && dialog.page == page {
+                                button.request_focus();
+                            }
+                            if button.clicked() {
                                 // A hotkey wait only makes sense on its own page.
                                 (dialog.page, dialog.capturing) = (page, None);
                             }
@@ -3109,11 +3131,12 @@ impl App {
         if !self.exit_dialog {
             return;
         }
+        let read = opens_for_a_screen_reader(ctx, "exit");
         let response = egui::Modal::new(egui::Id::unique("exit"))
             .frame(dialog_frame())
             .show(ctx, |ui| {
                 ui.set_max_width(MAX_DIALOG_WIDTH);
-                ui.label(title_text(ui, tr!("¿Salir mientras se graba?", "Exit while recording?"), 17.0));
+                dialog_title(ui, tr!("¿Salir mientras se graba?", "Exit while recording?"));
                 ui.add_space(8.0);
                 ui.label(tr!("La grabación se detendrá y se guardará.", "The recording will be stopped and saved."));
                 ui.add_space(14.0);
@@ -3123,7 +3146,11 @@ impl App {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     let stay = Button::new(RichText::new(tr!("Seguir grabando", "Keep Recording")).color(Color32::WHITE)).fill(PRIMARY);
-                    if ui.add(stay.min_size(vec2(92.0, 30.0))).clicked() {
+                    let stay = ui.add(stay.min_size(vec2(92.0, 30.0)));
+                    if read {
+                        stay.request_focus();
+                    }
+                    if stay.clicked() {
                         ui.close();
                     }
                 });
@@ -3142,12 +3169,13 @@ impl App {
         let busy = self.is_session_active();
         let mut skip = false;
         let mut start = None;
+        let read = opens_for_a_screen_reader(ctx, "update");
         let response = egui::Modal::new(egui::Id::unique("update"))
             .frame(dialog_frame())
             .show(ctx, |ui| {
                 // Long texts (an error from Windows) wrap instead of widening the dialog.
                 ui.set_max_width(MAX_DIALOG_WIDTH);
-                ui.label(title_text(ui, tr!("Nueva versión disponible", "New version available"), 17.0));
+                dialog_title(ui, tr!("Nueva versión disponible", "New version available"));
                 ui.add_space(8.0);
                 ui.label(tr!(
                     "Ya está disponible Tinycorder {}. Tienes la {}.",
@@ -3158,7 +3186,7 @@ impl App {
                 match &self.updating {
                     Updating::Failed(e) => {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(e).color(ERROR_TEXT));
+                        announced(&ui.label(RichText::new(e).color(ERROR_TEXT)));
                     }
                     _ if installer.is_some() => {
                         ui.add_space(6.0);
@@ -3174,7 +3202,11 @@ impl App {
                             skip = true;
                             ui.close();
                         }
-                        if ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0))).clicked() {
+                        let close = ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0)));
+                        if read {
+                            close.request_focus();
+                        }
+                        if close.clicked() {
                             ui.close();
                         }
                     });
@@ -3188,6 +3220,9 @@ impl App {
                                     "Detén la grabación y el búfer de repetición primero.",
                                     "Stop the recording and the replay buffer first."
                                 ));
+                            }
+                            if downloading {
+                                announced(&response);
                             }
                             if response.clicked() {
                                 start = Some(installer.clone());
@@ -3249,7 +3284,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
     match page {
         SettingsPage::General => {
             card(ui, tr!("General", "General"), |ui| {
-                setting(ui, tr!("Idioma", "Language"), "", |ui| {
+                setting(ui, tr!("Idioma", "Language"), "", |ui, row| {
                     let options: Vec<_> = std::iter::once(None).chain(Language::ALL.map(Some)).collect();
                     // Japanese and Chinese names are boxes unless a font for them is loaded.
                     let body = egui::TextStyle::Body.resolve(ui.style());
@@ -3260,7 +3295,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         None => tr!("Automático (idioma del sistema)", "Automatic (system language)").to_owned(),
                         Some(l) => names[Language::ALL.iter().position(|&a| a == l).unwrap_or_default()].to_owned(),
                     };
-                    combo(ui, "language", &mut c.language, &options, name, 250.0);
+                    combo(ui, "language", row, &mut c.language, &options, name, 250.0);
                 });
                 // The taskbar button can be taken away only there.
                 if cfg!(windows) {
@@ -3282,15 +3317,15 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     setting_switch(ui, tr!("Ocultar Tinycorder de la captura de pantalla", "Hide Tinycorder from screen capture"), "", &mut c.hide_from_capture);
                 }
                 let cost = tr!("Más FPS gastan más CPU. La grabación no cambia.", "More FPS use more CPU. The recording does not change.");
-                setting(ui, tr!("FPS de la vista previa", "Preview FPS"), cost, |ui| {
-                    combo(ui, "preview_fps", &mut c.preview_fps, &[5, 10, 15, 30], |f| f.to_string(), 90.0);
+                setting(ui, tr!("FPS de la vista previa", "Preview FPS"), cost, |ui, row| {
+                    combo(ui, "preview_fps", row, &mut c.preview_fps, &[5, 10, 15, 30], |f| f.to_string(), 90.0);
                 });
             });
         }
         SettingsPage::Recording => {
             let rate = source.map(|source| Rate::new(c, source));
             card(ui, tr!("Grabación", "Recording"), |ui| {
-                setting(ui, tr!("Ruta de grabación", "Recording Path"), "", |ui| {
+                setting(ui, tr!("Ruta de grabación", "Recording Path"), "", |ui, row| {
                     let shown = crate::platform::sys::display_path(&c.output_dir);
                     let mut path = shown.display().to_string();
                     // A folder granted through the folder picker (in the Linux sandbox) shows
@@ -3302,26 +3337,26 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         c.output_dir = dir;
                     }
                     let field = egui::TextEdit::singleline(&mut path).desired_width(fit(ui, 230.0, 100.0)).margin(Margin::symmetric(8, 5)).interactive(editable);
-                    if ui.add(field).on_hover_text(shown.display().to_string()).changed() {
+                    if row.names(ui.add(field).on_hover_text(shown.display().to_string())).changed() {
                         c.output_dir = PathBuf::from(path);
                     }
                 });
-                setting(ui, tr!("Resolución", "Resolution"), "", |ui| {
-                    combo(ui, "res", &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 90.0);
+                setting(ui, tr!("Resolución", "Resolution"), "", |ui, row| {
+                    combo(ui, "res", row, &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 90.0);
                 });
-                setting(ui, "FPS", "", |ui| {
-                    combo(ui, "fps", &mut c.fps, &[30, 60, 120], |f| f.to_string(), 90.0);
+                setting(ui, "FPS", "", |ui, row| {
+                    combo(ui, "fps", row, &mut c.fps, &[30, 60, 120], |f| f.to_string(), 90.0);
                 });
                 let size = tr!("Lo que ocupa cada minuto si se mueve mucho", "What each minute takes with a lot of motion");
-                setting(ui, tr!("Calidad", "Quality"), if rate.is_some() { size } else { "" }, |ui| {
+                setting(ui, tr!("Calidad", "Quality"), if rate.is_some() { size } else { "" }, |ui, row| {
                     let label = |q: Quality| match &rate {
                         Some(rate) => format!("{}  ·  {}/min", q.label(), size_text(rate.bytes(q, 60))),
                         None => q.label().to_owned(),
                     };
-                    combo(ui, "quality", &mut c.quality, &Quality::ALL, label, 210.0);
+                    combo(ui, "quality", row, &mut c.quality, &Quality::ALL, label, 210.0);
                 });
-                setting(ui, tr!("Formato de grabación", "Recording Format"), tr!("H.264 por hardware (por software si la GPU no tiene)", "Hardware H.264 (software if the GPU has none)"), |ui| {
-                    ui.label(RichText::new("MP4").color(TEXT_SOFT));
+                setting(ui, tr!("Formato de grabación", "Recording Format"), tr!("H.264 por hardware (por software si la GPU no tiene)", "Hardware H.264 (software if the GPU has none)"), |ui, row| {
+                    describe(&ui.label(RichText::new("MP4").color(TEXT_SOFT)), row.hint);
                 });
                 let tracks = tr!("Cada fuente en su pista, además de la mezcla", "Each source on its own track, plus the mix");
                 setting_switch(ui, tr!("Pistas de audio separadas", "Separate Audio Tracks"), tracks, &mut c.separate_audio_tracks).on_hover_text(tr!(
@@ -3331,15 +3366,16 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
             });
             card(ui, tr!("Búfer de repetición", "Replay Buffer"), |ui| {
                 let memory = rate.map(|rate| tr!("Usa hasta unos {} de memoria", "Uses up to about {} of memory", size_text(rate.bytes(c.quality, c.replay_seconds.into()))));
-                setting(ui, tr!("Tiempo máximo de repetición", "Maximum Replay Time"), &memory.unwrap_or_default(), |ui| {
+                let name = tr!("Tiempo máximo de repetición", "Maximum Replay Time");
+                setting(ui, name, &memory.unwrap_or_default(), |ui, row| {
                     // Right to left: a click on either end steps it, and it can also be typed or dragged.
                     ui.spacing_mut().item_spacing.x = 4.0;
                     let range = 5..=600;
-                    if ui.add(Button::new("+").min_size(vec2(28.0, 28.0))).clicked() {
+                    if called(ui.add(Button::new("+").min_size(vec2(28.0, 28.0))), || format!("{name}: +5 s"), "").clicked() {
                         c.replay_seconds = (c.replay_seconds / 5 * 5 + 5).min(*range.end());
                     }
-                    ui.add_sized([70.0, 28.0], egui::DragValue::new(&mut c.replay_seconds).range(range.clone()).suffix(" s"));
-                    if ui.add(Button::new("−").min_size(vec2(28.0, 28.0))).clicked() {
+                    row.names(ui.add_sized([70.0, 28.0], egui::DragValue::new(&mut c.replay_seconds).range(range.clone()).suffix(" s")));
+                    if called(ui.add(Button::new("−").min_size(vec2(28.0, 28.0))), || format!("{name}: −5 s"), "").clicked() {
                         c.replay_seconds = (c.replay_seconds.div_ceil(5) * 5).saturating_sub(5).max(*range.start());
                     }
                 });
@@ -3347,8 +3383,8 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
         }
         SettingsPage::Audio => {
             card(ui, tr!("Dispositivos de audio", "Audio Devices"), |ui| {
-                setting(ui, tr!("Audio del escritorio", "Desktop Audio"), "", |ui| device_combo(ui, "sysdev", &mut c.system_audio, &mut c.system_device, system));
-                setting(ui, microphone(), "", |ui| device_combo(ui, "micdev", &mut c.mic, &mut c.mic_device, mic));
+                setting(ui, tr!("Audio del escritorio", "Desktop Audio"), "", |ui, row| device_combo(ui, "sysdev", row, &mut c.system_audio, &mut c.system_device, system));
+                setting(ui, microphone(), "", |ui, row| device_combo(ui, "micdev", row, &mut c.mic, &mut c.mic_device, mic));
                 setting_switch(ui, tr!("Supresión de ruido del micrófono (RNNoise)", "Microphone noise suppression (RNNoise)"), "", &mut c.mic_denoise);
             });
         }
@@ -3371,9 +3407,9 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     let more = i + HOTKEY_ACTIONS;
                     let shown = second.is_some() || *capturing == Some(more);
                     let mut add = false;
-                    setting(ui, name, "", |ui| {
+                    setting(ui, name, "", |ui, _| {
                         let now_set;
-                        (now_set, add) = hotkey_field(ui, i, first, capturing, alone, first.is_some() && !shown);
+                        (now_set, add) = hotkey_field(ui, i, name, first, capturing, alone, first.is_some() && !shown);
                         if now_set {
                             set = Some(i);
                         }
@@ -3382,8 +3418,8 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         wait_for_key(ui, capturing, more);
                     }
                     if shown || add {
-                        setting(ui, "", "", |ui| {
-                            if hotkey_field(ui, more, second, capturing, alone, false).0 {
+                        setting(ui, "", "", |ui, _| {
+                            if hotkey_field(ui, more, name, second, capturing, alone, false).0 {
                                 set = Some(more);
                             }
                         });
@@ -3416,7 +3452,8 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
 const MAX_TEXTURE_SIDE: usize = 4096;
 
 impl eframe::App for App {
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        drop_requests_out_of_reach(ctx, &mut raw_input.events);
         raw_input.max_texture_side = Some(raw_input.max_texture_side.map_or(MAX_TEXTURE_SIDE, |side| side.min(MAX_TEXTURE_SIDE)));
     }
 
@@ -3737,8 +3774,9 @@ const VOLUME_HANDLE_RADIUS: f32 = 7.0;
 /// a mark at 100 %. Drawn here rather than with egui's slider, which jumps to any click: this one
 /// moves only when dragged by its handle, so a stray click changes nothing, and a double click
 /// goes back to 100 %. Only the handle lights up, under the pointer or dragged; the cursor stays
-/// the same. With focus (Tab) the arrow keys step it. Whether it changed.
-fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -> bool {
+/// the same. With focus (Tab) the arrow keys step it, and a screen reader, which calls it `name`,
+/// can step or set it in percent. Whether it changed.
+fn volume_slider(ui: &mut egui::Ui, name: &str, volume: &mut f32, muted: bool, width: f32) -> bool {
     const STEP: f32 = 0.05;
     let old = *volume;
     let (rect, mut response) = ui.allocate_exact_size(vec2(width, ui.spacing().interact_size.y), egui::Sense::click_and_drag());
@@ -3762,20 +3800,50 @@ fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -
     if response.double_clicked() {
         *volume = 1.0;
     }
+    let (mut steps, percent) = ui.input(|i| {
+        use egui::accesskit::{Action, ActionData};
+        let steps = i.num_accesskit_action_requests(response.id, Action::Increment) as f32 - i.num_accesskit_action_requests(response.id, Action::Decrement) as f32;
+        let percent = i.accesskit_action_requests(response.id, Action::SetValue).filter_map(|request| match &request.data {
+            Some(ActionData::NumericValue(percent)) => Some(*percent as f32),
+            Some(ActionData::Value(text)) => text.trim_end_matches([' ', '%']).trim().parse().ok(),
+            _ => None,
+        });
+        (steps, percent.filter(|percent: &f32| percent.is_finite()).last())
+    });
+    if let Some(percent) = percent {
+        *volume = (percent / 100.0).clamp(0.0, MAX_VOLUME);
+    }
     if response.has_focus() {
         // The arrows step the volume instead of moving the focus.
         let filter = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(response.id, filter));
-        let steps = ui.input(|i| i.num_presses(egui::Key::ArrowRight) as f32 - i.num_presses(egui::Key::ArrowLeft) as f32);
-        if steps != 0.0 {
-            // On whole steps, so that 100 % stays exactly 100 %.
-            *volume = ((*volume / STEP).round() + steps).clamp(0.0, MAX_VOLUME / STEP) * STEP;
-        }
+        steps += ui.input(|i| i.num_presses(egui::Key::ArrowRight) as f32 - i.num_presses(egui::Key::ArrowLeft) as f32);
+    }
+    if steps != 0.0 {
+        // On whole steps, so that 100 % stays exactly 100 %.
+        *volume = ((*volume / STEP).round() + steps).clamp(0.0, MAX_VOLUME / STEP) * STEP;
     }
     if *volume != old {
         response.mark_changed();
     }
-    response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*volume), ""));
+    let percent = f64::from(*volume * 100.0).round();
+    response.widget_info(|| egui::WidgetInfo::slider(true, percent, name));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        use egui::accesskit::Action;
+        node.set_value(format!("{percent} %"));
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(f64::from(MAX_VOLUME * 100.0));
+        node.set_numeric_value_step(f64::from(STEP * 100.0));
+        node.add_action(Action::SetValue);
+        // A click by itself does nothing here.
+        node.remove_action(Action::Click);
+        if *volume < MAX_VOLUME {
+            node.add_action(Action::Increment);
+        }
+        if *volume > 0.0 {
+            node.add_action(Action::Decrement);
+        }
+    });
 
     let x = handle_x(*volume);
     let on_handle = response.hover_pos().is_some_and(|p| (p.x - x).abs() <= radius + 2.0);
@@ -3978,6 +4046,7 @@ fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, app: &mut App, beside: impl 
 fn list_row(ui: &mut egui::Ui, icon: Icon, name: &str, below: &str, fill: Color32, menu: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, menu, name));
+    describe(&response, below);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let painter = ui.painter();
     painter.rect_filled(rect, CORNER, if menu && (open || response.hovered()) { fill.lerp_to_gamma(PRIMARY_LIGHT, 0.25) } else { fill });
@@ -4014,7 +4083,87 @@ fn icon_menu(ui: &mut egui::Ui, icon: Icon, text: &str, content: impl FnOnce(&mu
 /// A text that does something when clicked, such as a link: it shows the pointing hand, as links
 /// do, not the I-beam of a text that can be selected.
 fn clickable_text(ui: &mut egui::Ui, label: egui::Label) -> egui::Response {
-    ui.add(label.selectable(false).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand)
+    let response = ui.add(label.selectable(false).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+    // A link to a screen reader too, which reads a link's name, not its value as a text's.
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(egui::Role::Link);
+        if let Some(text) = node.value().map(str::to_owned) {
+            node.set_label(text);
+            node.clear_value();
+        }
+    });
+    response
+}
+
+/// Has a screen reader say this text when it appears or changes, wherever the focus is.
+fn announced(text: &egui::Response) {
+    text.ctx.accesskit_node_builder(text.id, |node| node.set_live(egui::accesskit::Live::Polite));
+}
+
+/// Gives a screen reader `hint` to say after the name of a control, instead of its tooltip.
+fn describe(control: &egui::Response, hint: &str) {
+    control.ctx.accesskit_node_builder(control.id, |node| if hint.is_empty() { node.clear_description() } else { node.set_description(hint) });
+}
+
+/// Has a screen reader call a button `name`, for one whose drawing or text does not say enough, with
+/// `hint` after it. Its tooltip goes first: it would say the name twice.
+fn called(button: egui::Response, name: impl FnOnce() -> String, hint: &str) -> egui::Response {
+    button.ctx.accesskit_node_builder(button.id, |node| node.set_label(name()));
+    describe(&button, hint);
+    button
+}
+
+/// The name of a `setting`, for its control: both are only drawn there, so a screen reader is told.
+#[derive(Clone, Copy)]
+struct RowName<'a> {
+    id: egui::Id,
+    hint: &'a str,
+}
+
+impl RowName<'_> {
+    /// Calls `control` as the row is called, with the row's hint.
+    fn names(self, control: egui::Response) -> egui::Response {
+        describe(&control, self.hint);
+        control.labelled_by(self.id)
+    }
+}
+
+/// Whether something reads the window: a screen reader, or another program that asks the system
+/// what it shows.
+fn read_aloud(ctx: &egui::Context) -> bool {
+    ctx.has_accesskit_node(egui::accesskit_root_id())
+}
+
+/// Whether the dialog `id` opens now and is read aloud: a screen reader says nothing of it until the
+/// focus is in it. Otherwise the focus stays out, as a control would light up for nothing.
+fn opens_for_a_screen_reader(ctx: &egui::Context, id: &str) -> bool {
+    let layer = egui::Modal::default_area(egui::Id::unique(id)).layer();
+    read_aloud(ctx) && !ctx.memory(|m| m.areas().visible_last_frame(&layer))
+}
+
+/// Drops what a screen reader asks of the controls behind a dialog and of the disabled ones, which the
+/// mouse and the keyboard cannot use either: egui lets it through, and it could stop a recording that
+/// Exit asks about, or change a setting that is locked while recording. A disabled one can still be
+/// scrolled to, to be read.
+fn drop_requests_out_of_reach(ctx: &egui::Context, events: &mut Vec<egui::Event>) {
+    events.retain(|event| {
+        let egui::Event::AccessKitActionRequest(request) = event else { return true };
+        let target = ctx.viewport(|v| {
+            let mut widgets = v.prev_pass.widgets.layers().flat_map(|(_, widgets)| widgets);
+            widgets.find(|w| w.id.accesskit_id() == request.target_node).map(|w| (w.layer_id, w.enabled))
+        });
+        target.is_none_or(|(layer, enabled)| {
+            (enabled || request.action == egui::accesskit::Action::ScrollIntoView) && ctx.memory(|m| m.is_above_modal_layer(layer))
+        })
+    });
+}
+
+/// The title at the top of a dialog, which a screen reader calls the dialog by.
+fn dialog_title(ui: &mut egui::Ui, text: &str) {
+    let title = ui.label(title_text(ui, text, 17.0));
+    if let Some(dialog) = ui.stack().iter().find(|ui| ui.kind() == Some(egui::UiKind::Modal)) {
+        ui.ctx().accesskit_node_builder(dialog.unique_id, |node| node.push_labelled_by(title.id.accesskit_id()));
+    }
 }
 
 /// The frame of the window's dialogs.
@@ -4065,17 +4214,20 @@ fn row_line(ui: &egui::Ui) {
 
 /// A row of a `card`: `control` at its right, laid out from there, and `name` in the room left, with
 /// `hint` below. A row without a name goes on with the one above.
-fn setting(ui: &mut egui::Ui, name: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
+fn setting(ui: &mut egui::Ui, name: &str, hint: &str, control: impl FnOnce(&mut egui::Ui, RowName)) {
     if !name.is_empty() {
         row_line(ui);
     }
     let size = vec2(ui.available_width(), if name.is_empty() { 34.0 } else { row_height(hint) });
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (rect, row) = ui.allocate_exact_size(size, Sense::hover());
+    if !name.is_empty() {
+        row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+    }
     let inner = rect.shrink2(vec2(ROW_MARGIN, 0.0));
     let place = egui::UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(if name.is_empty() { Align::Min } else { Align::Center }));
     let mut place = ui.new_child(place);
     place.spacing_mut().item_spacing.x = 8.0;
-    control(&mut place);
+    control(&mut place, RowName { id: row.id, hint });
     row_text(ui, inner.left_center(), place.min_rect().left() - 12.0 - inner.left(), name, hint);
 }
 
@@ -4089,6 +4241,7 @@ fn setting_switch(ui: &mut egui::Ui, name: &str, hint: &str, on: &mut bool) -> e
     }
     let enabled = ui.is_enabled();
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, enabled, *on, name));
+    describe(&response, hint);
     let inner = rect.shrink2(vec2(ROW_MARGIN, 0.0));
     let switch = Rect::from_center_size(pos2(inner.right() - SWITCH.x / 2.0, rect.center().y), SWITCH);
     if response.hovered() {
@@ -4529,16 +4682,18 @@ fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
 fn combo<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id: &str,
+    row: RowName,
     value: &mut T,
     options: &[T],
     label: impl Fn(T) -> String,
     width: f32,
 ) {
-    ComboBox::from_id_salt(id).width(fit(ui, width, 0.0)).selected_text(label(*value)).show_ui(ui, |ui| {
+    let combo = ComboBox::from_id_salt(id).width(fit(ui, width, 0.0)).selected_text(label(*value)).show_ui(ui, |ui| {
         for &option in options {
             ui.selectable_value(value, option, label(option));
         }
     });
+    row.names(combo.response);
 }
 
 /// `wanted` wide, or less when the row has no room for it and for `then` after it: a long label
@@ -4549,7 +4704,7 @@ fn fit(ui: &egui::Ui, wanted: f32, then: f32) -> f32 {
 }
 
 /// Device picker: "(Por defecto)", "Deshabilitado" or a specific device.
-fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Option<String>, devices: &[Device]) {
+fn device_combo(ui: &mut egui::Ui, id: &str, row: RowName, enabled: &mut bool, device: &mut Option<String>, devices: &[Device]) {
     let default = tr!("(Por defecto)", "Default");
     let disabled = tr!("Deshabilitado", "Disabled");
     let current = if !*enabled {
@@ -4560,7 +4715,7 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
             .and_then(|id| devices.iter().find(|d| &d.id == id))
             .map_or(default.to_owned(), |d| d.name.clone())
     };
-    ComboBox::from_id_salt(id).width(fit(ui, 270.0, 0.0)).truncate().selected_text(current).show_ui(ui, |ui| {
+    let combo = ComboBox::from_id_salt(id).width(fit(ui, 270.0, 0.0)).truncate().selected_text(current).show_ui(ui, |ui| {
         if ui.selectable_label(*enabled && device.is_none(), default).clicked() {
             (*enabled, *device) = (true, None);
         }
@@ -4574,6 +4729,7 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
             }
         }
     });
+    row.names(combo.response);
 }
 
 /// The font in the program, for what the system's do not have. Not egui's own set: its font for
@@ -4676,8 +4832,8 @@ fn hotkey_hint(first: &Option<String>, second: &Option<String>) -> String {
 /// `add` shows a + that asks for a second combination. Whether a new combination was just set,
 /// and whether + was clicked.
 /// `alone`: a key that can be a hotkey by itself (Ctrl, Alt, Shift, Caps Lock), pressed and let go
-/// alone, is taken too (push-to-talk).
-fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool, add: bool) -> (bool, bool) {
+/// alone, is taken too (push-to-talk). `name`: what it does, for a screen reader.
+fn hotkey_field(ui: &mut egui::Ui, row: usize, name: &str, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool, add: bool) -> (bool, bool) {
     let mut set = false;
     let mut added = false;
     // Right to left: the field in the same place in every row, then × and +.
@@ -4688,18 +4844,27 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
             ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
         }
         ui.spacing_mut().item_spacing.x = 4.0;
-        if key_button(ui, slot.as_deref(), waiting).clicked() {
+        let field = key_button(ui, name, slot.as_deref(), waiting);
+        if waiting && read_aloud(ui.ctx()) && ui.data(|d| d.get_temp::<KeyWait>(waited_on)).is_none_or(|wait| wait.row != row) {
+            // It begins to wait: the focus comes from the + that asked for it, to hear here what to do.
+            field.request_focus();
+        }
+        if field.clicked() {
             wait_for_key(ui, capturing, row);
         }
         let small = |text| Button::new(text).fill(Color32::TRANSPARENT).min_size(vec2(26.0, 28.0));
-        if slot.is_some() && ui.add(small("×")).on_hover_text(tr!("Quitar", "Clear")).clicked() {
+        let clear = tr!("Quitar", "Clear");
+        if let Some(keys) = slot.as_deref()
+            && called(ui.add(small("×")).on_hover_text(clear), || format!("{clear}: {name}: {keys}"), "").clicked()
+        {
             *slot = None;
             if waiting {
                 *capturing = None;
                 ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
             }
         }
-        if add && ui.add(small("+")).on_hover_text(tr!("Añadir otra combinación", "Add another combination")).clicked() {
+        let another = tr!("Añadir otra combinación", "Add another combination");
+        if add && called(ui.add(small("+")).on_hover_text(another), || format!("{another}: {name}"), "").clicked() {
             added = true;
         }
         if waiting && *capturing == Some(row) {
@@ -4728,6 +4893,9 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                 if text.is_some() {
                     *slot = text;
                     set = true;
+                } else if read_aloud(ui.ctx()) {
+                    // egui takes the focus away with Escape: a screen reader would be back at the start.
+                    field.request_focus();
                 }
                 *capturing = None;
             }
@@ -4737,9 +4905,10 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
 }
 
 /// The field of a hotkey: its keys, each drawn as one, or what to do.
-fn key_button(ui: &mut egui::Ui, keys: Option<&str>, waiting: bool) -> egui::Response {
+fn key_button(ui: &mut egui::Ui, name: &str, keys: Option<&str>, waiting: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(200.0, 30.0), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, keys.unwrap_or(tr!("Asignar", "Set"))));
+    let shown = if waiting { tr!("Pulsa una combinación…", "Press a combination…") } else { keys.unwrap_or(tr!("Asignar", "Set")) };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {shown}")));
     let painter = ui.painter();
     painter.rect_filled(rect, CORNER, button_fill(if waiting { PRIMARY } else { CARD }, &response));
     focus_ring(painter, rect, &response);
@@ -4748,11 +4917,11 @@ fn key_button(ui: &mut egui::Ui, keys: Option<&str>, waiting: bool) -> egui::Res
         painter.galley(rect.center() - galley.size() / 2.0, galley, color);
     };
     if waiting {
-        centered(tr!("Pulsa una combinación…", "Press a combination…"), Color32::WHITE);
+        centered(shown, Color32::WHITE);
         return response;
     }
     let Some(keys) = keys else {
-        centered(tr!("Asignar", "Set"), TEXT_SOFT);
+        centered(shown, TEXT_SOFT);
         return response;
     };
     const PADDING: f32 = 7.0;
@@ -5291,6 +5460,30 @@ mod tests {
         frame(vec![button(at, true)]);
         frame(vec![button(at, false)]);
         assert_eq!(app.config.region, Some(Region { x: 296, y: 0, width: 608, height: 1080 }));
+        assert!(!app.picking_region, "still choosing");
+    }
+
+    #[test]
+    fn the_keyboard_places_the_vertical_region_and_otherwise_skips_the_preview() {
+        let ctx = test_context();
+        let mut app = test_app();
+        let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0));
+        let press = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        for picking in [false, true] {
+            (app.picking_region, app.picking_vertical) = (picking, picking);
+            for events in [vec![], vec![press(egui::Key::Tab)], vec![press(egui::Key::Enter)]] {
+                let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(canvas), events, ..Default::default() }, |ui| {
+                    let response = ui.allocate_rect(canvas, app.preview_sense());
+                    let painter = ui.painter().clone();
+                    if app.picking_region {
+                        app.pick_region(ui, &response, &painter, canvas, (1920, 1080));
+                    }
+                });
+                output.textures_delta.clear();
+            }
+            assert_eq!(app.config.region.is_some(), picking);
+            assert_eq!(ctx.memory(|m| m.focused()).is_some(), picking);
+        }
         assert!(!app.picking_region, "still choosing");
     }
 
@@ -7486,7 +7679,7 @@ mod tests {
             };
             let mut rect = Rect::NOTHING;
             let mut output = ctx.run_ui(input, |ui| {
-                volume_slider(ui, volume, false, 200.0);
+                volume_slider(ui, "Microphone", volume, false, 200.0);
                 rect = ui.min_rect();
             });
             output.textures_delta.clear(); // no renderer
@@ -7552,6 +7745,320 @@ mod tests {
         frame(vec![left.clone()], &mut volume);
         frame(vec![left], &mut volume);
         assert_eq!(volume, 1.0, "two steps down again: exactly 100 %");
+    }
+
+    /// What a screen reader is told of what `draw` draws once it is laid out: each part, its name
+    /// and the rest.
+    fn read_out(ctx: &egui::Context, mut draw: impl FnMut(&mut egui::Ui)) -> Vec<(egui::accesskit::NodeId, String, egui::accesskit::Node)> {
+        ctx.enable_accesskit();
+        for _ in 0..3 {
+            read_pass(ctx, vec![], &mut draw);
+        }
+        read_pass(ctx, vec![], &mut draw)
+    }
+
+    /// The same for one pass, which `events` come in.
+    fn read_pass(ctx: &egui::Context, events: Vec<egui::Event>, draw: impl FnMut(&mut egui::Ui)) -> Vec<(egui::accesskit::NodeId, String, egui::accesskit::Node)> {
+        let screen_rect = Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1180.0, 800.0)));
+        let mut output = ctx.run_ui(egui::RawInput { screen_rect, events, ..Default::default() }, draw);
+        output.textures_delta.clear(); // no renderer
+        let nodes = output.platform_output.accesskit_update.expect("a tree").nodes;
+        let own = |node: &egui::accesskit::Node| node.label().or(node.value().filter(|_| node.role() == egui::Role::Label)).unwrap_or_default().to_owned();
+        let name = |node: &egui::accesskit::Node| match node.labelled_by() {
+            [] => own(node),
+            by => nodes.iter().filter(|(id, _)| by.contains(id)).map(|(_, node)| own(node)).collect(),
+        };
+        nodes.iter().map(|(id, node)| (*id, name(node), node.clone())).collect()
+    }
+
+    /// The whole window as a screen reader is told of it.
+    fn read_window(ctx: &egui::Context, app: &mut App) -> Vec<(egui::accesskit::NodeId, String, egui::accesskit::Node)> {
+        let mut frame = eframe::Frame::_new_kittest();
+        read_out(ctx, |ui| eframe::App::ui(app, ui, &mut frame))
+    }
+
+    /// What a screen reader asks of the control `name`, among those it `read`.
+    fn request(
+        read: &[(egui::accesskit::NodeId, String, egui::accesskit::Node)],
+        action: egui::accesskit::Action,
+        name: &str,
+        data: Option<egui::accesskit::ActionData>,
+    ) -> egui::Event {
+        let target_node = read.iter().find(|(_, n, node)| n == name && node.role() != egui::Role::Label).expect(name).0;
+        egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest { action, target_tree: egui::accesskit::TreeId::ROOT, target_node, data })
+    }
+
+    /// The window in the pass that gets `requests`, handed over as eframe does.
+    fn ask_window(ctx: &egui::Context, app: &mut App, requests: Vec<egui::Event>) -> Vec<(egui::accesskit::NodeId, String, egui::accesskit::Node)> {
+        let mut input = egui::RawInput { events: requests, ..Default::default() };
+        eframe::App::raw_input_hook(app, ctx, &mut input);
+        let mut frame = eframe::Frame::_new_kittest();
+        read_pass(ctx, input.events, |ui| eframe::App::ui(app, ui, &mut frame))
+    }
+
+    fn settings_on(page: SettingsPage) -> Option<SettingsDialog> {
+        Some(SettingsDialog { draft: Config::default(), page, capturing: None })
+    }
+
+    #[test]
+    fn a_screen_reader_has_a_name_for_every_control() {
+        use egui::accesskit::{Action, Live};
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut read = Vec::new();
+        for page in [None, Some(SettingsPage::General), Some(SettingsPage::Recording), Some(SettingsPage::Audio), Some(SettingsPage::Hotkeys)] {
+            let mut app = test_app();
+            app.system = Some(Input::idle(InputKind::System));
+            app.mic = Some(Input::idle(InputKind::Microphone));
+            app.kept_replay = Some(KeptReplay { outputs: Arc::default(), path: None });
+            app.status = Some(saved("Recording saved: rec.mp4".into(), PathBuf::from("rec.mp4")));
+            app.settings = page.and_then(settings_on);
+            if let Some(dialog) = &mut app.settings {
+                dialog.draft.hotkeys.second.record = Some("F9".into());
+                dialog.capturing = Some(3);
+            }
+            for (_, name, node) in read_window(&test_context(), &mut app) {
+                if node.supports_action(Action::Focus) || node.supports_action(Action::Click) {
+                    assert!(!name.trim().is_empty() && node.role() != egui::Role::Unknown, "{:?}: {node:?}", app.settings.as_ref().map(|s| s.page as u8));
+                }
+                assert!(node.description().is_none_or(|hint| hint != name), "said twice: {name:?}");
+                read.push((name, node));
+            }
+        }
+        let find = |role: egui::Role, name: &str| {
+            let found = read.iter().find(|(n, node)| node.role() == role && n == name);
+            &found.unwrap_or_else(|| panic!("no {role:?} {name:?} in {:?}", read.iter().map(|(n, node)| (node.role(), n)).collect::<Vec<_>>())).1
+        };
+        // Which of the two channels, which setting and which hotkey, not only what is drawn on them.
+        assert_eq!(find(egui::Role::Slider, "Microphone").value(), Some("100 %"));
+        assert_eq!(find(egui::Role::Button, "Mute: Desktop Audio").description(), None);
+        find(egui::Role::Button, "Save Replay");
+        assert_eq!(find(egui::Role::ComboBox, "Resolution").value(), Some("Native"));
+        assert_eq!(find(egui::Role::ComboBox, "Preview FPS").description(), Some("More FPS use more CPU. The recording does not change."));
+        find(egui::Role::SpinButton, "Maximum Replay Time");
+        find(egui::Role::Button, "Start / Stop Recording: Ctrl+Alt+R");
+        find(egui::Role::Button, "Clear: Start / Stop Recording: Ctrl+Alt+R");
+        find(egui::Role::Button, "Clear: Start / Stop Recording: F9");
+        find(egui::Role::Button, "Save Replay: Press a combination…");
+        find(egui::Role::Link, "Show in folder");
+        assert_eq!(find(egui::Role::Label, "Recording saved: rec.mp4").live(), Some(Live::Polite));
+        i18n::set(Language::Spanish);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_screen_reader_is_not_told_the_time_with_the_stop_button() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        // No such window: a session with nothing to capture.
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        app.rec = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: Some(Recording), replay: false };
+        let read = read_window(&test_context(), &mut app);
+        for (name, hint) in [("Stop Recording", "(Ctrl+Alt+R)"), ("Pause Recording", "(Ctrl+Alt+P)")] {
+            let button = read.iter().find(|(_, n, node)| n == name && node.role() == egui::Role::Button);
+            assert_eq!(button.unwrap_or_else(|| panic!("no {name}")).2.description(), Some(hint));
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_status_is_announced_once_whatever_appears_beside_it() {
+        use egui::accesskit::Live;
+        let file = || saved("Screenshot saved: shot.png".into(), PathBuf::from("shot.png"));
+        for status in [file(), Status { file: None, error: true, ..file() }] {
+            let mut app = test_app();
+            app.status = Some(status);
+            let ctx = test_context();
+            let live = |app: &mut App| {
+                let read = read_out(&ctx, |ui| app.status_bar(ui));
+                let live: Vec<_> = read.into_iter().filter(|(_, _, node)| node.live() == Some(Live::Polite)).map(|(id, name, _)| (id, name)).collect();
+                assert!(matches!(&live[..], [(_, name)] if name == "Screenshot saved: shot.png"), "{live:?}");
+                live
+            };
+            let before = live(&mut app);
+            app.update = Some(update::Release { version: "99.0.0".into(), installer: None });
+            assert_eq!(live(&mut app), before, "as new, it is said again");
+        }
+    }
+
+    #[test]
+    fn a_dialog_takes_the_focus_only_when_it_is_read_aloud() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        for (first, title) in [("Hotkeys", "Settings"), ("Close", "New version available"), ("Keep Recording", "Exit while recording?")] {
+            let mut app = test_app();
+            match first {
+                "Hotkeys" => app.settings = settings_on(SettingsPage::Hotkeys),
+                "Close" => (app.update, app.update_dialog) = (Some(update::Release { version: "99.0.0".into(), installer: None }), true),
+                _ => app.exit_dialog = true,
+            }
+            let ctx = test_context();
+            let read = read_window(&ctx, &mut app);
+            let focused = ctx.memory(|m| m.focused()).expect("a focus").accesskit_id();
+            assert!(read.iter().any(|(id, name, _)| *id == focused && name == first), "{first}");
+            assert!(read.iter().any(|(_, name, node)| node.role() == egui::Role::Dialog && name == title), "{title}");
+
+            let ctx = test_context();
+            let mut frame = eframe::Frame::_new_kittest();
+            drawn(&ctx, vec2(1180.0, 800.0), |ui| eframe::App::ui(&mut app, ui, &mut frame));
+            assert_eq!(ctx.memory(|m| m.focused()), None, "{first}");
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_screen_reader_cannot_use_what_is_behind_a_dialog() {
+        use egui::accesskit::{Action, ActionData};
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.system = Some(Input::idle(InputKind::System));
+        let ctx = test_context();
+        let read = read_window(&ctx, &mut app);
+        let behind = [
+            request(&read, Action::Click, "Mute: Desktop Audio", None),
+            request(&read, Action::SetValue, "Desktop Audio", Some(ActionData::NumericValue(50.0))),
+        ];
+        for (settings, expected) in [(settings_on(SettingsPage::General), (false, 1.0)), (None, (true, 0.5))] {
+            app.settings = settings;
+            read_window(&ctx, &mut app);
+            ask_window(&ctx, &mut app, behind.to_vec());
+            assert_eq!((app.config.system_muted, app.config.system_volume), expected);
+        }
+        // What is in the dialog can be used.
+        app.settings = settings_on(SettingsPage::General);
+        let read = read_window(&ctx, &mut app);
+        ask_window(&ctx, &mut app, vec![request(&read, Action::Click, "Recording", None)]);
+        assert!(app.settings.as_ref().unwrap().page == SettingsPage::Recording);
+        i18n::set(Language::Spanish);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_screen_reader_cannot_change_a_setting_locked_while_recording() {
+        use egui::accesskit::{Action, ActionData};
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.settings = settings_on(SettingsPage::Recording);
+        let ctx = test_context();
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        let recording = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: Some(Recording), replay: false };
+        for (rec, expected) in [(recording, Config::default().replay_seconds), (RecState::Idle, 60)] {
+            app.rec = rec;
+            let read = read_window(&ctx, &mut app);
+            ask_window(&ctx, &mut app, vec![request(&read, Action::SetValue, "Maximum Replay Time", Some(ActionData::NumericValue(60.0)))]);
+            assert_eq!(app.settings.as_ref().unwrap().draft.replay_seconds, expected);
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_screen_reader_is_told_that_an_update_downloads() {
+        use egui::accesskit::Live;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        let installer = Some(update::Installer { url: String::new(), sha256: String::new() });
+        (app.update, app.update_dialog) = (Some(update::Release { version: "99.0.0".into(), installer }), true);
+        let ctx = test_context();
+        read_window(&ctx, &mut app);
+        // The button that had the focus is disabled now.
+        app.updating = Updating::Downloading(std::sync::mpsc::channel().1);
+        let read = read_window(&ctx, &mut app);
+        let button = &read.iter().find(|(_, name, _)| name == "Downloading…").expect("the button").2;
+        assert_eq!(button.live(), Some(Live::Polite));
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn cancelling_a_hotkey_leaves_a_screen_reader_on_it() {
+        use egui::accesskit::Action;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.settings = settings_on(SettingsPage::Hotkeys);
+        let ctx = test_context();
+        let read = read_window(&ctx, &mut app);
+        ask_window(&ctx, &mut app, vec![request(&read, Action::Click, "Start / Stop Recording: Ctrl+Alt+R", None)]);
+        read_window(&ctx, &mut app);
+        let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        ask_window(&ctx, &mut app, vec![escape]);
+        let read = read_window(&ctx, &mut app);
+        assert_eq!(app.settings.as_ref().unwrap().capturing, None);
+        let focused = ctx.memory(|m| m.focused()).expect("a focus").accesskit_id();
+        assert!(read.iter().any(|(id, name, _)| *id == focused && name == "Start / Stop Recording: Ctrl+Alt+R"));
+        i18n::set(Language::Spanish);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_screen_reader_says_a_window_to_add_once() {
+        use egui::accesskit::Action;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        let ctx = test_context();
+        let mut read = read_window(&ctx, &mut app);
+        for menu in ["+  Add Source", "Window Capture"] {
+            ask_window(&ctx, &mut app, vec![request(&read, Action::Click, menu, None)]);
+            // Opening the menu lists the windows there are.
+            app.sources = vec![Source { id: SourceId::Window(1), label: "Notes".into() }];
+            read = read_window(&ctx, &mut app);
+        }
+        let window = &read.iter().find(|(_, name, _)| name == "Notes").expect("the window").2;
+        assert_eq!(window.description(), None);
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn asking_for_another_hotkey_leaves_a_screen_reader_on_it() {
+        use egui::accesskit::Action;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.settings = settings_on(SettingsPage::Hotkeys);
+        let ctx = test_context();
+        let read = read_window(&ctx, &mut app);
+        // Pressed by the screen reader, with the focus still on the page's button.
+        let read = ask_window(&ctx, &mut app, vec![request(&read, Action::Click, "Add another combination: Start / Stop Recording", None)]);
+        assert_eq!(app.settings.as_ref().unwrap().capturing, Some(HOTKEY_ACTIONS));
+        let focused = ctx.memory(|m| m.focused()).expect("a focus").accesskit_id();
+        assert!(read.iter().any(|(id, name, _)| *id == focused && name == "Start / Stop Recording: Press a combination…"));
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_screen_reader_steps_and_sets_the_volume() {
+        use egui::accesskit::{Action, ActionData, ActionRequest, TreeId};
+        let ctx = test_context();
+        let (mut volume, mut id): (f32, Option<egui::Id>) = (1.0, None);
+        let mut ask = |request: Option<(Action, Option<ActionData>)>| {
+            let events = request.zip(id).map(|((action, data), id)| {
+                egui::Event::AccessKitActionRequest(ActionRequest { action, target_tree: TreeId::ROOT, target_node: id.accesskit_id(), data })
+            });
+            ctx.enable_accesskit();
+            let read = read_pass(&ctx, events.into_iter().collect(), |ui| {
+                id = Some(ui.next_auto_id());
+                volume_slider(ui, "Microphone", &mut volume, false, 200.0);
+            });
+            let slider = read.into_iter().find(|(_, name, _)| name == "Microphone").expect("the slider").2;
+            assert_eq!(slider.numeric_value(), Some(f64::from(volume * 100.0).round()));
+            assert!(slider.supports_action(Action::SetValue) && !slider.supports_action(Action::Click));
+            assert_eq!((slider.supports_action(Action::Decrement), slider.supports_action(Action::Increment)), (volume > 0.0, volume < MAX_VOLUME));
+            (volume, slider.value().unwrap_or_default().to_owned())
+        };
+        assert_eq!(ask(None), (1.0, "100 %".to_owned()));
+        assert_eq!(ask(Some((Action::Increment, None))).1, "105 %");
+        assert_eq!(ask(Some((Action::Decrement, None))), (1.0, "100 %".to_owned()));
+        assert_eq!(ask(Some((Action::SetValue, Some(ActionData::NumericValue(50.0))))), (0.5, "50 %".to_owned()));
+        assert_eq!(ask(Some((Action::SetValue, Some(ActionData::NumericValue(900.0))))).0, MAX_VOLUME);
+        assert_eq!(ask(Some((Action::SetValue, Some(ActionData::NumericValue(f64::NAN))))).0, MAX_VOLUME);
+        // Typed: Windows has a way to set it as text too.
+        for (text, expected) in [("50", 0.5), ("75 %", 0.75), ("loud", 0.75), ("NaN", 0.75), ("0", 0.0)] {
+            assert_eq!(ask(Some((Action::SetValue, Some(ActionData::Value(text.into()))))).0, expected, "{text}");
+        }
     }
 
     #[test]
