@@ -3393,11 +3393,12 @@ impl App {
     fn diagnostics_dialog(&mut self, ctx: &egui::Context) {
         let Some(dialog) = &mut self.diagnostics else { return };
         let field = egui::Id::unique("diagnostics text");
+        let read = opens_for_a_screen_reader(ctx, "diagnostics");
         let response = egui::Modal::new(egui::Id::unique("diagnostics"))
             .frame(dialog_frame())
             .show(ctx, |ui| {
                 ui.set_width(MAX_DIALOG_WIDTH);
-                ui.label(title_text(ui, tr!("Diagnóstico", "Diagnostics"), 17.0));
+                dialog_title(ui, tr!("Diagnóstico", "Diagnostics"));
                 ui.add_space(8.0);
                 ui.label(tr!(
                     "Cópialo en tu informe de error. Tinycorder no lo guarda ni lo envía. Léelo antes y borra lo que no quieras compartir.",
@@ -3407,18 +3408,26 @@ impl App {
                 let height = (ctx.content_rect().height() - 260.0).clamp(120.0, 340.0);
                 egui::ScrollArea::vertical().id_salt(dialog.opened).max_height(height).show(ui, |ui| {
                     let text = egui::TextEdit::multiline(&mut dialog.text).id(field).font(FontId::proportional(12.0)).desired_width(f32::INFINITY);
-                    if ui.add(text).changed() {
+                    if called(ui.add(text), || tr!("Diagnóstico", "Diagnostics").to_owned(), "").changed() {
                         dialog.copied = false;
                     }
                 });
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    if ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0))).clicked() {
+                    let close = ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0)));
+                    if read {
+                        close.request_focus();
+                    }
+                    if close.clicked() {
                         ui.close();
                     }
                     let text = if dialog.copied { tr!("Copiado", "Copied") } else { tr!("Copiar", "Copy") };
                     let copy = Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY);
-                    if ui.add(copy.min_size(vec2(92.0, 30.0))).clicked() {
+                    let copy = ui.add(copy.min_size(vec2(92.0, 30.0)));
+                    if dialog.copied {
+                        announced(&copy);
+                    }
+                    if copy.clicked() {
                         ui.ctx().copy_text(dialog.text.clone());
                         dialog.copied = true;
                     }
@@ -8351,7 +8360,7 @@ mod tests {
             let mut app = test_app();
             app.system = Some(Input::idle(InputKind::System));
             app.mic = Some(Input::idle(InputKind::Microphone));
-            app.kept_replay = Some(KeptReplay { outputs: Arc::default(), path: None });
+            app.kept_replay = Some(KeptReplay { outputs: Arc::default(), saved: Arc::default() });
             app.status = Some(saved("Recording saved: rec.mp4".into(), PathBuf::from("rec.mp4")));
             app.settings = page.and_then(settings_on);
             if let Some(dialog) = &mut app.settings {
@@ -8427,10 +8436,11 @@ mod tests {
     fn a_dialog_takes_the_focus_only_when_it_is_read_aloud() {
         let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
         i18n::set(Language::English);
-        for (first, title) in [("Hotkeys", "Settings"), ("Close", "New version available"), ("Keep Recording", "Exit while recording?")] {
+        for (first, title) in [("Hotkeys", "Settings"), ("Close", "New version available"), ("Close", "Diagnostics"), ("Keep Recording", "Exit while recording?")] {
             let mut app = test_app();
             match first {
                 "Hotkeys" => app.settings = settings_on(SettingsPage::Hotkeys),
+                "Close" if title == "Diagnostics" => app.open_diagnostics(&test_context()),
                 "Close" => (app.update, app.update_dialog) = (Some(update::Release { version: "99.0.0".into(), installer: None }), true),
                 _ => app.exit_dialog = true,
             }
