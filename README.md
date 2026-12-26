@@ -132,7 +132,7 @@ General*):
   asks first; the recording is then stopped and saved.
 - **Settings**:
   - *General*: language, notifications, copying screenshots to the clipboard, preview FPS and, on
-    Windows, minimize to tray, hide Tinycorder from capture and update check at start-up.
+    Windows, minimize or close to tray, hide Tinycorder from capture and update check at start-up.
   - *Recording*: folder, resolution, FPS and quality, with how much a minute takes; replay buffer
     time, with the memory it needs; separate audio tracks.
   - *Audio*: devices, microphone noise suppression.
@@ -245,7 +245,7 @@ The same interface and recordings, with what Linux desktops allow:
 - **Encoding** with GStreamer: VA-API (Intel/AMD) or NVENC if the GPU has them, otherwise x264.
   With VA-API the desktop's frames go to the encoder without leaving the GPU, the region and the
   webcam included.
-- **Not on Linux**: application audio, minimizing to the tray, hiding Tinycorder from capture (Wayland
+- **Not on Linux**: application audio, minimizing or closing to the tray, hiding Tinycorder from capture (Wayland
   cannot keep a window out of a capture) and the update notice. So a capture of the whole screen
   shows Tinycorder, with its preview inside itself; capture a window instead, or minimize Tinycorder
   while recording. Screenshots are copied to the clipboard on X11 only.
@@ -288,7 +288,7 @@ repaired after a crash.
   versions.
 - **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
   Security*); macOS then wants Tinycorder opened again.
-- **Not on macOS yet**: *Stretch to 16:9*, minimizing to the tray, hiding Tinycorder from capture (a
+- **Not on macOS yet**: *Stretch to 16:9*, minimizing or closing to the tray, hiding Tinycorder from capture (a
   capture of the whole display shows Tinycorder; capture a window instead, or minimize it),
   push-to-talk on a key alone and the update notice.
 
@@ -369,7 +369,7 @@ of the interface.
   the application captured on its own, so that application is heard twice. The application is
   chosen among applications with a window and found again by executable name; if it starts after
   Tinycorder, its audio is picked up when the recording starts.
-- Minimize to tray keeps the window minimized and removes its taskbar button (a hidden window would
+- Minimize or close to tray keeps the window minimized and removes its taskbar button (a hidden window would
   stop handling hotkeys); it still appears in Alt+Tab.
 - Neither the executable nor the installer has an Authenticode signature (they are signed with
   OpenPGP instead), so Windows SmartScreen may warn before running them the first time and the
