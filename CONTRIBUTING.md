@@ -22,8 +22,8 @@ lost on a pull request that cannot be merged.
 ## Pull requests
 
 What a pull request needs is the change, a test where one is possible, and a short description.
-I do the rest when merging: the changelog, the test list, translations you cannot do and
-measurements you cannot make.
+I do the rest when merging: the changelog, translations you cannot do and measurements you cannot
+make.
 
 - One topic per pull request. Say what changes and why, how you tested it, what you could not
   test (for example the other operating system), and in a sentence what users will notice.
@@ -51,7 +51,7 @@ measurements you cannot make.
   fails until I add them before merging, which is expected.
 - Keep labels short: every language has to fit the same dialogs.
 - Please do not edit [CHANGELOG.md](CHANGELOG.md) or [docs/TESTING.md](docs/TESTING.md): I
-  write the changelog line from what users will notice, and list new tests.
+  write the changelog line from what users will notice, and the results of what was tried.
 - The code is not formatted with rustfmt, and `rustfmt.toml` turns formatting off so that
   `cargo fmt` and format-on-save leave it alone. Please do not reformat code you do not change.
 - New dependencies need a good reason, as they add to the size and to what has to be trusted;
