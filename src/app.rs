@@ -5,7 +5,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -23,6 +23,7 @@ use crate::platform::encoder::{Encoder, Outputs, PendingFile};
 use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
+use crate::report::{Errors, Facts, SessionReport};
 use crate::tray::{Tray, TrayCommand, TrayState};
 use crate::update::{self, Release};
 
@@ -208,6 +209,16 @@ struct SettingsDialog {
     capturing: Option<usize>,
 }
 
+/// The dialog of *Help › Diagnostics…*.
+struct DiagnosticsDialog {
+    /// Made when it was opened; the user can take out what they do not want to share.
+    text: String,
+    /// `text` is on the clipboard as it is.
+    copied: bool,
+    /// Tells one opening from the next: egui keeps the scroll position and what Ctrl+Z brings back.
+    opened: Instant,
+}
+
 /// The webcam overlay being dragged on the preview.
 struct CameraDrag {
     /// Where it was when the drag started (pixels of the recorded area).
@@ -236,8 +247,31 @@ impl CameraDrag {
 /// The last replay buffer, which stopped by itself (see `App::kept_replay`).
 struct KeptReplay {
     outputs: Arc<Mutex<Outputs>>,
-    /// Where it was last asked to be saved.
-    path: Option<PathBuf>,
+    /// Set once it is in a file.
+    saved: Arc<AtomicBool>,
+}
+
+/// A recording to start once its folder has answered.
+struct Starting {
+    dir: PathBuf,
+    file: Receiver<std::io::Result<PathBuf>>,
+}
+
+/// A file to make in the recordings' folder, named after the time it was asked for.
+struct NewFile {
+    dir: PathBuf,
+    stem: String,
+    ext: &'static str,
+    named: Arc<Mutex<HashSet<PathBuf>>>,
+}
+
+impl NewFile {
+    /// Makes the folder if it is not there, and gives the file a name no other has. Not for the
+    /// window's thread: a network drive that does not answer takes many seconds.
+    fn place(self) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(&self.dir)?;
+        Ok(unused_name(&self.dir, &self.stem, self.ext, &self.named))
+    }
 }
 
 /// A selected display that was disconnected.
@@ -375,6 +409,13 @@ pub struct App {
     /// The webcam overlay being dragged on the preview (see `CameraDrag`).
     camera_drag: Option<CameraDrag>,
     status: Option<Status>,
+    /// The errors the status bar has shown, for the diagnostics.
+    errors: Errors,
+    /// How the last recording or replay buffer went, for them too.
+    last_session: Option<SessionReport>,
+    /// The graphics card and driver that draw the window.
+    renderer: Option<String>,
+    diagnostics: Option<DiagnosticsDialog>,
     /// The window title last set: the recording's length while recording.
     title: String,
     settings: Option<SettingsDialog>,
@@ -397,6 +438,9 @@ pub struct App {
     talk_bindings: Vec<usize>,
     /// The main window, for excluding it from capture.
     native_window: Option<isize>,
+    /// The screen the window was last on (see `sys::screen_of`).
+    #[cfg(windows)]
+    screen: Option<(isize, bool)>,
     /// Where the window is, kept as it moves and saved when Tinycorder closes.
     window_place: Option<WindowPlace>,
     tray: Option<Tray>,
@@ -421,8 +465,10 @@ pub struct App {
     jobs: Vec<JoinHandle<Status>>,
     /// Why the recordings' folder could not be opened, once it is known (see `show_recordings`).
     folder_error: Option<Receiver<String>>,
+    /// The recording asked for, while its folder takes its time to answer.
+    starting: Option<Starting>,
     /// Output files named this run, which may not exist yet.
-    named: HashSet<PathBuf>,
+    named: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 impl App {
@@ -506,7 +552,11 @@ impl App {
             resting: false,
             region_drag: None,
             camera_drag: None,
-            status: font_warning.map(|text| Status { text, file: None, error: true }),
+            status: None,
+            errors: Errors::default(),
+            last_session: None,
+            renderer: renderer(cc),
+            diagnostics: None,
             title: "Tinycorder".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
@@ -520,6 +570,8 @@ impl App {
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: crate::platform::sys::window_handle(cc),
+            #[cfg(windows)]
+            screen: None,
             window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
@@ -534,8 +586,12 @@ impl App {
             repairing: None,
             jobs: Vec::new(),
             folder_error: None,
-            named: HashSet::new(),
+            starting: None,
+            named: Arc::default(),
         };
+        if let Some(warning) = font_warning {
+            app.set_status(warning, None, true);
+        }
         // Still hidden: shown where it was, not first where the system puts a new window.
         #[cfg(windows)]
         if let (Some(window), Some(place)) = (app.native_window, app.config.window)
@@ -754,7 +810,7 @@ impl App {
     }
 
     fn set_status(&mut self, text: impl Into<String>, file: Option<PathBuf>, error: bool) {
-        self.status = Some(Status { text: text.into(), file, error });
+        self.show_status(Status { text: text.into(), file, error });
     }
 
     /// Shows how something that ended out of sight went, also as a notification if they are on.
@@ -762,7 +818,20 @@ impl App {
         if self.config.notifications {
             crate::platform::sys::notify(&status.text);
         }
+        self.show_status(status);
+    }
+
+    fn show_status(&mut self, status: Status) {
+        if status.error {
+            self.keep_error(&status.text);
+        }
         self.status = Some(status);
+    }
+
+    /// For the diagnostics.
+    fn keep_error(&mut self, text: &str) {
+        let named = self.named.lock().unwrap();
+        self.errors.add(crate::report::without_names(text, &self.config, named.iter().map(PathBuf::as_path)));
     }
 
     fn channel(&self, kind: InputKind) -> (bool, Option<String>, f32) {
@@ -1186,15 +1255,18 @@ impl App {
         if self.status.is_none() && (before.0 || !after.0) {
             self.status = shown;
         }
-        hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error)
+        let waiting = matches!(action, Action::ToggleRecording) && self.starting.is_some();
+        let waiting = waiting.then(|| (waiting_for_the_folder().to_owned(), false));
+        hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error).or(waiting)
     }
 
     /// Does what the tray menu asks for. The window may be out of sight: why it could not be done
     /// is also a notification, if they are on.
     fn handle_tray(&mut self, ctx: &egui::Context, action: Action) {
         let Some((text, _)) = self.handle_hotkey(ctx, action) else { return };
-        if let Some(status) = self.status.take_if(|s| s.error && s.text == text) {
-            self.announce(status);
+        // On the status bar already.
+        if self.config.notifications && self.status.as_ref().is_some_and(|s| s.error && s.text == text) {
+            crate::platform::sys::notify(&text);
         }
     }
 
@@ -1217,18 +1289,94 @@ impl App {
         }
     }
 
+    /// A file to make in the recordings' folder, named after the current time (after `prefix`).
+    fn new_file(&self, prefix: Option<&str>, ext: &'static str) -> NewFile {
+        let time = time_stamp(crate::platform::sys::local_time());
+        let stem = prefix.map_or_else(|| time.clone(), |p| format!("{p} {time}"));
+        NewFile { dir: self.config.output_dir.clone(), stem, ext, named: self.named.clone() }
+    }
+
+    /// Starts recording, or once the recordings' folder answers if it takes its time (a network
+    /// drive, a disk that slept): the window does not wait for it.
     fn start_recording(&mut self, ctx: &egui::Context) {
+        // Any folder that is ready answers well before this. The tests share the PC with others.
+        const READY: Duration = Duration::from_millis(if cfg!(test) { 2000 } else { 200 });
+        if self.starting.is_some() {
+            return self.set_status(waiting_for_the_folder(), None, false);
+        }
         if let Some(problem) = self.output_dir_problem() {
             return self.set_status(problem, None, true);
         }
-        if let Err(e) = std::fs::create_dir_all(&self.config.output_dir) {
-            return self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true);
+        let (tx, rx) = mpsc::channel();
+        let (file, ctx2) = (self.new_file(None, "mp4"), ctx.clone());
+        let dir = file.dir.clone();
+        thread::spawn(move || {
+            let _ = tx.send(file.place());
+            ctx2.request_repaint();
+        });
+        match rx.recv_timeout(READY) {
+            Ok(file) => self.record_into(ctx, file),
+            Err(_) => {
+                self.starting = Some(Starting { dir, file: rx });
+                self.set_status(waiting_for_the_folder(), None, false);
+            }
         }
+    }
+
+    /// Starts the recording that waited for its folder, once that has answered. The window may be
+    /// out of sight by then: how it went is also a notice, if they are on.
+    fn start_waiting_recording(&mut self, ctx: &egui::Context) {
+        let Some(starting) = &self.starting else { return };
+        // Start Recording pressed again would be let go as Stop, which takes its place.
+        let pressing = |i: &egui::InputState| i.pointer.any_down() || i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { .. } | egui::Event::Key { .. }));
+        if ctx.input(pressing) {
+            return ctx.request_repaint_after(Duration::from_millis(50));
+        }
+        // Another folder chosen meanwhile is asked at once.
+        let file = if starting.dir == self.config.output_dir {
+            match starting.file.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return,
+                answer => Some(answer.unwrap_or_else(|e| Err(std::io::Error::other(e)))),
+            }
+        } else {
+            None
+        };
+        self.starting = None;
+        // As from the tray: Settings applies a copy of the config taken when it opened.
+        if !matches!(file, Some(Err(_))) && self.settings.is_some() && !self.is_session_active() {
+            return self.announce(failed(tr!("Cierra los ajustes para empezar.", "Close Settings to start.").into()));
+        }
+        // One of a file saved meanwhile, which the start would clear.
+        let error = self.status.take_if(|s| s.error);
+        match file {
+            Some(file) => self.record_into(ctx, file),
+            None => self.start_recording(ctx),
+        }
+        if self.is_recording() {
+            self.status = error;
+            // The tray was brought up to date before.
+            ctx.request_repaint();
+            if self.config.notifications {
+                crate::platform::sys::flash(tr!("Grabación iniciada", "Recording started"), true);
+            }
+        } else if self.config.notifications
+            && let Some(status) = self.status.as_ref().filter(|s| s.error)
+        {
+            // On the status bar already.
+            crate::platform::sys::notify(&status.text);
+        }
+    }
+
+    /// Records into `file`, or says why the recordings' folder gave none.
+    fn record_into(&mut self, ctx: &egui::Context, file: std::io::Result<PathBuf>) {
+        let path = match file {
+            Ok(path) => path,
+            Err(e) => return self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true),
+        };
         if !self.start_session(ctx) {
             return;
         }
         let RecState::Active { session, recording, .. } = &mut self.rec else { return };
-        let path = new_output(&self.config.output_dir, None, "mp4", &mut self.named);
         session.shared.outputs.lock().unwrap().start_file(path.clone());
         *recording = Some(Recording);
         self.status = None;
@@ -1291,12 +1439,15 @@ impl App {
             Ok(replay) => replay,
             Err(e) => return self.set_status(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e), None, true),
         };
-        let path = new_output(&self.config.output_dir, Some(tr!("Repetición", "Replay")), "mp4", &mut self.named);
-        if let Some(kept) = &mut self.kept_replay {
-            kept.path = Some(path.clone());
-        }
-        self.spawn_job(ctx, move || match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| replay.save(path)) {
-            Ok(path) => saved(tr!("Repetición guardada: {}", "Replay saved: {}", file_name(&path)), path),
+        let file = self.new_file(Some(tr!("Repetición", "Replay")), "mp4");
+        let kept = self.kept_replay.as_ref().map(|kept| kept.saved.clone());
+        self.spawn_job(ctx, move || match file.place().map_err(|e| e.to_string()).and_then(|path| replay.save(path)) {
+            Ok(path) => {
+                if let Some(kept) = kept {
+                    kept.store(true, Ordering::Release);
+                }
+                saved(tr!("Repetición guardada: {}", "Replay saved: {}", file_name(&path)), path)
+            }
             Err(e) => failed(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e)),
         });
     }
@@ -1475,10 +1626,15 @@ impl App {
         }
         // What the encoder still has goes there too, as it is finished below.
         let outputs = session.shared.outputs.clone();
+        let shared = session.shared.clone();
+        // A file that cannot be written is stopped as the user would stop it.
+        let by_itself = !matches!(why, StopReason::User) || outputs.lock().unwrap().failed();
         let (encoder, stop_error) = session.stop();
+        let ended = Some(self.errors.open_for());
+        self.last_session = Some(SessionReport { ended, by_itself, ..self.session_report(&shared, encoder.as_ref()) });
         let mut reason = stop_message(&why, stop_error.as_deref(), recording.is_some());
         if replay && !matches!(why, StopReason::User) && outputs.lock().unwrap().replay().is_ok() {
-            self.kept_replay = Some(KeptReplay { outputs, path: None });
+            self.kept_replay = Some(KeptReplay { outputs, saved: Arc::default() });
             if recording.is_none() {
                 let still = tr!("Aún puedes guardar la repetición.", "You can still save the replay.");
                 reason = reason.map(|reason| format!("{reason} {still}"));
@@ -1638,11 +1794,12 @@ impl App {
     /// of a large frame takes a moment, so it happens on another thread; exit waits for it, or the
     /// file would be left cut short.
     fn save_screenshot(&mut self, ctx: &egui::Context, width: u32, height: u32, rgba: Vec<u8>) {
-        let path = new_output(&self.config.output_dir, Some(tr!("Captura", "Screenshot")), "png", &mut self.named);
+        let file = self.new_file(Some(tr!("Captura", "Screenshot")), "png");
         let copy = self.config.copy_screenshots && capture::can_copy_pictures();
         self.spawn_job(ctx, move || {
-            match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| capture::write_png(&path, width, height, &rgba)) {
-                Ok(()) => screenshot_saved(path, copy.then(|| capture::copy_picture(width, height, rgba))),
+            let written = file.place().map_err(|e| e.to_string()).and_then(|path| capture::write_png(&path, width, height, &rgba).map(|()| path));
+            match written {
+                Ok(path) => screenshot_saved(path, copy.then(|| capture::copy_picture(width, height, rgba))),
                 Err(e) => failed(tr!("No se pudo guardar la captura: {}", "Could not save the screenshot: {}", e)),
             }
         });
@@ -1802,7 +1959,12 @@ impl App {
                 TrayCommand::ToggleRecording | TrayCommand::ToggleReplay if self.settings.is_some() && !self.is_session_active() => {
                     self.announce(failed(tr!("Cierra los ajustes para empezar.", "Close Settings to start.").into()));
                 }
-                TrayCommand::ToggleRecording => self.handle_tray(ctx, Action::ToggleRecording),
+                TrayCommand::ToggleRecording => {
+                    self.handle_tray(ctx, Action::ToggleRecording);
+                    if self.starting.is_some() {
+                        self.announce(Status { text: waiting_for_the_folder().into(), file: None, error: false });
+                    }
+                }
                 TrayCommand::TogglePause => self.handle_tray(ctx, Action::TogglePause),
                 TrayCommand::ToggleReplay => self.handle_tray(ctx, Action::ToggleReplay),
                 TrayCommand::SaveReplay => self.handle_tray(ctx, Action::SaveReplay),
@@ -1812,6 +1974,15 @@ impl App {
             }
         }
         self.track_window_place(ctx);
+        // On a virtual screen, or in a remote session, captures are all anyone sees of the window.
+        #[cfg(windows)]
+        {
+            let screen = self.native_window.map(crate::platform::sys::screen_of);
+            if screen != self.screen {
+                self.screen = screen;
+                self.apply_capture_visibility();
+            }
+        }
         // Minimize to tray: the window stays minimized (a hidden window would stop eframe from
         // handling hotkeys and tray clicks) and only loses its taskbar button.
         let minimized = ctx.input(|i| i.viewport().minimized);
@@ -1850,6 +2021,10 @@ impl App {
             match result {
                 Ok(path) => {
                     self.config.recording_finished(&path);
+                    // Shown with where the file is, which is no error.
+                    if let Some(e) = &stopped {
+                        self.keep_error(&format!("Capture stopped, recording saved: {e}"));
+                    }
                     let name = file_name(&path);
                     let msg = match stopped {
                         Some(e) => tr!("La captura se detuvo: {}. Grabación guardada: {}", "Capture stopped: {}. Recording saved: {}", e, name),
@@ -1874,10 +2049,13 @@ impl App {
         for status in statuses {
             if let Some(path) = &status.file {
                 self.config.recording_finished(path);
-                self.kept_replay.take_if(|kept| kept.path.as_ref() == Some(path));
+                self.kept_replay.take_if(|kept| kept.saved.load(Ordering::Acquire));
             }
             self.announce(status);
         }
+        // After the hotkeys and the tray, as a second press meant to start it would stop it, and after
+        // the files saved, which must not hide why it did not start.
+        self.start_waiting_recording(ctx);
 
         // An encoder that failed ends the session, replay buffer included: nothing more would be
         // encoded. A recording that cannot be written (its folder, a full disk) is stopped now,
@@ -2206,6 +2384,11 @@ impl App {
                 );
                 if ui.button(tr!("Reportar un error", "Report a bug")).on_hover_text(hint).clicked() {
                     open_url(&crate::report::bug_report_url());
+                    ui.close();
+                }
+                let hint = tr!("Muestra los detalles que ayudan a resolver un error, para copiarlos en un informe.", "Shows the details that help to solve a bug, to copy into a report.");
+                if ui.button(tr!("Diagnóstico…", "Diagnostics…")).on_hover_text(hint).clicked() {
+                    self.open_diagnostics(ui.ctx());
                     ui.close();
                 }
                 ui.separator();
@@ -3160,9 +3343,98 @@ impl App {
         }
     }
 
-    /// Waits for the settings dialog to close: OK there would save its older copy of the config.
+    /// What is captured, for the diagnostics.
+    fn source_kind(&self) -> &'static str {
+        match self.selected {
+            _ if self.config.camera_only() => "camera",
+            Some(SourceId::Monitor(_)) => "display",
+            Some(SourceId::Window(_)) => "window",
+            #[cfg(target_os = "linux")]
+            Some(SourceId::Portal) => "screen or window from the desktop's dialog",
+            None => "none",
+        }
+    }
+
+    /// How a recording or the replay buffer is going; its encoder is no longer in `shared` once the
+    /// capture has stopped.
+    fn session_report(&self, shared: &crate::platform::capture::Shared, encoder: Option<&Encoder>) -> SessionReport {
+        let sizes = *shared.sizes.lock().unwrap();
+        SessionReport {
+            source: self.source_kind(),
+            ended: None,
+            by_itself: false,
+            sizes,
+            fps: sizes.map_or(self.config.fps, |(_, output)| crate::config::fitting_fps(self.config.fps, output)),
+            encoder: encoder.map(|e| {
+                let (encoded, dropped) = e.stats();
+                (e.name().to_owned(), encoded, dropped)
+            }),
+            captured: shared.frames.load(Ordering::Relaxed),
+        }
+    }
+
+    fn open_diagnostics(&mut self, ctx: &egui::Context) {
+        let now = self.active_session().map(|session| {
+            let encoder = session.shared.encoder.lock().unwrap();
+            self.session_report(&session.shared, encoder.as_ref())
+        });
+        let text = crate::report::diagnostics(&Facts {
+            config: &self.config,
+            source: self.source_kind(),
+            source_size: self.active_session().or(self.preview.as_ref()).and_then(Session::source_size),
+            renderer: self.renderer.as_deref(),
+            scale: ctx.input(|i| i.viewport().native_pixels_per_point),
+            session: now.as_ref().or(self.last_session.as_ref()),
+            errors: &self.errors,
+        });
+        self.diagnostics = Some(DiagnosticsDialog { text, copied: false, opened: Instant::now() });
+    }
+
+    fn diagnostics_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &mut self.diagnostics else { return };
+        let field = egui::Id::unique("diagnostics text");
+        let response = egui::Modal::new(egui::Id::unique("diagnostics"))
+            .frame(dialog_frame())
+            .show(ctx, |ui| {
+                ui.set_width(MAX_DIALOG_WIDTH);
+                ui.label(title_text(ui, tr!("Diagnóstico", "Diagnostics"), 17.0));
+                ui.add_space(8.0);
+                ui.label(tr!(
+                    "Cópialo en tu informe de error. Tinycorder no lo guarda ni lo envía. Léelo antes y borra lo que no quieras compartir.",
+                    "Copy this into your bug report. Tinycorder does not save or send it. Read it first, and delete what you do not want to share."
+                ));
+                ui.add_space(8.0);
+                let height = (ctx.content_rect().height() - 260.0).clamp(120.0, 340.0);
+                egui::ScrollArea::vertical().id_salt(dialog.opened).max_height(height).show(ui, |ui| {
+                    let text = egui::TextEdit::multiline(&mut dialog.text).id(field).font(FontId::proportional(12.0)).desired_width(f32::INFINITY);
+                    if ui.add(text).changed() {
+                        dialog.copied = false;
+                    }
+                });
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0))).clicked() {
+                        ui.close();
+                    }
+                    let text = if dialog.copied { tr!("Copiado", "Copied") } else { tr!("Copiar", "Copy") };
+                    let copy = Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY);
+                    if ui.add(copy.min_size(vec2(92.0, 30.0))).clicked() {
+                        ui.ctx().copy_text(dialog.text.clone());
+                        dialog.copied = true;
+                    }
+                });
+            });
+        if response.should_close() {
+            self.diagnostics = None;
+            // What Ctrl+Z would bring back, with what the user deleted.
+            ctx.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(field));
+        }
+    }
+
+    /// Waits for the settings dialog to close: OK there would save its older copy of the config. And
+    /// for the diagnostics, which may be being edited.
     fn update_dialog(&mut self, ctx: &egui::Context) {
-        let Some(release) = self.update.as_ref().filter(|_| self.update_dialog && self.settings.is_none()) else { return };
+        let Some(release) = self.update.as_ref().filter(|_| self.update_dialog && self.settings.is_none() && self.diagnostics.is_none()) else { return };
         // An installed copy can update itself; a portable one, or after a failure, gets the website.
         let installer = release.installer.as_ref();
         let downloading = matches!(self.updating, Updating::Downloading(_));
@@ -3265,6 +3537,17 @@ impl App {
             self.update_dialog = false;
         }
     }
+}
+
+/// The graphics card and driver that draw the window, for the diagnostics. Read as the app is made,
+/// when the window's OpenGL context is sure to be current.
+fn renderer(cc: &eframe::CreationContext<'_>) -> Option<String> {
+    use eframe::glow::{HasContext, RENDERER, VERSION};
+    let gl = cc.gl.as_ref()?;
+    let [card, version] = [RENDERER, VERSION].map(|name| unsafe { gl.get_parameter_string(name) });
+    // OpenGL ES says so itself.
+    let api = if version.starts_with("OpenGL") { "" } else { "OpenGL " };
+    Some(format!("{card}, {api}{version}"))
 }
 
 /// Opens a web page in the default browser.
@@ -3540,6 +3823,7 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(GREY8).inner_margin(Margin::same(6)))
             .show(ui, |ui| self.preview_area(ui));
         self.settings_dialog(&ctx, frame);
+        self.diagnostics_dialog(&ctx);
         self.update_dialog(&ctx);
         self.exit_dialog(&ctx);
         // The meters were just updated: a sound that woke the window keeps it drawing.
@@ -3569,7 +3853,7 @@ impl eframe::App for App {
 }
 
 /// "01:02:03".
-fn clock(time: Duration) -> String {
+pub fn clock(time: Duration) -> String {
     let secs = time.as_secs();
     format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
@@ -3731,13 +4015,8 @@ fn preview_interval(fps: u32) -> Duration {
     Duration::from_secs(1) / fps.max(1)
 }
 
-/// A file in `dir` named after the current time (after `prefix`): never one that exists or was
-/// named before this run, since two saves can come in the same second and files are written
-/// in the background.
-fn new_output(dir: &Path, prefix: Option<&str>, ext: &str, named: &mut HashSet<PathBuf>) -> PathBuf {
-    let time = time_stamp(crate::platform::sys::local_time());
-    let stem = prefix.map_or_else(|| time.clone(), |p| format!("{p} {time}"));
-    unused_name(dir, &stem, ext, named)
+fn waiting_for_the_folder() -> &'static str {
+    tr!("Esperando a que responda la carpeta de grabaciones…", "Waiting for the recordings folder to answer…")
 }
 
 /// A local time (year, month, day, hour, minute, second) as file names show it:
@@ -3746,14 +4025,15 @@ fn time_stamp([year, month, day, hour, minute, second]: [u32; 6]) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}-{minute:02}-{second:02}")
 }
 
-/// `dir/stem.ext`, or `dir/stem (2).ext` and so on if that is taken.
-fn unused_name(dir: &Path, stem: &str, ext: &str, named: &mut HashSet<PathBuf>) -> PathBuf {
-    let path = (1..)
+/// `dir/stem.ext`, or `dir/stem (2).ext` and so on if that is taken: never one that exists or was
+/// named before this run, since two saves can come in the same second and files are written
+/// in the background.
+fn unused_name(dir: &Path, stem: &str, ext: &str, named: &Mutex<HashSet<PathBuf>>) -> PathBuf {
+    (1..)
         .map(|n| dir.join(if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") }))
-        .find(|p| !named.contains(p) && !p.exists())
-        .expect("an unused name");
-    named.insert(path.clone());
-    path
+        // Not locked while the drive is asked: another save, in another folder, need not wait for it.
+        .find(|p| !named.lock().unwrap().contains(p) && !p.exists() && named.lock().unwrap().insert(p.clone()))
+        .expect("an unused name")
 }
 
 /// A typed recording path that is empty or relative would put recordings wherever Tinycorder was
@@ -5245,7 +5525,6 @@ fn stop_message(why: &StopReason, capture_error: Option<&str>, recording: bool) 
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
 
     use super::*;
     use crate::config::Unfinished;
@@ -5320,6 +5599,10 @@ mod tests {
             region_drag: None,
             camera_drag: None,
             status: None,
+            errors: Errors::default(),
+            last_session: None,
+            renderer: None,
+            diagnostics: None,
             title: "Tinycorder".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
@@ -5333,6 +5616,8 @@ mod tests {
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: None,
+            #[cfg(windows)]
+            screen: None,
             window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
@@ -5347,7 +5632,8 @@ mod tests {
             repairing: None,
             jobs: Vec::new(),
             folder_error: None,
-            named: HashSet::new(),
+            starting: None,
+            named: Arc::default(),
         };
         // Tests leave the clipboard of whoever runs them alone.
         app.config.copy_screenshots = false;
@@ -5503,6 +5789,125 @@ mod tests {
         assert!(!status.error, "{}", status.text);
         assert_eq!(status.file.as_deref(), Some(png.as_path()));
         assert_eq!(decoded.unwrap().info().width, 2);
+    }
+
+    /// Polls until no recording waits for its folder and nothing is being saved.
+    fn poll_until_done(app: &mut App, ctx: &egui::Context) {
+        let until = Instant::now() + Duration::from_secs(30);
+        while app.starting.is_some() || !app.jobs.is_empty() {
+            assert!(Instant::now() < until, "still waiting");
+            thread::sleep(Duration::from_millis(5));
+            app.poll(ctx);
+        }
+    }
+
+    #[test]
+    fn the_window_does_not_wait_for_a_folder_that_does_not_answer() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tinycorder-slow-{}", std::process::id()));
+        let ctx = test_context();
+        let mut app = test_app();
+        app.config.output_dir = dir.clone();
+        // While this is held, no file gets its name, as on a drive that does not answer.
+        let named = app.named.clone();
+        let (answer, answered) = mpsc::channel::<()>();
+        let (held, is_held) = mpsc::channel();
+        let drive = thread::spawn({
+            let named = named.clone();
+            move || {
+                let _held = named.lock().unwrap();
+                held.send(()).unwrap();
+                let _ = answered.recv_timeout(Duration::from_secs(20));
+            }
+        });
+        is_held.recv().unwrap();
+        app.save_screenshot(&ctx, 2, 2, vec![255; 2 * 2 * 4]);
+        // The first time too, a hotkey or the tray says why nothing started yet.
+        for _ in 0..2 {
+            let (text, on) = app.handle_hotkey(&ctx, Action::ToggleRecording).expect("nothing said");
+            assert!(!on && text == waiting_for_the_folder(), "{text}");
+            assert!(app.status.as_ref().is_some_and(|s| !s.error && s.text == text));
+        }
+        app.poll(&ctx);
+        assert!(app.starting.is_some() && app.jobs.len() == 1, "the window waited");
+        drop(answer);
+        drive.join().unwrap();
+        poll_until_done(&mut app, &ctx);
+        let names = named.lock().unwrap().len();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, 2, "a recording and a screenshot");
+    }
+
+    #[test]
+    fn a_recording_that_waited_for_its_folder_starts_only_as_it_should() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tinycorder-late-{}", std::process::id()));
+        let ctx = test_context();
+        let mut app = test_app();
+        app.config.output_dir = dir.clone();
+        let waiting = |app: &mut App, dir: &Path| {
+            let (tx, rx) = mpsc::channel();
+            app.starting = Some(Starting { dir: dir.to_owned(), file: rx });
+            tx
+        };
+        // What the status bar says in the end. Without a source, a recording that may start says
+        // that it needs one.
+        let said = |app: &mut App| {
+            poll_until_done(app, &ctx);
+            assert!(matches!(app.rec, RecState::Idle));
+            app.status.take().filter(|s| s.error).expect("nothing said").text
+        };
+        let file = || Ok(dir.join("1.mp4"));
+
+        let answer = waiting(&mut app, &dir);
+        app.poll(&ctx);
+        assert!(app.starting.is_some(), "the folder has not answered yet");
+        answer.send(file()).unwrap();
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        let text = said(&mut app);
+        assert!(text.starts_with("No se puede usar la ruta") && text.contains("no such server"), "{text}");
+
+        // Asked for again from the tray just as the folder answers: that did not stop it, nor
+        // start another.
+        waiting(&mut app, &dir).send(file()).unwrap();
+        app.tray_commands.lock().unwrap().push(TrayCommand::ToggleRecording);
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        assert!(app.named.lock().unwrap().is_empty() && !dir.exists(), "started twice");
+
+        // A file saved at the same moment does not hide why it did not start.
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        app.spawn_job(&ctx, || saved("replay saved".into(), PathBuf::from("replay.mp4")));
+        while !app.jobs.iter().all(JoinHandle::is_finished) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(said(&mut app).contains("no such server"));
+
+        // Settings would undo what a session started now changes in the config.
+        app.open_settings();
+        waiting(&mut app, &dir).send(file()).unwrap();
+        assert!(said(&mut app).starts_with("Cierra los ajustes"));
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        assert!(said(&mut app).contains("no such server"));
+        app.settings = None;
+
+        // Start Recording is being pressed again: let go, it would be Stop.
+        waiting(&mut app, &dir).send(file()).unwrap();
+        let pass = |app: &mut App, pressed: Option<bool>| {
+            let button = |pressed| egui::Event::PointerButton { pos: pos2(5.0, 5.0), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let events = pressed.map(button).into_iter().collect();
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.poll(ui.ctx()));
+            output.textures_delta.clear(); // No renderer in this test.
+            app.starting.is_some()
+        };
+        assert!([Some(true), None, Some(false)].map(|pressed| pass(&mut app, pressed)) == [true; 3], "started while pressed");
+        assert!(!pass(&mut app, None), "still waiting once let go");
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+
+        // Another folder was chosen meanwhile: that one is asked, and the first no longer waited for.
+        let _answer = waiting(&mut app, Path::new("elsewhere"));
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        assert!(std::fs::remove_dir(&dir).is_ok(), "the new folder was not asked");
     }
 
     #[test]
@@ -5939,9 +6344,11 @@ mod tests {
         session(&mut app);
         app.stop_replay(&ctx);
         assert!(!app.can_save_replay());
+        assert!(!app.last_session.take().unwrap().by_itself);
         // The game crashed.
         session(&mut app);
         app.stop_session(&ctx, StopReason::Ended);
+        assert!(app.last_session.take().unwrap().by_itself, "the diagnostics say so");
         assert!(!app.is_replaying() && app.can_save_replay());
         let status = app.status.take().expect("told").text;
         assert!(status.ends_with("Aún puedes guardar la repetición."), "{status}");
@@ -5975,6 +6382,11 @@ mod tests {
             app.poll(&test_context());
             let status = app.status.take().expect("a status");
             assert!(status.text.starts_with(expected) && status.file.is_some(), "{}", status.text);
+            // It is no error on the status bar, but the diagnostics have it, once and without the file.
+            app.open_diagnostics(&test_context());
+            let text = app.diagnostics.take().unwrap().text;
+            assert_eq!(text.matches("the screen was rotated\n").count(), 1, "{text}");
+            assert!(!text.contains("rec.mp4"), "{text}");
         }
     }
 
@@ -6703,7 +7115,7 @@ mod tests {
                 apply_language(&ctx, Some(language), fonts, crate::platform::sys::cjk_font);
                 let mut app = test_app();
                 // Its save button takes room from the replay buffer's name.
-                app.kept_replay = Some(KeptReplay { outputs: Arc::default(), path: None });
+                app.kept_replay = Some(KeptReplay { outputs: Arc::default(), saved: Arc::default() });
                 let shapes = drawn(&ctx, vec2(width, DOCK_HEIGHT), |ui| {
                     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(Margin::same(4))).show(ui, |ui| app.docks(ui));
                 });
@@ -6811,6 +7223,135 @@ mod tests {
             assert_dialog_fits(language, tr!("¿Salir mientras se graba?", "Exit while recording?"), &flat);
         }
         i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn the_diagnostics_dialog_fits_in_every_language() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            for copied in [false, true] {
+                let mut app = test_app();
+                let text = "a long line about the system ".repeat(12) + &"line\n".repeat(60);
+                app.diagnostics = Some(DiagnosticsDialog { text, copied, opened: Instant::now() });
+                // The smallest the window gets.
+                let flat = drawn(&test_context(), vec2(900.0, 620.0), |ui| app.diagnostics_dialog(ui.ctx()));
+                assert_dialog_fits(language, tr!("Diagnóstico", "Diagnostics"), &flat);
+                let button = if copied { tr!("Copiado", "Copied") } else { tr!("Copiar", "Copy") };
+                let bottom = flat.iter().find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text() == button => Some(t.visual_bounding_rect().max.y),
+                    _ => None,
+                });
+                assert!(bottom.is_some_and(|y| y < 610.0), "{language:?}: the button ends at {bottom:?}");
+            }
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn copy_takes_the_diagnostics_as_the_user_left_them() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let (mut app, ctx) = (test_app(), test_context());
+        app.set_status("Could not start recording: no GPU", None, true);
+        app.open_diagnostics(&ctx);
+        let dialog = app.diagnostics.as_mut().unwrap();
+        assert!(dialog.text.contains("Could not start recording: no GPU"), "{}", dialog.text);
+        dialog.text = "what the user left".into();
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        let button = |flat: &[egui::Shape], text: &str| {
+            flat.iter().find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == text => Some(t.visual_bounding_rect().center()),
+                _ => None,
+            })
+        };
+        let at = button(&flat, "Copy").expect("the button");
+        let mut copied = Vec::new();
+        for pressed in [true, false] {
+            let events = vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
+            ];
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| app.diagnostics_dialog(ui.ctx()));
+            output.textures_delta.clear(); // no renderer
+            copied.extend(output.platform_output.commands);
+        }
+        assert!(matches!(&copied[..], [egui::OutputCommand::CopyText(text)] if text == "what the user left"), "{copied:?}");
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        assert!(button(&flat, "Copied").is_some(), "it says so");
+        // Changed by the user, it is no longer what was copied.
+        let press = |app: &mut App, events| {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), events, ..Default::default() };
+            ctx.run_ui(input, |ui| app.diagnostics_dialog(ui.ctx())).textures_delta.clear(); // no renderer
+        };
+        let key = |key, modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let field = button(&flat, "what the user left").expect("the text");
+        for pressed in [true, false] {
+            press(&mut app, vec![egui::Event::PointerMoved(field), egui::Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
+        }
+        press(&mut app, vec![egui::Event::Text("X".into())]);
+        let dialog = app.diagnostics.as_ref().unwrap();
+        assert!(dialog.text.contains('X') && !dialog.copied, "{}", dialog.text);
+        press(&mut app, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(app.diagnostics.is_none(), "Escape closes it");
+        assert!(egui::TextEdit::load_state(&ctx, egui::Id::unique("diagnostics text")).is_none(), "nothing of it stays");
+        // Opened again, Ctrl+Z does not bring back what was there before.
+        app.open_diagnostics(&ctx);
+        app.diagnostics.as_mut().unwrap().text = "the next one".into();
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        let field = button(&flat, "the next one").expect("the text");
+        for pressed in [true, false] {
+            press(&mut app, vec![egui::Event::PointerMoved(field), egui::Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
+        }
+        press(&mut app, vec![key(egui::Key::Z, egui::Modifiers::COMMAND)]);
+        assert_eq!(app.diagnostics.as_ref().unwrap().text, "the next one");
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn errors_stay_in_the_diagnostics_once_the_status_bar_shows_something_else() {
+        let mut app = test_app();
+        app.config.app_audio = Some("Secret.exe".into());
+        app.set_status("Sin sonido de Secret.exe: device gone", None, true);
+        // The folder was changed while a file was being saved in the one before.
+        let before = std::env::temp_dir().join("Secret folder");
+        let file = unused_name(&before, "a", "mp4", &app.named);
+        app.announce(failed(format!("disk full (it is in '{}')", file.parent().unwrap().display())));
+        app.announce(saved("Recording saved: private name.mp4".into(), PathBuf::from("private name.mp4")));
+        app.open_diagnostics(&test_context());
+        let text = app.diagnostics.unwrap().text;
+        assert!(text.contains("Sin sonido de <application>: device gone\n") && text.contains("disk full (it is in '<recordings folder>')\n"), "{text}");
+        assert!(!text.contains("private name") && !text.contains("Secret"), "{text}");
+    }
+
+    /// A session with nothing to capture: no such window.
+    #[cfg(windows)]
+    #[test]
+    fn the_diagnostics_tell_of_the_last_recording_once_it_has_ended() {
+        let (mut app, ctx) = (test_app(), test_context());
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        app.rec = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: None, replay: true };
+        app.open_diagnostics(&ctx);
+        assert!(app.diagnostics.take().unwrap().text.contains("Recording or replay buffer now:\n  Source: none\n  Encoder: none started\n"));
+        app.stop_session(&ctx, StopReason::User);
+        app.open_diagnostics(&ctx);
+        let text = app.diagnostics.take().unwrap().text;
+        assert!(text.contains("Last recording or replay buffer, ended at ") && text.contains("  Encoder: none started\n"), "{text}");
+        // A recording that cannot be written stops by itself.
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        let session = Session::start(opts, None).unwrap();
+        {
+            let mut outputs = session.shared.outputs.lock().unwrap();
+            outputs.start_file(std::env::current_exe().unwrap().join("rec.mp4"));
+            let packet = crate::media::Packet { data: vec![0; 8].into(), time: 0, duration: 333_333, key: true, track: 0 };
+            outputs.video(packet, || Ok(crate::fmp4::Format::Video { width: 64, height: 64, avcc: vec![1; 16] }));
+        }
+        app.rec = RecState::Active { session, mixer: None, recording: Some(Recording), replay: false };
+        app.poll(&ctx);
+        app.open_diagnostics(&ctx);
+        let text = app.diagnostics.take().unwrap().text;
+        assert!(text.contains("Last recording or replay buffer, ended by itself at "), "{text}");
     }
 
     #[cfg(windows)]
@@ -7477,14 +8018,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tinycorder-names-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let name = |n: &str| dir.join(n);
-        let mut named = HashSet::new();
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut named), name("Replay 1.mp4"));
+        let named = Mutex::default();
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &named), name("Replay 1.mp4"));
         // The first is still being written in the background: its name is taken anyway.
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut named), name("Replay 1 (2).mp4"));
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &named), name("Replay 1 (2).mp4"));
         // Files from another run.
         std::fs::write(name("Replay 1.mp4"), b"").unwrap();
         std::fs::write(name("Replay 1 (2).mp4"), b"").unwrap();
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut HashSet::new()), name("Replay 1 (3).mp4"));
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &Mutex::default()), name("Replay 1 (3).mp4"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

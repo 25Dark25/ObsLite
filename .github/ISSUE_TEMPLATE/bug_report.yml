@@ -45,6 +45,12 @@ body:
     validations:
       required: true
   - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: "*Help › Diagnostics…* in Tinycorder, right after the problem and before closing it. Read it first, and delete what you do not want to share."
+      render: text
+  - type: textarea
     id: more
     attributes:
       label: Anything else
