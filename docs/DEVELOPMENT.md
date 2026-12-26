@@ -117,7 +117,7 @@ WASAPI desktop + mic + app ─► mixer paced by the same clock (fills silence)
 - `src/config.rs`: settings and their defaults.
 - `src/tray.rs`: system tray icon and its menu.
 - `src/update.rs`: update check and *Update now* (Windows).
-- `src/report.rs`: the *Report a bug* link.
+- `src/report.rs`: the *Report a bug* link and the text of *Help › Diagnostics…*.
 - `src/i18n.rs`, `src/i18n/`: interface texts; English and Spanish are next to the code that shows
   them.
 - `packaging/flatpak/`: the Flatpak manifest, desktop entry and AppStream metadata.
