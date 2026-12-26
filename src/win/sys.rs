@@ -82,9 +82,44 @@ pub fn set_taskbar_button(window: isize, visible: bool) {
 /// Keeps the window out of screen captures (ours and other programs').
 pub fn exclude_from_capture(window: isize, exclude: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
-    let affinity = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    // Kept out of captures, the window is missing from every picture of the desktop. Where that
+    // picture is all anyone sees (a remote session, a virtual display), the window would not be
+    // seen at all: there it stays capturable.
+    let affinity = if exclude && !seen_through_captures() { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
     // Fails before Windows 10 2004; the window then simply stays capturable.
     let _ = unsafe { SetWindowDisplayAffinity(HWND(window as *mut _), affinity) };
+}
+
+/// Whether the desktop reaches whoever is looking at it only as captured pictures: a remote
+/// desktop session, a mirroring driver, or a virtual display adapter (a remote-control tool, a
+/// headless display).
+fn seen_through_captures() -> bool {
+    use windows::Win32::Graphics::Gdi::{DISPLAY_DEVICEW, EnumDisplayDevicesW};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+    if unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 {
+        return true;
+    }
+    const ATTACHED_TO_DESKTOP: u32 = 0x1;
+    const MIRRORING_DRIVER: u32 = 0x8;
+    const REMOTE: u32 = 0x0400_0000;
+    let mut index = 0;
+    loop {
+        let mut device = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+        if !unsafe { EnumDisplayDevicesW(None, index, &mut device, 0) }.as_bool() {
+            return false;
+        }
+        index += 1;
+        if device.StateFlags.0 & ATTACHED_TO_DESKTOP == 0 {
+            continue;
+        }
+        if device.StateFlags.0 & (MIRRORING_DRIVER | REMOTE) != 0 {
+            return true;
+        }
+        let name = String::from_utf16_lossy(&device.DeviceString).to_lowercase();
+        if ["virtual", "indirect", "remote", "mirror"].iter().any(|word| name.contains(word)) {
+            return true;
+        }
+    }
 }
 
 /// CPU time used by this process so far, in 100 ns units.

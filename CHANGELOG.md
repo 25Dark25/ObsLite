@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Windows: with *Hide Tinycorder from screen capture* on, the window no longer goes missing in a
+  remote desktop session or on a virtual display (a remote-control tool, a headless display): there
+  the desktop is only seen as captured pictures, so the window stayed out of view. It now stays
+  visible there.
 - Repairing a damaged recording whose index comes right after an empty fragment no longer writes over
   that index: the file is left as it was. Thanks to @louisdibiasi.
 - Windows: recording at a lower *Resolution* than the screen's no longer fails with "the graphics driver
