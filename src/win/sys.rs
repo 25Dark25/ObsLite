@@ -301,6 +301,29 @@ pub fn stop_show_requests() {
     let _ = unsafe { CloseHandle(event) };
 }
 
+/// An installer has asked the window to close (see `notice_installers`).
+static INSTALLER_CLOSES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Notices when an installer that replaces Tinycorder's files asks `window` to close: Windows then
+/// sends it `WM_CLOSE`, as its close button does, but says so first.
+pub fn notice_installers(window: isize) {
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{ENDSESSION_CLOSEAPP, WM_ENDSESSION};
+    unsafe extern "system" fn listen(window: HWND, message: u32, ends: WPARAM, why: LPARAM, _: usize, _: usize) -> LRESULT {
+        if message == WM_ENDSESSION && ends.0 != 0 && why.0 as u32 & ENDSESSION_CLOSEAPP != 0 {
+            INSTALLER_CLOSES.store(true, std::sync::atomic::Ordering::Release);
+        }
+        unsafe { DefSubclassProc(window, message, ends, why) }
+    }
+    let _ = unsafe { SetWindowSubclass(HWND(window as *mut _), Some(listen), 1, 0) };
+}
+
+/// Whether an installer has asked the window to close since this was last called.
+pub fn installer_closes() -> bool {
+    INSTALLER_CLOSES.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
 /// Opens `dir` in Explorer.
 pub fn open_folder(dir: &Path) {
     let _ = explorer().raw_arg(quoted(dir)).spawn();
@@ -850,6 +873,26 @@ fn system_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_installer_that_closes_the_window_is_told_from_signing_out() {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, ENDSESSION_CLOSEAPP, ENDSESSION_LOGOFF, SendMessageW, WINDOW_EX_STYLE, WM_CLOSE, WM_ENDSESSION, WS_POPUP};
+        use windows::core::w;
+        // Never shown.
+        let window = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap();
+        notice_installers(window.0 as isize);
+        let sent = |message, ends, why: u32| {
+            unsafe { SendMessageW(window, message, Some(WPARAM(ends)), Some(LPARAM(why as i32 as isize))) };
+            installer_closes()
+        };
+        assert!(!sent(WM_ENDSESSION, 1, ENDSESSION_LOGOFF), "signing out");
+        assert!(!sent(WM_ENDSESSION, 0, ENDSESSION_CLOSEAPP), "called off");
+        assert!(sent(WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP));
+        assert!(!installer_closes(), "said once");
+        assert!(!sent(WM_CLOSE, 0, 0), "the close button");
+        let _ = unsafe { DestroyWindow(window) };
+    }
 
     #[test]
     fn a_driver_version_reads_as_in_device_manager() {
