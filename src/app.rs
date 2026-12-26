@@ -598,6 +598,10 @@ impl App {
         if let Some(warning) = font_warning {
             app.set_status(warning, None, true);
         }
+        #[cfg(windows)]
+        if let Some(window) = app.native_window {
+            crate::platform::sys::notice_installers(window);
+        }
         // Still hidden: shown where it was, not first where the system puts a new window.
         #[cfg(windows)]
         if let (Some(window), Some(place)) = (app.native_window, app.config.window)
@@ -3324,6 +3328,11 @@ impl App {
         }
         if !ctx.input(|i| i.viewport().close_requested()) || self.exit_confirmed {
             return;
+        }
+        // Hidden, it would keep an installer waiting, and its files from being replaced.
+        #[cfg(windows)]
+        if crate::platform::sys::installer_closes() {
+            self.quitting = true;
         }
         // Hidden, it keeps recording (and its hotkeys and tray icon work) until Exit is picked.
         if closes_to_tray(self.config.close_to_tray, self.tray.is_some(), self.quitting, self.exit_confirmed) {
