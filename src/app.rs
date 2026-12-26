@@ -403,6 +403,10 @@ pub struct App {
     tray_commands: Arc<Mutex<Vec<TrayCommand>>>,
     /// Minimized to the tray.
     hidden: bool,
+    /// The window was closed to the tray: kept minimized and out of the taskbar until shown again.
+    closed_to_tray: bool,
+    /// Exit was asked for (File › Exit, the tray's Exit, an update): the window really closes.
+    quitting: bool,
     /// A newer release, once an update check has answered.
     update: Option<Release>,
     update_check: Option<UpdateCheck>,
@@ -524,6 +528,8 @@ impl App {
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
             hidden: false,
+            closed_to_tray: false,
+            quitting: false,
             update: None,
             update_check: None,
             update_dialog: false,
@@ -1521,6 +1527,7 @@ impl App {
         if std::mem::take(&mut self.hidden) {
             self.set_taskbar_button(true);
         }
+        self.closed_to_tray = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         // Wayland lets no app bring its own window back: the desktop points it out instead.
@@ -1788,6 +1795,7 @@ impl App {
                     update::install_on_exit(msi);
                     #[cfg(not(windows))]
                     let _ = msi;
+                    self.quitting = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     Updating::No
                 }
@@ -1808,7 +1816,10 @@ impl App {
                 TrayCommand::SaveReplay => self.handle_tray(ctx, Action::SaveReplay),
                 TrayCommand::Screenshot => self.handle_tray(ctx, Action::Screenshot),
                 TrayCommand::Show => self.show_window(ctx),
-                TrayCommand::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                TrayCommand::Exit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
         self.track_window_place(ctx);
@@ -1816,14 +1827,17 @@ impl App {
         // handling hotkeys and tray clicks) and only loses its taskbar button.
         let minimized = ctx.input(|i| i.viewport().minimized);
         // If creating the tray icon failed, the taskbar must still offer a way back.
-        let minimize_to_tray = self.config.minimize_to_tray && self.tray.is_some();
-        if minimize_to_tray && !self.hidden && minimized == Some(true) {
+        let to_tray = (self.config.minimize_to_tray || self.closed_to_tray) && self.tray.is_some();
+        if to_tray && !self.hidden && minimized == Some(true) {
             self.set_taskbar_button(false);
             self.hidden = true;
-        } else if self.hidden && (!minimize_to_tray || minimized == Some(false)) {
+        } else if self.hidden && (!to_tray || minimized == Some(false)) {
             // Restored some other way (e.g. Alt+Tab), or no longer minimizing to the tray.
             self.set_taskbar_button(true);
             self.hidden = false;
+        }
+        if minimized == Some(false) {
+            self.closed_to_tray = false;
         }
         let state = TrayState {
             recording: self.is_recording(),
@@ -2030,6 +2044,7 @@ impl App {
         c.output_dir = typed_output_dir(new.output_dir, &c.output_dir);
         c.language = new.language;
         c.minimize_to_tray = new.minimize_to_tray;
+        c.close_to_tray = new.close_to_tray;
         c.notifications = new.notifications;
         c.copy_screenshots = new.copy_screenshots;
         c.check_updates = new.check_updates;
@@ -2185,6 +2200,7 @@ impl App {
                 }
                 ui.separator();
                 if ui.button(tr!("Salir", "Exit")).clicked() {
+                    self.quitting = true;
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
@@ -3093,16 +3109,33 @@ impl App {
     }
 
     /// Closing the window while recording asks first, however it was closed (its button, Exit, the
-    /// tray). Signing out or shutting down does not come through here.
+    /// tray). With Close to the system tray on, its close button only hides it there. Signing out
+    /// or shutting down does not come through here.
     fn ask_before_exit(&mut self, ctx: &egui::Context) {
         // It may have stopped while the dialog was open: there is nothing left to ask.
         self.exit_dialog &= self.is_recording();
-        if self.is_recording() && !self.exit_confirmed && ctx.input(|i| i.viewport().close_requested()) {
+        if !ctx.input(|i| i.viewport().close_requested()) || self.exit_confirmed {
+            return;
+        }
+        // Hidden, it keeps recording (and its hotkeys and tray icon work) until Exit is picked.
+        if closes_to_tray(self.config.close_to_tray, self.tray.is_some(), self.quitting, self.exit_confirmed) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.hide_to_tray(ctx);
+            return;
+        }
+        if self.is_recording() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.exit_dialog = true;
             // Minimized or in the tray, the question would not be seen.
             self.show_window(ctx);
         }
+    }
+
+    /// Sends the window to the tray as its close button does: kept minimized and out of the
+    /// taskbar, the tray icon brings it back (see `poll`).
+    fn hide_to_tray(&mut self, ctx: &egui::Context) {
+        self.closed_to_tray = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
     }
 
     fn exit_dialog(&mut self, ctx: &egui::Context) {
@@ -3120,6 +3153,7 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui.add(Button::new(tr!("Salir", "Exit")).min_size(vec2(92.0, 30.0))).clicked() {
                         self.exit_confirmed = true;
+                        self.quitting = true;
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     let stay = Button::new(RichText::new(tr!("Seguir grabando", "Keep Recording")).color(Color32::WHITE)).fill(PRIMARY);
@@ -3130,6 +3164,8 @@ impl App {
             });
         if response.should_close() {
             self.exit_dialog = false;
+            // Kept recording: the close button goes back to hiding the window in the tray.
+            self.quitting = false;
         }
     }
 
@@ -3265,6 +3301,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                 // The taskbar button can be taken away only there.
                 if cfg!(windows) {
                     setting_switch(ui, tr!("Minimizar a la bandeja del sistema", "Minimize to the system tray"), "", &mut c.minimize_to_tray);
+                    setting_switch(ui, tr!("Cerrar a la bandeja del sistema", "Close to the system tray"), "", &mut c.close_to_tray);
                 }
                 setting_switch(ui, tr!("Mostrar notificaciones", "Show notifications"), "", &mut c.notifications);
                 // Not on Linux: the Flatpak has no network access.
@@ -3414,6 +3451,13 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
 /// allows (16384 on many): narrower, it wastes less of the rows it adds as it grows (about 1.5 MB
 /// less memory). A preview wider than this is not asked for.
 const MAX_TEXTURE_SIDE: usize = 4096;
+
+/// Whether the window's close button hides the window in the tray instead of closing it: Close to
+/// the system tray is on, there is a tray icon to come back from, and Exit was not picked (File ›
+/// Exit, the tray's Exit, an update, or the exit dialog's Exit).
+fn closes_to_tray(close_to_tray: bool, has_tray: bool, quitting: bool, exit_confirmed: bool) -> bool {
+    close_to_tray && has_tray && !quitting && !exit_confirmed
+}
 
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
@@ -5168,6 +5212,8 @@ mod tests {
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
             hidden: false,
+            closed_to_tray: false,
+            quitting: false,
             update: None,
             update_check: None,
             update_dialog: false,
@@ -7277,6 +7323,36 @@ mod tests {
         let mut output = ctx.run_ui(input, |ui| app.poll(ui.ctx()));
         output.textures_delta.clear(); // No renderer in this test.
         assert!(!app.hidden, "the taskbar button stays hidden after the option is turned off");
+    }
+
+    #[test]
+    fn the_close_button_hides_the_window_only_when_close_to_tray_is_on() {
+        assert!(closes_to_tray(true, true, false, false), "on with a tray icon: the close button hides it");
+        assert!(!closes_to_tray(false, true, false, false), "off: the close button quits");
+        assert!(!closes_to_tray(true, false, false, false), "no tray icon to come back from: it quits");
+        assert!(!closes_to_tray(true, true, true, false), "File › Exit, the tray's Exit and an update quit");
+        assert!(!closes_to_tray(true, true, false, true), "Exit in the exit dialog quits");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn closing_with_close_to_tray_and_no_tray_icon_still_asks_while_recording() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        app.config.close_to_tray = true;
+        app.rec = RecState::Active {
+            session: Session::start(SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None }, None).unwrap(),
+            mixer: None,
+            recording: Some(Recording),
+            replay: true,
+        };
+        let mut input = egui::RawInput::default();
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        let mut output = test_context().run_ui(input, |ui| app.ask_before_exit(ui.ctx()));
+        output.textures_delta.clear(); // no renderer
+        assert!(output.viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::CancelClose));
+        assert!(app.exit_dialog, "without a tray icon the window must still ask before quitting");
+        assert!(!app.closed_to_tray);
     }
 
     #[test]

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Windows: *Record Only the Camera*, in the camera's options, records a webcam or a USB capture card
   by itself, in place of the screen, at up to 1080p and 60 fps.
+- Windows: *Close to the system tray* in Settings › General. When it is on, the close button keeps
+  Tinycorder running in the tray, so a recording or the replay buffer goes on; *Exit* in the tray's
+  menu still quits it.
 
 ### Fixed
 
