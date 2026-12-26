@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through
-[GitHub private vulnerability reporting](https://github.com/25Dark25/ObsLite/security/advisories/new).
+[GitHub private vulnerability reporting](https://github.com/25Dark25/Tinycorder/security/advisories/new).
 **Do not open a public issue.**
 
 Please include the tinycorder version (or commit), your Windows version or Linux distribution and
@@ -86,4 +86,4 @@ Automated checks, none of which replaces a review:
 - The start-up repair of a recording (`src/mp4.rs`) is fuzzed with cargo-fuzz: on pull requests
   that change it and twenty minutes once a week (`fuzz/`).
 - The CI workflows are linted with `zizmor`, and the repository is scored by
-  [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/25Dark25/ObsLite).
+  [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/25Dark25/Tinycorder).

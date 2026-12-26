@@ -391,17 +391,26 @@ impl H264 {
         let hardware = lent.0.as_ref().map(|listed| listed.encoders.clone()).unwrap_or_default();
         let software = unsafe { software_encoders() }.map_err(|e| e.to_string())?;
         let mut last_error = "no H.264 encoder".to_owned();
+        let mut hardware_error = None;
         let candidates = hardware.into_iter().map(|a| (a, true)).chain(software.into_iter().map(|a| (a, false)));
         for (activate, hardware) in candidates {
             match unsafe { Self::open(device, &activate, hardware, size, fps, bitrate) } {
-                Ok(encoder) => return Ok(Self { _lent: lent, ..encoder }),
+                Ok(encoder) => {
+                    // Why it is not the graphics card's.
+                    let name = match hardware_error {
+                        Some(e) if !hardware => format!("{} (hardware failed: {e})", encoder.name),
+                        _ => encoder.name,
+                    };
+                    return Ok(Self { _lent: lent, name, ..encoder });
+                }
                 Err(e) => {
+                    last_error = e.to_string();
                     // The list may be out of date (a new graphics driver): not given back, so the
                     // next recording lists them again.
                     if hardware {
+                        hardware_error = Some(last_error.clone());
                         lent.0 = None;
                     }
-                    last_error = e.to_string();
                 }
             }
         }
@@ -431,7 +440,8 @@ impl H264 {
         bitrate: u32,
     ) -> Result<Self> {
         unsafe {
-            let name = string_attribute(activate, &MFT_FRIENDLY_NAME_Attribute).unwrap_or_else(|| "H.264 (software)".to_owned());
+            let name = string_attribute(activate, &MFT_FRIENDLY_NAME_Attribute)
+                .unwrap_or_else(|| if hardware { "H.264 (hardware)" } else { "H.264 (software)" }.to_owned());
             let mft: IMFTransform = activate.ActivateObject()?;
             // Shuts it down also if setting it up fails below.
             let activated = Activated(activate.clone());

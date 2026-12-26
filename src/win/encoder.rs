@@ -222,6 +222,8 @@ struct Inner {
     queue: Mutex<FrameQueue>,
     queued: Condvar,
     output: Arc<Mutex<Outputs>>,
+    /// Name of the H.264 encoder in use, for diagnostics.
+    name: Mutex<String>,
 }
 
 pub struct Encoder {
@@ -240,8 +242,6 @@ pub struct Encoder {
     scaler: Mutex<Option<SizedScaler>>,
     /// Stretch a source narrower than 16:9 to the 16:9 frame at its height.
     stretch_16_9: bool,
-    /// Name of the H.264 encoder in use, for diagnostics.
-    encoder_name: String,
     /// Dropped last, after everything that uses Media Foundation.
     _media: Media,
 }
@@ -272,7 +272,7 @@ impl Encoder {
         let fps = s.fps.max(1);
         let h264 = H264::new(device, s.output, fps, s.bitrate)
             .map_err(|e| tr!("no se pudo iniciar el codificador H.264: {}", "could not start the H.264 encoder: {}", e))?;
-        let encoder_name = h264.name.clone();
+        let name = Mutex::new(h264.name.clone());
         let aacs = (0..s.audio_tracks).map(|_| Aac::new().map(Com)).collect::<windows::core::Result<Vec<_>>>().map_err(|e| e.to_string())?;
         let audio = (!aacs.is_empty()).then(|| Audio { format: Format::aac(AAC_BITRATE), tracks: aacs.len() });
         outputs.lock().unwrap().set_audio_format(audio);
@@ -288,6 +288,7 @@ impl Encoder {
             queue: Mutex::new(FrameQueue::default()),
             queued: Condvar::new(),
             output: outputs,
+            name,
         });
 
         let mut threads: Vec<JoinHandle<()>> = Vec::new();
@@ -338,7 +339,6 @@ impl Encoder {
             overlay_texture: Mutex::new(None),
             scaler: Mutex::new(None),
             stretch_16_9: s.stretch_16_9,
-            encoder_name,
             _media: media,
         })
     }
@@ -429,8 +429,8 @@ impl Encoder {
         canvas.drawn.fetch_add(1, Ordering::Release);
     }
 
-    pub fn name(&self) -> &str {
-        &self.encoder_name
+    pub fn name(&self) -> String {
+        self.inner.name.lock().unwrap().clone()
     }
 
     /// A block of 16-bit PCM for audio track `track` (see `audio::Mixer`).
@@ -719,7 +719,12 @@ fn encode_video(inner: &Inner, h264: Com<H264>, device: &Com<ID3D11Device>, bitr
     // Shut down first: a failed one could hold on to the frames.
     drop(h264);
     let failed = match software {
-        Some(software) => feed(inner, &software).err(),
+        Some(software) => {
+            let mut name = inner.name.lock().unwrap();
+            *name = format!("{} (after {} failed: {})", software.name, *name, failed.error);
+            drop(name);
+            feed(inner, &software).err()
+        }
         None => Some(failed),
     };
     if let Some(failed) = failed {
@@ -1050,7 +1055,9 @@ mod tests {
             queue: Mutex::new(FrameQueue::default()),
             queued: Condvar::new(),
             output: output.clone(),
+            name: Mutex::new(h264.name.clone()),
         });
+        let hardware = h264.name.clone();
         inner.canvas.ready.store(true, Ordering::Release);
         let (h264, gpu) = (Com(h264), Com(device));
         thread::scope(|s| {
@@ -1067,6 +1074,8 @@ mod tests {
         assert!(size > 1000, "{size} bytes");
         let encoded = inner.encoded.load(Ordering::Relaxed);
         assert!(encoded >= 15, "only {encoded} frames of the second were encoded");
+        let name = inner.name.lock().unwrap();
+        assert!(!name.starts_with(&hardware) && name.contains(&format!("(after {hardware} failed: ")), "{name}");
     }
 
     #[test]

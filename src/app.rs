@@ -23,6 +23,7 @@ use crate::platform::encoder::{Encoder, Outputs, PendingFile};
 use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
+use crate::report::{Errors, Facts, SessionReport};
 use crate::tray::{Tray, TrayCommand, TrayState};
 use crate::update::{self, Release};
 
@@ -206,6 +207,16 @@ struct SettingsDialog {
     page: SettingsPage,
     /// The hotkey row waiting for a key combination.
     capturing: Option<usize>,
+}
+
+/// The dialog of *Help › Diagnostics…*.
+struct DiagnosticsDialog {
+    /// Made when it was opened; the user can take out what they do not want to share.
+    text: String,
+    /// `text` is on the clipboard as it is.
+    copied: bool,
+    /// Tells one opening from the next: egui keeps the scroll position and what Ctrl+Z brings back.
+    opened: Instant,
 }
 
 /// The webcam overlay being dragged on the preview.
@@ -398,6 +409,13 @@ pub struct App {
     /// The webcam overlay being dragged on the preview (see `CameraDrag`).
     camera_drag: Option<CameraDrag>,
     status: Option<Status>,
+    /// The errors the status bar has shown, for the diagnostics.
+    errors: Errors,
+    /// How the last recording or replay buffer went, for them too.
+    last_session: Option<SessionReport>,
+    /// The graphics card and driver that draw the window.
+    renderer: Option<String>,
+    diagnostics: Option<DiagnosticsDialog>,
     /// The window title last set: the recording's length while recording.
     title: String,
     settings: Option<SettingsDialog>,
@@ -420,6 +438,9 @@ pub struct App {
     talk_bindings: Vec<usize>,
     /// The main window, for excluding it from capture.
     native_window: Option<isize>,
+    /// The screen the window was last on (see `sys::screen_of`).
+    #[cfg(windows)]
+    screen: Option<(isize, bool)>,
     /// Where the window is, kept as it moves and saved when Tinycorder closes.
     window_place: Option<WindowPlace>,
     tray: Option<Tray>,
@@ -531,7 +552,11 @@ impl App {
             resting: false,
             region_drag: None,
             camera_drag: None,
-            status: font_warning.map(|text| Status { text, file: None, error: true }),
+            status: None,
+            errors: Errors::default(),
+            last_session: None,
+            renderer: renderer(cc),
+            diagnostics: None,
             title: "Tinycorder".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
@@ -545,6 +570,8 @@ impl App {
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: crate::platform::sys::window_handle(cc),
+            #[cfg(windows)]
+            screen: None,
             window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
@@ -562,6 +589,9 @@ impl App {
             starting: None,
             named: Arc::default(),
         };
+        if let Some(warning) = font_warning {
+            app.set_status(warning, None, true);
+        }
         // Still hidden: shown where it was, not first where the system puts a new window.
         #[cfg(windows)]
         if let (Some(window), Some(place)) = (app.native_window, app.config.window)
@@ -780,7 +810,7 @@ impl App {
     }
 
     fn set_status(&mut self, text: impl Into<String>, file: Option<PathBuf>, error: bool) {
-        self.status = Some(Status { text: text.into(), file, error });
+        self.show_status(Status { text: text.into(), file, error });
     }
 
     /// Shows how something that ended out of sight went, also as a notification if they are on.
@@ -788,7 +818,20 @@ impl App {
         if self.config.notifications {
             crate::platform::sys::notify(&status.text);
         }
+        self.show_status(status);
+    }
+
+    fn show_status(&mut self, status: Status) {
+        if status.error {
+            self.keep_error(&status.text);
+        }
         self.status = Some(status);
+    }
+
+    /// For the diagnostics.
+    fn keep_error(&mut self, text: &str) {
+        let files = self.named.iter().map(PathBuf::as_path);
+        self.errors.add(crate::report::without_names(text, &self.config, files));
     }
 
     fn channel(&self, kind: InputKind) -> (bool, Option<String>, f32) {
@@ -1221,8 +1264,9 @@ impl App {
     /// is also a notification, if they are on.
     fn handle_tray(&mut self, ctx: &egui::Context, action: Action) {
         let Some((text, _)) = self.handle_hotkey(ctx, action) else { return };
-        if let Some(status) = self.status.take_if(|s| s.error && s.text == text) {
-            self.announce(status);
+        // On the status bar already.
+        if self.config.notifications && self.status.as_ref().is_some_and(|s| s.error && s.text == text) {
+            crate::platform::sys::notify(&text);
         }
     }
 
@@ -1579,7 +1623,12 @@ impl App {
         }
         // What the encoder still has goes there too, as it is finished below.
         let outputs = session.shared.outputs.clone();
+        let shared = session.shared.clone();
+        // A file that cannot be written is stopped as the user would stop it.
+        let by_itself = !matches!(why, StopReason::User) || outputs.lock().unwrap().failed();
         let (encoder, stop_error) = session.stop();
+        let ended = Some(self.errors.open_for());
+        self.last_session = Some(SessionReport { ended, by_itself, ..self.session_report(&shared, encoder.as_ref()) });
         let mut reason = stop_message(&why, stop_error.as_deref(), recording.is_some());
         if replay && !matches!(why, StopReason::User) && outputs.lock().unwrap().replay().is_ok() {
             self.kept_replay = Some(KeptReplay { outputs, saved: Arc::default() });
@@ -1922,6 +1971,15 @@ impl App {
             }
         }
         self.track_window_place(ctx);
+        // On a virtual screen, or in a remote session, captures are all anyone sees of the window.
+        #[cfg(windows)]
+        {
+            let screen = self.native_window.map(crate::platform::sys::screen_of);
+            if screen != self.screen {
+                self.screen = screen;
+                self.apply_capture_visibility();
+            }
+        }
         // Minimize to tray: the window stays minimized (a hidden window would stop eframe from
         // handling hotkeys and tray clicks) and only loses its taskbar button.
         let minimized = ctx.input(|i| i.viewport().minimized);
@@ -1960,6 +2018,10 @@ impl App {
             match result {
                 Ok(path) => {
                     self.config.recording_finished(&path);
+                    // Shown with where the file is, which is no error.
+                    if let Some(e) = &stopped {
+                        self.keep_error(&format!("Capture stopped, recording saved: {e}"));
+                    }
                     let name = file_name(&path);
                     let msg = match stopped {
                         Some(e) => tr!("La captura se detuvo: {}. Grabación guardada: {}", "Capture stopped: {}. Recording saved: {}", e, name),
@@ -2319,6 +2381,11 @@ impl App {
                 );
                 if ui.button(tr!("Reportar un error", "Report a bug")).on_hover_text(hint).clicked() {
                     open_url(&crate::report::bug_report_url());
+                    ui.close();
+                }
+                let hint = tr!("Muestra los detalles que ayudan a resolver un error, para copiarlos en un informe.", "Shows the details that help to solve a bug, to copy into a report.");
+                if ui.button(tr!("Diagnóstico…", "Diagnostics…")).on_hover_text(hint).clicked() {
+                    self.open_diagnostics(ui.ctx());
                     ui.close();
                 }
                 ui.separator();
@@ -3246,9 +3313,98 @@ impl App {
         }
     }
 
-    /// Waits for the settings dialog to close: OK there would save its older copy of the config.
+    /// What is captured, for the diagnostics.
+    fn source_kind(&self) -> &'static str {
+        match self.selected {
+            _ if self.config.camera_only() => "camera",
+            Some(SourceId::Monitor(_)) => "display",
+            Some(SourceId::Window(_)) => "window",
+            #[cfg(target_os = "linux")]
+            Some(SourceId::Portal) => "screen or window from the desktop's dialog",
+            None => "none",
+        }
+    }
+
+    /// How a recording or the replay buffer is going; its encoder is no longer in `shared` once the
+    /// capture has stopped.
+    fn session_report(&self, shared: &crate::platform::capture::Shared, encoder: Option<&Encoder>) -> SessionReport {
+        let sizes = *shared.sizes.lock().unwrap();
+        SessionReport {
+            source: self.source_kind(),
+            ended: None,
+            by_itself: false,
+            sizes,
+            fps: sizes.map_or(self.config.fps, |(_, output)| crate::config::fitting_fps(self.config.fps, output)),
+            encoder: encoder.map(|e| {
+                let (encoded, dropped) = e.stats();
+                (e.name().to_owned(), encoded, dropped)
+            }),
+            captured: shared.frames.load(Ordering::Relaxed),
+        }
+    }
+
+    fn open_diagnostics(&mut self, ctx: &egui::Context) {
+        let now = self.active_session().map(|session| {
+            let encoder = session.shared.encoder.lock().unwrap();
+            self.session_report(&session.shared, encoder.as_ref())
+        });
+        let text = crate::report::diagnostics(&Facts {
+            config: &self.config,
+            source: self.source_kind(),
+            source_size: self.active_session().or(self.preview.as_ref()).and_then(Session::source_size),
+            renderer: self.renderer.as_deref(),
+            scale: ctx.input(|i| i.viewport().native_pixels_per_point),
+            session: now.as_ref().or(self.last_session.as_ref()),
+            errors: &self.errors,
+        });
+        self.diagnostics = Some(DiagnosticsDialog { text, copied: false, opened: Instant::now() });
+    }
+
+    fn diagnostics_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &mut self.diagnostics else { return };
+        let field = egui::Id::unique("diagnostics text");
+        let response = egui::Modal::new(egui::Id::unique("diagnostics"))
+            .frame(dialog_frame())
+            .show(ctx, |ui| {
+                ui.set_width(MAX_DIALOG_WIDTH);
+                ui.label(title_text(ui, tr!("Diagnóstico", "Diagnostics"), 17.0));
+                ui.add_space(8.0);
+                ui.label(tr!(
+                    "Cópialo en tu informe de error. Tinycorder no lo guarda ni lo envía. Léelo antes y borra lo que no quieras compartir.",
+                    "Copy this into your bug report. Tinycorder does not save or send it. Read it first, and delete what you do not want to share."
+                ));
+                ui.add_space(8.0);
+                let height = (ctx.content_rect().height() - 260.0).clamp(120.0, 340.0);
+                egui::ScrollArea::vertical().id_salt(dialog.opened).max_height(height).show(ui, |ui| {
+                    let text = egui::TextEdit::multiline(&mut dialog.text).id(field).font(FontId::proportional(12.0)).desired_width(f32::INFINITY);
+                    if ui.add(text).changed() {
+                        dialog.copied = false;
+                    }
+                });
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0))).clicked() {
+                        ui.close();
+                    }
+                    let text = if dialog.copied { tr!("Copiado", "Copied") } else { tr!("Copiar", "Copy") };
+                    let copy = Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY);
+                    if ui.add(copy.min_size(vec2(92.0, 30.0))).clicked() {
+                        ui.ctx().copy_text(dialog.text.clone());
+                        dialog.copied = true;
+                    }
+                });
+            });
+        if response.should_close() {
+            self.diagnostics = None;
+            // What Ctrl+Z would bring back, with what the user deleted.
+            ctx.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(field));
+        }
+    }
+
+    /// Waits for the settings dialog to close: OK there would save its older copy of the config. And
+    /// for the diagnostics, which may be being edited.
     fn update_dialog(&mut self, ctx: &egui::Context) {
-        let Some(release) = self.update.as_ref().filter(|_| self.update_dialog && self.settings.is_none()) else { return };
+        let Some(release) = self.update.as_ref().filter(|_| self.update_dialog && self.settings.is_none() && self.diagnostics.is_none()) else { return };
         // An installed copy can update itself; a portable one, or after a failure, gets the website.
         let installer = release.installer.as_ref();
         let downloading = matches!(self.updating, Updating::Downloading(_));
@@ -3343,6 +3499,17 @@ impl App {
             self.update_dialog = false;
         }
     }
+}
+
+/// The graphics card and driver that draw the window, for the diagnostics. Read as the app is made,
+/// when the window's OpenGL context is sure to be current.
+fn renderer(cc: &eframe::CreationContext<'_>) -> Option<String> {
+    use eframe::glow::{HasContext, RENDERER, VERSION};
+    let gl = cc.gl.as_ref()?;
+    let [card, version] = [RENDERER, VERSION].map(|name| unsafe { gl.get_parameter_string(name) });
+    // OpenGL ES says so itself.
+    let api = if version.starts_with("OpenGL") { "" } else { "OpenGL " };
+    Some(format!("{card}, {api}{version}"))
 }
 
 /// Opens a web page in the default browser.
@@ -3616,6 +3783,7 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(GREY8).inner_margin(Margin::same(6)))
             .show(ui, |ui| self.preview_area(ui));
         self.settings_dialog(&ctx, frame);
+        self.diagnostics_dialog(&ctx);
         self.update_dialog(&ctx);
         self.exit_dialog(&ctx);
         // The meters were just updated: a sound that woke the window keeps it drawing.
@@ -3645,7 +3813,7 @@ impl eframe::App for App {
 }
 
 /// "01:02:03".
-fn clock(time: Duration) -> String {
+pub fn clock(time: Duration) -> String {
     let secs = time.as_secs();
     format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
@@ -5259,6 +5427,10 @@ mod tests {
             region_drag: None,
             camera_drag: None,
             status: None,
+            errors: Errors::default(),
+            last_session: None,
+            renderer: None,
+            diagnostics: None,
             title: "Tinycorder".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
@@ -5272,6 +5444,8 @@ mod tests {
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: None,
+            #[cfg(windows)]
+            screen: None,
             window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
@@ -5974,9 +6148,11 @@ mod tests {
         session(&mut app);
         app.stop_replay(&ctx);
         assert!(!app.can_save_replay());
+        assert!(!app.last_session.take().unwrap().by_itself);
         // The game crashed.
         session(&mut app);
         app.stop_session(&ctx, StopReason::Ended);
+        assert!(app.last_session.take().unwrap().by_itself, "the diagnostics say so");
         assert!(!app.is_replaying() && app.can_save_replay());
         let status = app.status.take().expect("told").text;
         assert!(status.ends_with("Aún puedes guardar la repetición."), "{status}");
@@ -6010,6 +6186,11 @@ mod tests {
             app.poll(&test_context());
             let status = app.status.take().expect("a status");
             assert!(status.text.starts_with(expected) && status.file.is_some(), "{}", status.text);
+            // It is no error on the status bar, but the diagnostics have it, once and without the file.
+            app.open_diagnostics(&test_context());
+            let text = app.diagnostics.take().unwrap().text;
+            assert_eq!(text.matches("the screen was rotated\n").count(), 1, "{text}");
+            assert!(!text.contains("rec.mp4"), "{text}");
         }
     }
 
@@ -6846,6 +7027,135 @@ mod tests {
             assert_dialog_fits(language, tr!("¿Salir mientras se graba?", "Exit while recording?"), &flat);
         }
         i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn the_diagnostics_dialog_fits_in_every_language() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            for copied in [false, true] {
+                let mut app = test_app();
+                let text = "a long line about the system ".repeat(12) + &"line\n".repeat(60);
+                app.diagnostics = Some(DiagnosticsDialog { text, copied, opened: Instant::now() });
+                // The smallest the window gets.
+                let flat = drawn(&test_context(), vec2(900.0, 620.0), |ui| app.diagnostics_dialog(ui.ctx()));
+                assert_dialog_fits(language, tr!("Diagnóstico", "Diagnostics"), &flat);
+                let button = if copied { tr!("Copiado", "Copied") } else { tr!("Copiar", "Copy") };
+                let bottom = flat.iter().find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text() == button => Some(t.visual_bounding_rect().max.y),
+                    _ => None,
+                });
+                assert!(bottom.is_some_and(|y| y < 610.0), "{language:?}: the button ends at {bottom:?}");
+            }
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn copy_takes_the_diagnostics_as_the_user_left_them() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let (mut app, ctx) = (test_app(), test_context());
+        app.set_status("Could not start recording: no GPU", None, true);
+        app.open_diagnostics(&ctx);
+        let dialog = app.diagnostics.as_mut().unwrap();
+        assert!(dialog.text.contains("Could not start recording: no GPU"), "{}", dialog.text);
+        dialog.text = "what the user left".into();
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        let button = |flat: &[egui::Shape], text: &str| {
+            flat.iter().find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == text => Some(t.visual_bounding_rect().center()),
+                _ => None,
+            })
+        };
+        let at = button(&flat, "Copy").expect("the button");
+        let mut copied = Vec::new();
+        for pressed in [true, false] {
+            let events = vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
+            ];
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| app.diagnostics_dialog(ui.ctx()));
+            output.textures_delta.clear(); // no renderer
+            copied.extend(output.platform_output.commands);
+        }
+        assert!(matches!(&copied[..], [egui::OutputCommand::CopyText(text)] if text == "what the user left"), "{copied:?}");
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        assert!(button(&flat, "Copied").is_some(), "it says so");
+        // Changed by the user, it is no longer what was copied.
+        let press = |app: &mut App, events| {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), events, ..Default::default() };
+            ctx.run_ui(input, |ui| app.diagnostics_dialog(ui.ctx())).textures_delta.clear(); // no renderer
+        };
+        let key = |key, modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let field = button(&flat, "what the user left").expect("the text");
+        for pressed in [true, false] {
+            press(&mut app, vec![egui::Event::PointerMoved(field), egui::Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
+        }
+        press(&mut app, vec![egui::Event::Text("X".into())]);
+        let dialog = app.diagnostics.as_ref().unwrap();
+        assert!(dialog.text.contains('X') && !dialog.copied, "{}", dialog.text);
+        press(&mut app, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(app.diagnostics.is_none(), "Escape closes it");
+        assert!(egui::TextEdit::load_state(&ctx, egui::Id::unique("diagnostics text")).is_none(), "nothing of it stays");
+        // Opened again, Ctrl+Z does not bring back what was there before.
+        app.open_diagnostics(&ctx);
+        app.diagnostics.as_mut().unwrap().text = "the next one".into();
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        let field = button(&flat, "the next one").expect("the text");
+        for pressed in [true, false] {
+            press(&mut app, vec![egui::Event::PointerMoved(field), egui::Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
+        }
+        press(&mut app, vec![key(egui::Key::Z, egui::Modifiers::COMMAND)]);
+        assert_eq!(app.diagnostics.as_ref().unwrap().text, "the next one");
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn errors_stay_in_the_diagnostics_once_the_status_bar_shows_something_else() {
+        let mut app = test_app();
+        app.config.app_audio = Some("Secret.exe".into());
+        app.set_status("Sin sonido de Secret.exe: device gone", None, true);
+        // The folder was changed while a file was being saved in the one before.
+        let before = std::env::temp_dir().join("Secret folder");
+        let file = new_output(&before, None, "mp4", &mut app.named);
+        app.announce(failed(format!("disk full (it is in '{}')", file.parent().unwrap().display())));
+        app.announce(saved("Recording saved: private name.mp4".into(), PathBuf::from("private name.mp4")));
+        app.open_diagnostics(&test_context());
+        let text = app.diagnostics.unwrap().text;
+        assert!(text.contains("Sin sonido de <application>: device gone\n") && text.contains("disk full (it is in '<recordings folder>')\n"), "{text}");
+        assert!(!text.contains("private name") && !text.contains("Secret"), "{text}");
+    }
+
+    /// A session with nothing to capture: no such window.
+    #[cfg(windows)]
+    #[test]
+    fn the_diagnostics_tell_of_the_last_recording_once_it_has_ended() {
+        let (mut app, ctx) = (test_app(), test_context());
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        app.rec = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: None, replay: true };
+        app.open_diagnostics(&ctx);
+        assert!(app.diagnostics.take().unwrap().text.contains("Recording or replay buffer now:\n  Source: none\n  Encoder: none started\n"));
+        app.stop_session(&ctx, StopReason::User);
+        app.open_diagnostics(&ctx);
+        let text = app.diagnostics.take().unwrap().text;
+        assert!(text.contains("Last recording or replay buffer, ended at ") && text.contains("  Encoder: none started\n"), "{text}");
+        // A recording that cannot be written stops by itself.
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        let session = Session::start(opts, None).unwrap();
+        {
+            let mut outputs = session.shared.outputs.lock().unwrap();
+            outputs.start_file(std::env::current_exe().unwrap().join("rec.mp4"));
+            let packet = crate::media::Packet { data: vec![0; 8].into(), time: 0, duration: 333_333, key: true, track: 0 };
+            outputs.video(packet, || Ok(crate::fmp4::Format::Video { width: 64, height: 64, avcc: vec![1; 16] }));
+        }
+        app.rec = RecState::Active { session, mixer: None, recording: Some(Recording), replay: false };
+        app.poll(&ctx);
+        app.open_diagnostics(&ctx);
+        let text = app.diagnostics.take().unwrap().text;
+        assert!(text.contains("Last recording or replay buffer, ended by itself at "), "{text}");
     }
 
     #[cfg(windows)]

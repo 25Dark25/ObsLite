@@ -24,7 +24,7 @@
     <WixVariable Id="WixUIDialogBmp" Value="$(var.DialogBmp)" />
     <WixVariable Id="WixUIBannerBmp" Value="$(var.BannerBmp)" />
     <Property Id="ARPPRODUCTICON" Value="Tinycorder.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/25Dark25/ObsLite" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/25Dark25/Tinycorder" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
 
