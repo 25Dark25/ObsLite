@@ -5,7 +5,8 @@
 #   packaging/flatpak/sign-repo.sh BUNDLE KEY URL OUT_DIR FORMER_BUNDLE
 #
 # KEY is the fingerprint of the OpenPGP key that signs it, whose private half is in gpg's keyring;
-# URL is where the repository will be; FORMER_BUNDLE is the last bundle with the name the application
+# URL is where the repository will be, and a copy of it left at an address it had before sends the
+# installed copies there; FORMER_BUNDLE is the last bundle with the name the application
 # had up to 1.2.0, whose installed copies `flatpak update` replaces with this one, keeping their
 # settings. Into OUT_DIR go:
 # - the bundle again, now signed and with the key and the URL in it, so that what is installed from
@@ -35,7 +36,7 @@ flatpak build-commit-from --src-ref="app/$former/x86_64/$former_branch" --force 
 
 flatpak build-sign --gpg-sign="$key" "$repo" "$app" "$branch"
 flatpak build-sign --gpg-sign="$key" "$repo" "$former" "$former_branch"
-flatpak build-update-repo --generate-static-deltas --gpg-sign="$key" --title="Tinycorder" "$repo"
+flatpak build-update-repo --generate-static-deltas --gpg-sign="$key" --title="Tinycorder" --redirect-url="$url" "$repo"
 
 gpg --export "$key" > "$work/key.gpg"
 mkdir -p "$out"
@@ -48,7 +49,7 @@ Name=$app
 Branch=$branch
 Title=Tinycorder
 Url=$url
-Homepage=https://25dark25.github.io/ObsLite/
+Homepage=https://25dark25.github.io/Tinycorder/
 SuggestRemoteName=tinycorder
 RuntimeRepo=$runtimes
 IsRuntime=false

@@ -15,7 +15,7 @@ use File::Path qw(make_path);
 
 my $out = shift or die "usage: build.pl OUT_DIR\n";
 my $src = dirname(__FILE__);
-my $site = 'https://25dark25.github.io/ObsLite/';
+my $site = 'https://25dark25.github.io/Tinycorder/';
 my %env = map { $_ => ($ENV{$_} // die "missing $_\n") } qw(VERSION DATE CHANGED MSI_MB ZIP_MB FLATPAK_MB MSI_SHA ZIP_SHA FLATPAK_SHA STARS);
 
 # Code, folder, hreflang, Open Graph locale, short label for the menu.
@@ -109,7 +109,7 @@ for my $l (@langs) {
 // browser's languages the site has; English, this page, stays. A visitor who comes from another
 // language's page chose English there (also in a new tab, or with storage blocked).
 (function () {
-  if (document.referrer.indexOf(location.origin + "/ObsLite/") === 0) return;
+  if (document.referrer.indexOf(location.origin + "/Tinycorder/") === 0) return;
   var pages = $pages, chosen = null;
   try { chosen = localStorage.getItem("tinycorder-lang"); } catch (e) {}
   var langs = chosen ? [chosen] : (navigator.languages || [navigator.language || ""]);
