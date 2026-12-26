@@ -3113,7 +3113,10 @@ impl App {
     /// or shutting down does not come through here.
     fn ask_before_exit(&mut self, ctx: &egui::Context) {
         // It may have stopped while the dialog was open: there is nothing left to ask.
-        self.exit_dialog &= self.is_recording();
+        if self.exit_dialog && !self.is_recording() {
+            self.exit_dialog = false;
+            self.quitting = false;
+        }
         if !ctx.input(|i| i.viewport().close_requested()) || self.exit_confirmed {
             return;
         }
@@ -3454,9 +3457,9 @@ const MAX_TEXTURE_SIDE: usize = 4096;
 
 /// Whether the window's close button hides the window in the tray instead of closing it: Close to
 /// the system tray is on, there is a tray icon to come back from, and Exit was not picked (File ›
-/// Exit, the tray's Exit, an update, or the exit dialog's Exit).
+/// Exit, the tray's Exit, an update, or the exit dialog's Exit). Only Windows has the setting.
 fn closes_to_tray(close_to_tray: bool, has_tray: bool, quitting: bool, exit_confirmed: bool) -> bool {
-    close_to_tray && has_tray && !quitting && !exit_confirmed
+    cfg!(windows) && close_to_tray && has_tray && !quitting && !exit_confirmed
 }
 
 impl eframe::App for App {
@@ -6695,8 +6698,10 @@ mod tests {
         // It stops (a hotkey) with the question still open.
         app.exit_confirmed = false;
         assert!(close(&mut app));
+        app.quitting = true; // Exit was picked
         app.rec = RecState::Idle;
         assert!(!close(&mut app) && !app.exit_dialog, "nothing left to ask");
+        assert!(!app.quitting, "the close button hides the window in the tray again");
     }
 
     /// What a dialog draws, once the first passes have sized it.
@@ -7327,7 +7332,7 @@ mod tests {
 
     #[test]
     fn the_close_button_hides_the_window_only_when_close_to_tray_is_on() {
-        assert!(closes_to_tray(true, true, false, false), "on with a tray icon: the close button hides it");
+        assert_eq!(closes_to_tray(true, true, false, false), cfg!(windows), "on with a tray icon: the close button hides it");
         assert!(!closes_to_tray(false, true, false, false), "off: the close button quits");
         assert!(!closes_to_tray(true, false, false, false), "no tray icon to come back from: it quits");
         assert!(!closes_to_tray(true, true, true, false), "File › Exit, the tray's Exit and an update quit");
