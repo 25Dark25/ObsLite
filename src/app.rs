@@ -830,8 +830,8 @@ impl App {
 
     /// For the diagnostics.
     fn keep_error(&mut self, text: &str) {
-        let files = self.named.iter().map(PathBuf::as_path);
-        self.errors.add(crate::report::without_names(text, &self.config, files));
+        let named = self.named.lock().unwrap();
+        self.errors.add(crate::report::without_names(text, &self.config, named.iter().map(PathBuf::as_path)));
     }
 
     fn channel(&self, kind: InputKind) -> (bool, Option<String>, f32) {
@@ -1359,8 +1359,11 @@ impl App {
             if self.config.notifications {
                 crate::platform::sys::flash(tr!("Grabación iniciada", "Recording started"), true);
             }
-        } else if let Some(status) = self.status.take_if(|s| s.error) {
-            self.announce(status);
+        } else if self.config.notifications
+            && let Some(status) = self.status.as_ref().filter(|s| s.error)
+        {
+            // On the status bar already.
+            crate::platform::sys::notify(&status.text);
         }
     }
 
@@ -7120,7 +7123,7 @@ mod tests {
         app.set_status("Sin sonido de Secret.exe: device gone", None, true);
         // The folder was changed while a file was being saved in the one before.
         let before = std::env::temp_dir().join("Secret folder");
-        let file = new_output(&before, None, "mp4", &mut app.named);
+        let file = unused_name(&before, "a", "mp4", &app.named);
         app.announce(failed(format!("disk full (it is in '{}')", file.parent().unwrap().display())));
         app.announce(saved("Recording saved: private name.mp4".into(), PathBuf::from("private name.mp4")));
         app.open_diagnostics(&test_context());
