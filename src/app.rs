@@ -5,7 +5,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -247,8 +247,31 @@ impl CameraDrag {
 /// The last replay buffer, which stopped by itself (see `App::kept_replay`).
 struct KeptReplay {
     outputs: Arc<Mutex<Outputs>>,
-    /// Where it was last asked to be saved.
-    path: Option<PathBuf>,
+    /// Set once it is in a file.
+    saved: Arc<AtomicBool>,
+}
+
+/// A recording to start once its folder has answered.
+struct Starting {
+    dir: PathBuf,
+    file: Receiver<std::io::Result<PathBuf>>,
+}
+
+/// A file to make in the recordings' folder, named after the time it was asked for.
+struct NewFile {
+    dir: PathBuf,
+    stem: String,
+    ext: &'static str,
+    named: Arc<Mutex<HashSet<PathBuf>>>,
+}
+
+impl NewFile {
+    /// Makes the folder if it is not there, and gives the file a name no other has. Not for the
+    /// window's thread: a network drive that does not answer takes many seconds.
+    fn place(self) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(&self.dir)?;
+        Ok(unused_name(&self.dir, &self.stem, self.ext, &self.named))
+    }
 }
 
 /// A selected display that was disconnected.
@@ -446,8 +469,10 @@ pub struct App {
     jobs: Vec<JoinHandle<Status>>,
     /// Why the recordings' folder could not be opened, once it is known (see `show_recordings`).
     folder_error: Option<Receiver<String>>,
+    /// The recording asked for, while its folder takes its time to answer.
+    starting: Option<Starting>,
     /// Output files named this run, which may not exist yet.
-    named: HashSet<PathBuf>,
+    named: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 impl App {
@@ -567,7 +592,8 @@ impl App {
             repairing: None,
             jobs: Vec::new(),
             folder_error: None,
-            named: HashSet::new(),
+            starting: None,
+            named: Arc::default(),
         };
         if let Some(warning) = font_warning {
             app.set_status(warning, None, true);
@@ -810,8 +836,8 @@ impl App {
 
     /// For the diagnostics.
     fn keep_error(&mut self, text: &str) {
-        let files = self.named.iter().map(PathBuf::as_path);
-        self.errors.add(crate::report::without_names(text, &self.config, files));
+        let named = self.named.lock().unwrap();
+        self.errors.add(crate::report::without_names(text, &self.config, named.iter().map(PathBuf::as_path)));
     }
 
     fn channel(&self, kind: InputKind) -> (bool, Option<String>, f32) {
@@ -1235,7 +1261,9 @@ impl App {
         if self.status.is_none() && (before.0 || !after.0) {
             self.status = shown;
         }
-        hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error)
+        let waiting = matches!(action, Action::ToggleRecording) && self.starting.is_some();
+        let waiting = waiting.then(|| (waiting_for_the_folder().to_owned(), false));
+        hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error).or(waiting)
     }
 
     /// Does what the tray menu asks for. The window may be out of sight: why it could not be done
@@ -1267,18 +1295,94 @@ impl App {
         }
     }
 
+    /// A file to make in the recordings' folder, named after the current time (after `prefix`).
+    fn new_file(&self, prefix: Option<&str>, ext: &'static str) -> NewFile {
+        let time = time_stamp(crate::platform::sys::local_time());
+        let stem = prefix.map_or_else(|| time.clone(), |p| format!("{p} {time}"));
+        NewFile { dir: self.config.output_dir.clone(), stem, ext, named: self.named.clone() }
+    }
+
+    /// Starts recording, or once the recordings' folder answers if it takes its time (a network
+    /// drive, a disk that slept): the window does not wait for it.
     fn start_recording(&mut self, ctx: &egui::Context) {
+        // Any folder that is ready answers well before this. The tests share the PC with others.
+        const READY: Duration = Duration::from_millis(if cfg!(test) { 2000 } else { 200 });
+        if self.starting.is_some() {
+            return self.set_status(waiting_for_the_folder(), None, false);
+        }
         if let Some(problem) = self.output_dir_problem() {
             return self.set_status(problem, None, true);
         }
-        if let Err(e) = std::fs::create_dir_all(&self.config.output_dir) {
-            return self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true);
+        let (tx, rx) = mpsc::channel();
+        let (file, ctx2) = (self.new_file(None, "mp4"), ctx.clone());
+        let dir = file.dir.clone();
+        thread::spawn(move || {
+            let _ = tx.send(file.place());
+            ctx2.request_repaint();
+        });
+        match rx.recv_timeout(READY) {
+            Ok(file) => self.record_into(ctx, file),
+            Err(_) => {
+                self.starting = Some(Starting { dir, file: rx });
+                self.set_status(waiting_for_the_folder(), None, false);
+            }
         }
+    }
+
+    /// Starts the recording that waited for its folder, once that has answered. The window may be
+    /// out of sight by then: how it went is also a notice, if they are on.
+    fn start_waiting_recording(&mut self, ctx: &egui::Context) {
+        let Some(starting) = &self.starting else { return };
+        // Start Recording pressed again would be let go as Stop, which takes its place.
+        let pressing = |i: &egui::InputState| i.pointer.any_down() || i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { .. } | egui::Event::Key { .. }));
+        if ctx.input(pressing) {
+            return ctx.request_repaint_after(Duration::from_millis(50));
+        }
+        // Another folder chosen meanwhile is asked at once.
+        let file = if starting.dir == self.config.output_dir {
+            match starting.file.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return,
+                answer => Some(answer.unwrap_or_else(|e| Err(std::io::Error::other(e)))),
+            }
+        } else {
+            None
+        };
+        self.starting = None;
+        // As from the tray: Settings applies a copy of the config taken when it opened.
+        if !matches!(file, Some(Err(_))) && self.settings.is_some() && !self.is_session_active() {
+            return self.announce(failed(tr!("Cierra los ajustes para empezar.", "Close Settings to start.").into()));
+        }
+        // One of a file saved meanwhile, which the start would clear.
+        let error = self.status.take_if(|s| s.error);
+        match file {
+            Some(file) => self.record_into(ctx, file),
+            None => self.start_recording(ctx),
+        }
+        if self.is_recording() {
+            self.status = error;
+            // The tray was brought up to date before.
+            ctx.request_repaint();
+            if self.config.notifications {
+                crate::platform::sys::flash(tr!("Grabación iniciada", "Recording started"), true);
+            }
+        } else if self.config.notifications
+            && let Some(status) = self.status.as_ref().filter(|s| s.error)
+        {
+            // On the status bar already.
+            crate::platform::sys::notify(&status.text);
+        }
+    }
+
+    /// Records into `file`, or says why the recordings' folder gave none.
+    fn record_into(&mut self, ctx: &egui::Context, file: std::io::Result<PathBuf>) {
+        let path = match file {
+            Ok(path) => path,
+            Err(e) => return self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true),
+        };
         if !self.start_session(ctx) {
             return;
         }
         let RecState::Active { session, recording, .. } = &mut self.rec else { return };
-        let path = new_output(&self.config.output_dir, None, "mp4", &mut self.named);
         session.shared.outputs.lock().unwrap().start_file(path.clone());
         *recording = Some(Recording);
         self.status = None;
@@ -1341,12 +1445,15 @@ impl App {
             Ok(replay) => replay,
             Err(e) => return self.set_status(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e), None, true),
         };
-        let path = new_output(&self.config.output_dir, Some(tr!("Repetición", "Replay")), "mp4", &mut self.named);
-        if let Some(kept) = &mut self.kept_replay {
-            kept.path = Some(path.clone());
-        }
-        self.spawn_job(ctx, move || match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| replay.save(path)) {
-            Ok(path) => saved(tr!("Repetición guardada: {}", "Replay saved: {}", file_name(&path)), path),
+        let file = self.new_file(Some(tr!("Repetición", "Replay")), "mp4");
+        let kept = self.kept_replay.as_ref().map(|kept| kept.saved.clone());
+        self.spawn_job(ctx, move || match file.place().map_err(|e| e.to_string()).and_then(|path| replay.save(path)) {
+            Ok(path) => {
+                if let Some(kept) = kept {
+                    kept.store(true, Ordering::Release);
+                }
+                saved(tr!("Repetición guardada: {}", "Replay saved: {}", file_name(&path)), path)
+            }
             Err(e) => failed(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e)),
         });
     }
@@ -1533,7 +1640,7 @@ impl App {
         self.last_session = Some(SessionReport { ended, by_itself, ..self.session_report(&shared, encoder.as_ref()) });
         let mut reason = stop_message(&why, stop_error.as_deref(), recording.is_some());
         if replay && !matches!(why, StopReason::User) && outputs.lock().unwrap().replay().is_ok() {
-            self.kept_replay = Some(KeptReplay { outputs, path: None });
+            self.kept_replay = Some(KeptReplay { outputs, saved: Arc::default() });
             if recording.is_none() {
                 let still = tr!("Aún puedes guardar la repetición.", "You can still save the replay.");
                 reason = reason.map(|reason| format!("{reason} {still}"));
@@ -1694,11 +1801,12 @@ impl App {
     /// of a large frame takes a moment, so it happens on another thread; exit waits for it, or the
     /// file would be left cut short.
     fn save_screenshot(&mut self, ctx: &egui::Context, width: u32, height: u32, rgba: Vec<u8>) {
-        let path = new_output(&self.config.output_dir, Some(tr!("Captura", "Screenshot")), "png", &mut self.named);
+        let file = self.new_file(Some(tr!("Captura", "Screenshot")), "png");
         let copy = self.config.copy_screenshots && capture::can_copy_pictures();
         self.spawn_job(ctx, move || {
-            match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| capture::write_png(&path, width, height, &rgba)) {
-                Ok(()) => screenshot_saved(path, copy.then(|| capture::copy_picture(width, height, rgba))),
+            let written = file.place().map_err(|e| e.to_string()).and_then(|path| capture::write_png(&path, width, height, &rgba).map(|()| path));
+            match written {
+                Ok(path) => screenshot_saved(path, copy.then(|| capture::copy_picture(width, height, rgba))),
                 Err(e) => failed(tr!("No se pudo guardar la captura: {}", "Could not save the screenshot: {}", e)),
             }
         });
@@ -1859,7 +1967,12 @@ impl App {
                 TrayCommand::ToggleRecording | TrayCommand::ToggleReplay if self.settings.is_some() && !self.is_session_active() => {
                     self.announce(failed(tr!("Cierra los ajustes para empezar.", "Close Settings to start.").into()));
                 }
-                TrayCommand::ToggleRecording => self.handle_tray(ctx, Action::ToggleRecording),
+                TrayCommand::ToggleRecording => {
+                    self.handle_tray(ctx, Action::ToggleRecording);
+                    if self.starting.is_some() {
+                        self.announce(Status { text: waiting_for_the_folder().into(), file: None, error: false });
+                    }
+                }
                 TrayCommand::TogglePause => self.handle_tray(ctx, Action::TogglePause),
                 TrayCommand::ToggleReplay => self.handle_tray(ctx, Action::ToggleReplay),
                 TrayCommand::SaveReplay => self.handle_tray(ctx, Action::SaveReplay),
@@ -1950,10 +2063,13 @@ impl App {
         for status in statuses {
             if let Some(path) = &status.file {
                 self.config.recording_finished(path);
-                self.kept_replay.take_if(|kept| kept.path.as_ref() == Some(path));
+                self.kept_replay.take_if(|kept| kept.saved.load(Ordering::Acquire));
             }
             self.announce(status);
         }
+        // After the hotkeys and the tray, as a second press meant to start it would stop it, and after
+        // the files saved, which must not hide why it did not start.
+        self.start_waiting_recording(ctx);
 
         // An encoder that failed ends the session, replay buffer included: nothing more would be
         // encoded. A recording that cannot be written (its folder, a full disk) is stopped now,
@@ -3909,13 +4025,8 @@ fn preview_interval(fps: u32) -> Duration {
     Duration::from_secs(1) / fps.max(1)
 }
 
-/// A file in `dir` named after the current time (after `prefix`): never one that exists or was
-/// named before this run, since two saves can come in the same second and files are written
-/// in the background.
-fn new_output(dir: &Path, prefix: Option<&str>, ext: &str, named: &mut HashSet<PathBuf>) -> PathBuf {
-    let time = time_stamp(crate::platform::sys::local_time());
-    let stem = prefix.map_or_else(|| time.clone(), |p| format!("{p} {time}"));
-    unused_name(dir, &stem, ext, named)
+fn waiting_for_the_folder() -> &'static str {
+    tr!("Esperando a que responda la carpeta de grabaciones…", "Waiting for the recordings folder to answer…")
 }
 
 /// A local time (year, month, day, hour, minute, second) as file names show it:
@@ -3924,14 +4035,15 @@ fn time_stamp([year, month, day, hour, minute, second]: [u32; 6]) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}-{minute:02}-{second:02}")
 }
 
-/// `dir/stem.ext`, or `dir/stem (2).ext` and so on if that is taken.
-fn unused_name(dir: &Path, stem: &str, ext: &str, named: &mut HashSet<PathBuf>) -> PathBuf {
-    let path = (1..)
+/// `dir/stem.ext`, or `dir/stem (2).ext` and so on if that is taken: never one that exists or was
+/// named before this run, since two saves can come in the same second and files are written
+/// in the background.
+fn unused_name(dir: &Path, stem: &str, ext: &str, named: &Mutex<HashSet<PathBuf>>) -> PathBuf {
+    (1..)
         .map(|n| dir.join(if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") }))
-        .find(|p| !named.contains(p) && !p.exists())
-        .expect("an unused name");
-    named.insert(path.clone());
-    path
+        // Not locked while the drive is asked: another save, in another folder, need not wait for it.
+        .find(|p| !named.lock().unwrap().contains(p) && !p.exists() && named.lock().unwrap().insert(p.clone()))
+        .expect("an unused name")
 }
 
 /// A typed recording path that is empty or relative would put recordings wherever Tinycorder was
@@ -5291,7 +5403,6 @@ fn stop_message(why: &StopReason, capture_error: Option<&str>, recording: bool) 
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
 
     use super::*;
     use crate::config::Unfinished;
@@ -5401,7 +5512,8 @@ mod tests {
             repairing: None,
             jobs: Vec::new(),
             folder_error: None,
-            named: HashSet::new(),
+            starting: None,
+            named: Arc::default(),
         };
         // Tests leave the clipboard of whoever runs them alone.
         app.config.copy_screenshots = false;
@@ -5533,6 +5645,125 @@ mod tests {
         assert!(!status.error, "{}", status.text);
         assert_eq!(status.file.as_deref(), Some(png.as_path()));
         assert_eq!(decoded.unwrap().info().width, 2);
+    }
+
+    /// Polls until no recording waits for its folder and nothing is being saved.
+    fn poll_until_done(app: &mut App, ctx: &egui::Context) {
+        let until = Instant::now() + Duration::from_secs(30);
+        while app.starting.is_some() || !app.jobs.is_empty() {
+            assert!(Instant::now() < until, "still waiting");
+            thread::sleep(Duration::from_millis(5));
+            app.poll(ctx);
+        }
+    }
+
+    #[test]
+    fn the_window_does_not_wait_for_a_folder_that_does_not_answer() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tinycorder-slow-{}", std::process::id()));
+        let ctx = test_context();
+        let mut app = test_app();
+        app.config.output_dir = dir.clone();
+        // While this is held, no file gets its name, as on a drive that does not answer.
+        let named = app.named.clone();
+        let (answer, answered) = mpsc::channel::<()>();
+        let (held, is_held) = mpsc::channel();
+        let drive = thread::spawn({
+            let named = named.clone();
+            move || {
+                let _held = named.lock().unwrap();
+                held.send(()).unwrap();
+                let _ = answered.recv_timeout(Duration::from_secs(20));
+            }
+        });
+        is_held.recv().unwrap();
+        app.save_screenshot(&ctx, 2, 2, vec![255; 2 * 2 * 4]);
+        // The first time too, a hotkey or the tray says why nothing started yet.
+        for _ in 0..2 {
+            let (text, on) = app.handle_hotkey(&ctx, Action::ToggleRecording).expect("nothing said");
+            assert!(!on && text == waiting_for_the_folder(), "{text}");
+            assert!(app.status.as_ref().is_some_and(|s| !s.error && s.text == text));
+        }
+        app.poll(&ctx);
+        assert!(app.starting.is_some() && app.jobs.len() == 1, "the window waited");
+        drop(answer);
+        drive.join().unwrap();
+        poll_until_done(&mut app, &ctx);
+        let names = named.lock().unwrap().len();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, 2, "a recording and a screenshot");
+    }
+
+    #[test]
+    fn a_recording_that_waited_for_its_folder_starts_only_as_it_should() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tinycorder-late-{}", std::process::id()));
+        let ctx = test_context();
+        let mut app = test_app();
+        app.config.output_dir = dir.clone();
+        let waiting = |app: &mut App, dir: &Path| {
+            let (tx, rx) = mpsc::channel();
+            app.starting = Some(Starting { dir: dir.to_owned(), file: rx });
+            tx
+        };
+        // What the status bar says in the end. Without a source, a recording that may start says
+        // that it needs one.
+        let said = |app: &mut App| {
+            poll_until_done(app, &ctx);
+            assert!(matches!(app.rec, RecState::Idle));
+            app.status.take().filter(|s| s.error).expect("nothing said").text
+        };
+        let file = || Ok(dir.join("1.mp4"));
+
+        let answer = waiting(&mut app, &dir);
+        app.poll(&ctx);
+        assert!(app.starting.is_some(), "the folder has not answered yet");
+        answer.send(file()).unwrap();
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        let text = said(&mut app);
+        assert!(text.starts_with("No se puede usar la ruta") && text.contains("no such server"), "{text}");
+
+        // Asked for again from the tray just as the folder answers: that did not stop it, nor
+        // start another.
+        waiting(&mut app, &dir).send(file()).unwrap();
+        app.tray_commands.lock().unwrap().push(TrayCommand::ToggleRecording);
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        assert!(app.named.lock().unwrap().is_empty() && !dir.exists(), "started twice");
+
+        // A file saved at the same moment does not hide why it did not start.
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        app.spawn_job(&ctx, || saved("replay saved".into(), PathBuf::from("replay.mp4")));
+        while !app.jobs.iter().all(JoinHandle::is_finished) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(said(&mut app).contains("no such server"));
+
+        // Settings would undo what a session started now changes in the config.
+        app.open_settings();
+        waiting(&mut app, &dir).send(file()).unwrap();
+        assert!(said(&mut app).starts_with("Cierra los ajustes"));
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        assert!(said(&mut app).contains("no such server"));
+        app.settings = None;
+
+        // Start Recording is being pressed again: let go, it would be Stop.
+        waiting(&mut app, &dir).send(file()).unwrap();
+        let pass = |app: &mut App, pressed: Option<bool>| {
+            let button = |pressed| egui::Event::PointerButton { pos: pos2(5.0, 5.0), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let events = pressed.map(button).into_iter().collect();
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.poll(ui.ctx()));
+            output.textures_delta.clear(); // No renderer in this test.
+            app.starting.is_some()
+        };
+        assert!([Some(true), None, Some(false)].map(|pressed| pass(&mut app, pressed)) == [true; 3], "started while pressed");
+        assert!(!pass(&mut app, None), "still waiting once let go");
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+
+        // Another folder was chosen meanwhile: that one is asked, and the first no longer waited for.
+        let _answer = waiting(&mut app, Path::new("elsewhere"));
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        assert!(std::fs::remove_dir(&dir).is_ok(), "the new folder was not asked");
     }
 
     #[test]
@@ -6740,7 +6971,7 @@ mod tests {
                 apply_language(&ctx, Some(language), fonts, crate::platform::sys::cjk_font);
                 let mut app = test_app();
                 // Its save button takes room from the replay buffer's name.
-                app.kept_replay = Some(KeptReplay { outputs: Arc::default(), path: None });
+                app.kept_replay = Some(KeptReplay { outputs: Arc::default(), saved: Arc::default() });
                 let shapes = drawn(&ctx, vec2(width, DOCK_HEIGHT), |ui| {
                     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(Margin::same(4))).show(ui, |ui| app.docks(ui));
                 });
@@ -6941,7 +7172,7 @@ mod tests {
         app.set_status("Sin sonido de Secret.exe: device gone", None, true);
         // The folder was changed while a file was being saved in the one before.
         let before = std::env::temp_dir().join("Secret folder");
-        let file = new_output(&before, None, "mp4", &mut app.named);
+        let file = unused_name(&before, "a", "mp4", &app.named);
         app.announce(failed(format!("disk full (it is in '{}')", file.parent().unwrap().display())));
         app.announce(saved("Recording saved: private name.mp4".into(), PathBuf::from("private name.mp4")));
         app.open_diagnostics(&test_context());
@@ -7675,14 +7906,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tinycorder-names-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let name = |n: &str| dir.join(n);
-        let mut named = HashSet::new();
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut named), name("Replay 1.mp4"));
+        let named = Mutex::default();
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &named), name("Replay 1.mp4"));
         // The first is still being written in the background: its name is taken anyway.
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut named), name("Replay 1 (2).mp4"));
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &named), name("Replay 1 (2).mp4"));
         // Files from another run.
         std::fs::write(name("Replay 1.mp4"), b"").unwrap();
         std::fs::write(name("Replay 1 (2).mp4"), b"").unwrap();
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut HashSet::new()), name("Replay 1 (3).mp4"));
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &Mutex::default()), name("Replay 1 (3).mp4"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

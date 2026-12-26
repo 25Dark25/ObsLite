@@ -24,6 +24,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Capture stopped: {}. Recording saved: {}", "キャプチャが停止しました: {}。録画を保存しました: {}"),
     ("Could not capture the source: {}", "ソースをキャプチャできませんでした: {}"),
     ("Cannot use the recording path: {}", "録画パスを使用できません: {}"),
+    ("Waiting for the recordings folder to answer…", "録画フォルダーの応答を待っています…"),
     (
         "The recording path is not shared with Tinycorder: anything saved there would be lost when it closes. Choose the folder with Browse.",
         "録画パスが Tinycorder と共有されていません。そこに保存したものは終了時に失われます。「参照」でフォルダーを選んでください。",

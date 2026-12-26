@@ -24,6 +24,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Capture stopped: {}. Recording saved: {}", "Przechwytywanie zatrzymane: {}. Nagranie zapisane: {}"),
     ("Could not capture the source: {}", "Nie można przechwycić źródła: {}"),
     ("Cannot use the recording path: {}", "Nie można użyć ścieżki nagrywania: {}"),
+    ("Waiting for the recordings folder to answer…", "Oczekiwanie na odpowiedź folderu nagrań…"),
     (
         "The recording path is not shared with Tinycorder: anything saved there would be lost when it closes. Choose the folder with Browse.",
         "Ścieżka nagrywania nie jest udostępniona dla Tinycorder: wszystko, co zostanie tam zapisane, przepadnie po jego zamknięciu. Wybierz folder przyciskiem Przeglądaj.",
