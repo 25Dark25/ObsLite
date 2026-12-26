@@ -23,6 +23,8 @@ jobs:
   # build does not use: Windows (tests, MSI) for Linux or macOS code and the Flatpak; Linux
   # (tests, Flatpak) for Windows or macOS code and the MSI; macOS for Windows or Linux code, the
   # MSI, the Flatpak and other workflows. GitHub's forms and dependabot.yml count for none.
+  # A pull request gets a Mac only for what is macOS's own: GitHub has few of them, and a job that
+  # waits 15 minutes for one is cancelled, which marks the pull request as failed.
   # Pushes to main and runs by hand always run everything.
   changes:
     name: changes
@@ -33,6 +35,7 @@ jobs:
       windows: ${{ steps.files.outputs.windows }}
       linux: ${{ steps.files.outputs.linux }}
       mac: ${{ steps.files.outputs.mac }}
+      mac_runner: ${{ steps.files.outputs.mac_runner }}
       # The test job's systems, as a JSON list.
       oses: ${{ steps.files.outputs.oses }}
     steps:
@@ -51,6 +54,7 @@ jobs:
           windows=false
           linux=false
           mac=false
+          mac_runner=false
           if [ "$EVENT" = pull_request ]; then
             # Without renames, a file moved into docs/ also counts where it came from. An empty
             # list counts as code too.
@@ -79,12 +83,16 @@ jobs:
                 .github/workflows/*) ;;
                 *) mac=true ;;
               esac
+              case "$f" in
+                src/mac/* | packaging/macos/* | .github/workflows/ci.yml) mac_runner=true ;;
+              esac
             done <<< "$files"
           else
             code=true
             windows=true
             linux=true
             mac=true
+            mac_runner=true
           fi
           oses=$( { [ "$windows" = true ] && echo '"windows-latest"'; [ "$linux" = true ] && echo '"ubuntu-latest"'; } | paste -sd, -)
           {
@@ -92,6 +100,7 @@ jobs:
             echo "windows=$windows"
             echo "linux=$linux"
             echo "mac=$mac"
+            echo "mac_runner=$mac_runner"
             echo "oses=[$oses]"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -139,12 +148,32 @@ jobs:
         if: matrix.toolchain == 'stable'
         run: cargo package --locked
 
-  # macOS is experimental and maintained separately: this job is not part of all-tests, so a
-  # macOS-only failure never blocks a pull request for Windows or Linux.
+  # The macOS code, checked from Linux: everything but linking and running, which need a Mac.
+  # macOS is experimental and maintained separately: this job and the next are not part of
+  # all-tests, so a macOS-only failure never blocks a pull request for Windows or Linux.
+  macos-clippy:
+    name: clippy (macos)
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --target aarch64-apple-darwin
+          rustup default stable
+          rustc -V
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --target aarch64-apple-darwin -- -D warnings
+
   macos:
     name: macos (${{ matrix.toolchain }})
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.mac == 'true'
+    if: needs.changes.outputs.mac_runner == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:

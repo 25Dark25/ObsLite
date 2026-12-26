@@ -36,9 +36,10 @@ make.
   ```
 
   You only need to build on your own system: CI runs the same on Windows and Linux, with Rust
-  1.95 and stable, plus `cargo deny`, the MSI and the Flatpak, and in separate jobs on macOS
-  (experimental; see the README's macOS section). CI for a
-  pull request from a fork starts once I approve the run, so it can take a while.
+  1.95 and stable, plus `cargo deny`, the MSI and the Flatpak. The macOS code (experimental; see
+  the README's macOS section) is checked with clippy, and built and tested on a Mac if you change it.
+  If a macOS job says "cancelled", GitHub had no Mac free: it is not your change. Until your
+  first pull request is merged, CI starts once I approve the run, so it can take a while.
 - New behaviour comes with a test where it can be tested without a screen or a device, named
   after what it checks. Changes that only a person can check (capture, encoding, the interface)
   say what was tried by hand.

@@ -56,6 +56,13 @@ open "target/release/Tinycorder.app"
 A bare `target/release/tinycorder` also runs: its Info.plist (the permission texts) is embedded in
 the executable, and macOS then asks for the permissions on behalf of the terminal it runs from.
 
+The macOS code can be checked from Windows or Linux, without building it:
+
+```sh
+rustup target add aarch64-apple-darwin
+cargo clippy --locked --all-targets --target aarch64-apple-darwin -- -D warnings
+```
+
 ## Self-test
 
 `--selftest` records the primary display plus desktop audio through the same pipeline as the app:
