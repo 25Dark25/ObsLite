@@ -415,6 +415,9 @@ pub struct App {
     talk_bindings: Vec<usize>,
     /// The main window, for excluding it from capture.
     native_window: Option<isize>,
+    /// The screen the window was last on (see `sys::screen_of`).
+    #[cfg(windows)]
+    screen: Option<(isize, bool)>,
     /// Where the window is, kept as it moves and saved when Tinycorder closes.
     window_place: Option<WindowPlace>,
     tray: Option<Tray>,
@@ -542,6 +545,8 @@ impl App {
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: crate::platform::sys::window_handle(cc),
+            #[cfg(windows)]
+            screen: None,
             window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
@@ -1856,6 +1861,15 @@ impl App {
             }
         }
         self.track_window_place(ctx);
+        // On a virtual screen, or in a remote session, captures are all anyone sees of the window.
+        #[cfg(windows)]
+        {
+            let screen = self.native_window.map(crate::platform::sys::screen_of);
+            if screen != self.screen {
+                self.screen = screen;
+                self.apply_capture_visibility();
+            }
+        }
         // Minimize to tray: the window stays minimized (a hidden window would stop eframe from
         // handling hotkeys and tray clicks) and only loses its taskbar button.
         let minimized = ctx.input(|i| i.viewport().minimized);
@@ -5322,6 +5336,8 @@ mod tests {
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: None,
+            #[cfg(windows)]
+            screen: None,
             window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
