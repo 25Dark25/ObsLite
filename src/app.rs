@@ -5,7 +5,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -23,6 +23,7 @@ use crate::platform::encoder::{Encoder, Outputs, PendingFile};
 use crate::config::{Config, HOTKEY_ACTIONS, Hotkeys, MAX_VOLUME, Quality, Region, Resolution, SECONDS_MOVE_UP, WindowPlace};
 use crate::hotkeys::{self, Binding, GlobalHotkeys};
 use crate::i18n::{self, Language, tr};
+use crate::report::{Errors, Facts, SessionReport};
 use crate::tray::{Tray, TrayCommand, TrayState};
 use crate::update::{self, Release};
 
@@ -208,6 +209,16 @@ struct SettingsDialog {
     capturing: Option<usize>,
 }
 
+/// The dialog of *Help › Diagnostics…*.
+struct DiagnosticsDialog {
+    /// Made when it was opened; the user can take out what they do not want to share.
+    text: String,
+    /// `text` is on the clipboard as it is.
+    copied: bool,
+    /// Tells one opening from the next: egui keeps the scroll position and what Ctrl+Z brings back.
+    opened: Instant,
+}
+
 /// The webcam overlay being dragged on the preview.
 struct CameraDrag {
     /// Where it was when the drag started (pixels of the recorded area).
@@ -236,8 +247,31 @@ impl CameraDrag {
 /// The last replay buffer, which stopped by itself (see `App::kept_replay`).
 struct KeptReplay {
     outputs: Arc<Mutex<Outputs>>,
-    /// Where it was last asked to be saved.
-    path: Option<PathBuf>,
+    /// Set once it is in a file.
+    saved: Arc<AtomicBool>,
+}
+
+/// A recording to start once its folder has answered.
+struct Starting {
+    dir: PathBuf,
+    file: Receiver<std::io::Result<PathBuf>>,
+}
+
+/// A file to make in the recordings' folder, named after the time it was asked for.
+struct NewFile {
+    dir: PathBuf,
+    stem: String,
+    ext: &'static str,
+    named: Arc<Mutex<HashSet<PathBuf>>>,
+}
+
+impl NewFile {
+    /// Makes the folder if it is not there, and gives the file a name no other has. Not for the
+    /// window's thread: a network drive that does not answer takes many seconds.
+    fn place(self) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(&self.dir)?;
+        Ok(unused_name(&self.dir, &self.stem, self.ext, &self.named))
+    }
 }
 
 /// A selected display that was disconnected.
@@ -375,6 +409,13 @@ pub struct App {
     /// The webcam overlay being dragged on the preview (see `CameraDrag`).
     camera_drag: Option<CameraDrag>,
     status: Option<Status>,
+    /// The errors the status bar has shown, for the diagnostics.
+    errors: Errors,
+    /// How the last recording or replay buffer went, for them too.
+    last_session: Option<SessionReport>,
+    /// The graphics card and driver that draw the window.
+    renderer: Option<String>,
+    diagnostics: Option<DiagnosticsDialog>,
     /// The window title last set: the recording's length while recording.
     title: String,
     settings: Option<SettingsDialog>,
@@ -397,12 +438,19 @@ pub struct App {
     talk_bindings: Vec<usize>,
     /// The main window, for excluding it from capture.
     native_window: Option<isize>,
+    /// The screen the window was last on (see `sys::screen_of`).
+    #[cfg(windows)]
+    screen: Option<(isize, bool)>,
     /// Where the window is, kept as it moves and saved when Tinycorder closes.
     window_place: Option<WindowPlace>,
     tray: Option<Tray>,
     tray_commands: Arc<Mutex<Vec<TrayCommand>>>,
     /// Minimized to the tray.
     hidden: bool,
+    /// The window was closed to the tray: kept minimized and out of the taskbar until shown again.
+    closed_to_tray: bool,
+    /// Exit was asked for (File › Exit, the tray's Exit, an update): the window really closes.
+    quitting: bool,
     /// A newer release, once an update check has answered.
     update: Option<Release>,
     update_check: Option<UpdateCheck>,
@@ -421,8 +469,10 @@ pub struct App {
     jobs: Vec<JoinHandle<Status>>,
     /// Why the recordings' folder could not be opened, once it is known (see `show_recordings`).
     folder_error: Option<Receiver<String>>,
+    /// The recording asked for, while its folder takes its time to answer.
+    starting: Option<Starting>,
     /// Output files named this run, which may not exist yet.
-    named: HashSet<PathBuf>,
+    named: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 impl App {
@@ -506,7 +556,11 @@ impl App {
             resting: false,
             region_drag: None,
             camera_drag: None,
-            status: font_warning.map(|text| Status { text, file: None, error: true }),
+            status: None,
+            errors: Errors::default(),
+            last_session: None,
+            renderer: renderer(cc),
+            diagnostics: None,
             title: "Tinycorder".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
@@ -520,10 +574,14 @@ impl App {
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: crate::platform::sys::window_handle(cc),
+            #[cfg(windows)]
+            screen: None,
             window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
             hidden: false,
+            closed_to_tray: false,
+            quitting: false,
             update: None,
             update_check: None,
             update_dialog: false,
@@ -534,8 +592,12 @@ impl App {
             repairing: None,
             jobs: Vec::new(),
             folder_error: None,
-            named: HashSet::new(),
+            starting: None,
+            named: Arc::default(),
         };
+        if let Some(warning) = font_warning {
+            app.set_status(warning, None, true);
+        }
         // Still hidden: shown where it was, not first where the system puts a new window.
         #[cfg(windows)]
         if let (Some(window), Some(place)) = (app.native_window, app.config.window)
@@ -754,7 +816,7 @@ impl App {
     }
 
     fn set_status(&mut self, text: impl Into<String>, file: Option<PathBuf>, error: bool) {
-        self.status = Some(Status { text: text.into(), file, error });
+        self.show_status(Status { text: text.into(), file, error });
     }
 
     /// Shows how something that ended out of sight went, also as a notification if they are on.
@@ -762,7 +824,20 @@ impl App {
         if self.config.notifications {
             crate::platform::sys::notify(&status.text);
         }
+        self.show_status(status);
+    }
+
+    fn show_status(&mut self, status: Status) {
+        if status.error {
+            self.keep_error(&status.text);
+        }
         self.status = Some(status);
+    }
+
+    /// For the diagnostics.
+    fn keep_error(&mut self, text: &str) {
+        let named = self.named.lock().unwrap();
+        self.errors.add(crate::report::without_names(text, &self.config, named.iter().map(PathBuf::as_path)));
     }
 
     fn channel(&self, kind: InputKind) -> (bool, Option<String>, f32) {
@@ -1186,15 +1261,18 @@ impl App {
         if self.status.is_none() && (before.0 || !after.0) {
             self.status = shown;
         }
-        hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error)
+        let waiting = matches!(action, Action::ToggleRecording) && self.starting.is_some();
+        let waiting = waiting.then(|| (waiting_for_the_folder().to_owned(), false));
+        hotkey_notice(before, after).map(|(text, on)| (text.to_owned(), on)).or(error).or(waiting)
     }
 
     /// Does what the tray menu asks for. The window may be out of sight: why it could not be done
     /// is also a notification, if they are on.
     fn handle_tray(&mut self, ctx: &egui::Context, action: Action) {
         let Some((text, _)) = self.handle_hotkey(ctx, action) else { return };
-        if let Some(status) = self.status.take_if(|s| s.error && s.text == text) {
-            self.announce(status);
+        // On the status bar already.
+        if self.config.notifications && self.status.as_ref().is_some_and(|s| s.error && s.text == text) {
+            crate::platform::sys::notify(&text);
         }
     }
 
@@ -1217,18 +1295,94 @@ impl App {
         }
     }
 
+    /// A file to make in the recordings' folder, named after the current time (after `prefix`).
+    fn new_file(&self, prefix: Option<&str>, ext: &'static str) -> NewFile {
+        let time = time_stamp(crate::platform::sys::local_time());
+        let stem = prefix.map_or_else(|| time.clone(), |p| format!("{p} {time}"));
+        NewFile { dir: self.config.output_dir.clone(), stem, ext, named: self.named.clone() }
+    }
+
+    /// Starts recording, or once the recordings' folder answers if it takes its time (a network
+    /// drive, a disk that slept): the window does not wait for it.
     fn start_recording(&mut self, ctx: &egui::Context) {
+        // Any folder that is ready answers well before this. The tests share the PC with others.
+        const READY: Duration = Duration::from_millis(if cfg!(test) { 2000 } else { 200 });
+        if self.starting.is_some() {
+            return self.set_status(waiting_for_the_folder(), None, false);
+        }
         if let Some(problem) = self.output_dir_problem() {
             return self.set_status(problem, None, true);
         }
-        if let Err(e) = std::fs::create_dir_all(&self.config.output_dir) {
-            return self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true);
+        let (tx, rx) = mpsc::channel();
+        let (file, ctx2) = (self.new_file(None, "mp4"), ctx.clone());
+        let dir = file.dir.clone();
+        thread::spawn(move || {
+            let _ = tx.send(file.place());
+            ctx2.request_repaint();
+        });
+        match rx.recv_timeout(READY) {
+            Ok(file) => self.record_into(ctx, file),
+            Err(_) => {
+                self.starting = Some(Starting { dir, file: rx });
+                self.set_status(waiting_for_the_folder(), None, false);
+            }
         }
+    }
+
+    /// Starts the recording that waited for its folder, once that has answered. The window may be
+    /// out of sight by then: how it went is also a notice, if they are on.
+    fn start_waiting_recording(&mut self, ctx: &egui::Context) {
+        let Some(starting) = &self.starting else { return };
+        // Start Recording pressed again would be let go as Stop, which takes its place.
+        let pressing = |i: &egui::InputState| i.pointer.any_down() || i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { .. } | egui::Event::Key { .. }));
+        if ctx.input(pressing) {
+            return ctx.request_repaint_after(Duration::from_millis(50));
+        }
+        // Another folder chosen meanwhile is asked at once.
+        let file = if starting.dir == self.config.output_dir {
+            match starting.file.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return,
+                answer => Some(answer.unwrap_or_else(|e| Err(std::io::Error::other(e)))),
+            }
+        } else {
+            None
+        };
+        self.starting = None;
+        // As from the tray: Settings applies a copy of the config taken when it opened.
+        if !matches!(file, Some(Err(_))) && self.settings.is_some() && !self.is_session_active() {
+            return self.announce(failed(tr!("Cierra los ajustes para empezar.", "Close Settings to start.").into()));
+        }
+        // One of a file saved meanwhile, which the start would clear.
+        let error = self.status.take_if(|s| s.error);
+        match file {
+            Some(file) => self.record_into(ctx, file),
+            None => self.start_recording(ctx),
+        }
+        if self.is_recording() {
+            self.status = error;
+            // The tray was brought up to date before.
+            ctx.request_repaint();
+            if self.config.notifications {
+                crate::platform::sys::flash(tr!("Grabación iniciada", "Recording started"), true);
+            }
+        } else if self.config.notifications
+            && let Some(status) = self.status.as_ref().filter(|s| s.error)
+        {
+            // On the status bar already.
+            crate::platform::sys::notify(&status.text);
+        }
+    }
+
+    /// Records into `file`, or says why the recordings' folder gave none.
+    fn record_into(&mut self, ctx: &egui::Context, file: std::io::Result<PathBuf>) {
+        let path = match file {
+            Ok(path) => path,
+            Err(e) => return self.set_status(tr!("No se puede usar la ruta de grabación: {}", "Cannot use the recording path: {}", e), None, true),
+        };
         if !self.start_session(ctx) {
             return;
         }
         let RecState::Active { session, recording, .. } = &mut self.rec else { return };
-        let path = new_output(&self.config.output_dir, None, "mp4", &mut self.named);
         session.shared.outputs.lock().unwrap().start_file(path.clone());
         *recording = Some(Recording);
         self.status = None;
@@ -1291,12 +1445,15 @@ impl App {
             Ok(replay) => replay,
             Err(e) => return self.set_status(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e), None, true),
         };
-        let path = new_output(&self.config.output_dir, Some(tr!("Repetición", "Replay")), "mp4", &mut self.named);
-        if let Some(kept) = &mut self.kept_replay {
-            kept.path = Some(path.clone());
-        }
-        self.spawn_job(ctx, move || match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| replay.save(path)) {
-            Ok(path) => saved(tr!("Repetición guardada: {}", "Replay saved: {}", file_name(&path)), path),
+        let file = self.new_file(Some(tr!("Repetición", "Replay")), "mp4");
+        let kept = self.kept_replay.as_ref().map(|kept| kept.saved.clone());
+        self.spawn_job(ctx, move || match file.place().map_err(|e| e.to_string()).and_then(|path| replay.save(path)) {
+            Ok(path) => {
+                if let Some(kept) = kept {
+                    kept.store(true, Ordering::Release);
+                }
+                saved(tr!("Repetición guardada: {}", "Replay saved: {}", file_name(&path)), path)
+            }
             Err(e) => failed(tr!("No se pudo guardar la repetición: {}", "Could not save the replay: {}", e)),
         });
     }
@@ -1475,10 +1632,15 @@ impl App {
         }
         // What the encoder still has goes there too, as it is finished below.
         let outputs = session.shared.outputs.clone();
+        let shared = session.shared.clone();
+        // A file that cannot be written is stopped as the user would stop it.
+        let by_itself = !matches!(why, StopReason::User) || outputs.lock().unwrap().failed();
         let (encoder, stop_error) = session.stop();
+        let ended = Some(self.errors.open_for());
+        self.last_session = Some(SessionReport { ended, by_itself, ..self.session_report(&shared, encoder.as_ref()) });
         let mut reason = stop_message(&why, stop_error.as_deref(), recording.is_some());
         if replay && !matches!(why, StopReason::User) && outputs.lock().unwrap().replay().is_ok() {
-            self.kept_replay = Some(KeptReplay { outputs, path: None });
+            self.kept_replay = Some(KeptReplay { outputs, saved: Arc::default() });
             if recording.is_none() {
                 let still = tr!("Aún puedes guardar la repetición.", "You can still save the replay.");
                 reason = reason.map(|reason| format!("{reason} {still}"));
@@ -1521,6 +1683,7 @@ impl App {
         if std::mem::take(&mut self.hidden) {
             self.set_taskbar_button(true);
         }
+        self.closed_to_tray = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         // Wayland lets no app bring its own window back: the desktop points it out instead.
@@ -1638,11 +1801,12 @@ impl App {
     /// of a large frame takes a moment, so it happens on another thread; exit waits for it, or the
     /// file would be left cut short.
     fn save_screenshot(&mut self, ctx: &egui::Context, width: u32, height: u32, rgba: Vec<u8>) {
-        let path = new_output(&self.config.output_dir, Some(tr!("Captura", "Screenshot")), "png", &mut self.named);
+        let file = self.new_file(Some(tr!("Captura", "Screenshot")), "png");
         let copy = self.config.copy_screenshots && capture::can_copy_pictures();
         self.spawn_job(ctx, move || {
-            match std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string()).and_then(|()| capture::write_png(&path, width, height, &rgba)) {
-                Ok(()) => screenshot_saved(path, copy.then(|| capture::copy_picture(width, height, rgba))),
+            let written = file.place().map_err(|e| e.to_string()).and_then(|path| capture::write_png(&path, width, height, &rgba).map(|()| path));
+            match written {
+                Ok(path) => screenshot_saved(path, copy.then(|| capture::copy_picture(width, height, rgba))),
                 Err(e) => failed(tr!("No se pudo guardar la captura: {}", "Could not save the screenshot: {}", e)),
             }
         });
@@ -1788,6 +1952,7 @@ impl App {
                     update::install_on_exit(msi);
                     #[cfg(not(windows))]
                     let _ = msi;
+                    self.quitting = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     Updating::No
                 }
@@ -1802,28 +1967,48 @@ impl App {
                 TrayCommand::ToggleRecording | TrayCommand::ToggleReplay if self.settings.is_some() && !self.is_session_active() => {
                     self.announce(failed(tr!("Cierra los ajustes para empezar.", "Close Settings to start.").into()));
                 }
-                TrayCommand::ToggleRecording => self.handle_tray(ctx, Action::ToggleRecording),
+                TrayCommand::ToggleRecording => {
+                    self.handle_tray(ctx, Action::ToggleRecording);
+                    if self.starting.is_some() {
+                        self.announce(Status { text: waiting_for_the_folder().into(), file: None, error: false });
+                    }
+                }
                 TrayCommand::TogglePause => self.handle_tray(ctx, Action::TogglePause),
                 TrayCommand::ToggleReplay => self.handle_tray(ctx, Action::ToggleReplay),
                 TrayCommand::SaveReplay => self.handle_tray(ctx, Action::SaveReplay),
                 TrayCommand::Screenshot => self.handle_tray(ctx, Action::Screenshot),
                 TrayCommand::Show => self.show_window(ctx),
-                TrayCommand::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                TrayCommand::Exit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
         self.track_window_place(ctx);
+        // On a virtual screen, or in a remote session, captures are all anyone sees of the window.
+        #[cfg(windows)]
+        {
+            let screen = self.native_window.map(crate::platform::sys::screen_of);
+            if screen != self.screen {
+                self.screen = screen;
+                self.apply_capture_visibility();
+            }
+        }
         // Minimize to tray: the window stays minimized (a hidden window would stop eframe from
         // handling hotkeys and tray clicks) and only loses its taskbar button.
         let minimized = ctx.input(|i| i.viewport().minimized);
         // If creating the tray icon failed, the taskbar must still offer a way back.
-        let minimize_to_tray = self.config.minimize_to_tray && self.tray.is_some();
-        if minimize_to_tray && !self.hidden && minimized == Some(true) {
+        let to_tray = (self.config.minimize_to_tray || self.closed_to_tray) && self.tray.is_some();
+        if to_tray && !self.hidden && minimized == Some(true) {
             self.set_taskbar_button(false);
             self.hidden = true;
-        } else if self.hidden && (!minimize_to_tray || minimized == Some(false)) {
+        } else if self.hidden && (!to_tray || minimized == Some(false)) {
             // Restored some other way (e.g. Alt+Tab), or no longer minimizing to the tray.
             self.set_taskbar_button(true);
             self.hidden = false;
+        }
+        if minimized == Some(false) {
+            self.closed_to_tray = false;
         }
         let state = TrayState {
             recording: self.is_recording(),
@@ -1850,6 +2035,10 @@ impl App {
             match result {
                 Ok(path) => {
                     self.config.recording_finished(&path);
+                    // Shown with where the file is, which is no error.
+                    if let Some(e) = &stopped {
+                        self.keep_error(&format!("Capture stopped, recording saved: {e}"));
+                    }
                     let name = file_name(&path);
                     let msg = match stopped {
                         Some(e) => tr!("La captura se detuvo: {}. Grabación guardada: {}", "Capture stopped: {}. Recording saved: {}", e, name),
@@ -1874,10 +2063,13 @@ impl App {
         for status in statuses {
             if let Some(path) = &status.file {
                 self.config.recording_finished(path);
-                self.kept_replay.take_if(|kept| kept.path.as_ref() == Some(path));
+                self.kept_replay.take_if(|kept| kept.saved.load(Ordering::Acquire));
             }
             self.announce(status);
         }
+        // After the hotkeys and the tray, as a second press meant to start it would stop it, and after
+        // the files saved, which must not hide why it did not start.
+        self.start_waiting_recording(ctx);
 
         // An encoder that failed ends the session, replay buffer included: nothing more would be
         // encoded. A recording that cannot be written (its folder, a full disk) is stopped now,
@@ -2030,6 +2222,7 @@ impl App {
         c.output_dir = typed_output_dir(new.output_dir, &c.output_dir);
         c.language = new.language;
         c.minimize_to_tray = new.minimize_to_tray;
+        c.close_to_tray = new.close_to_tray;
         c.notifications = new.notifications;
         c.copy_screenshots = new.copy_screenshots;
         c.check_updates = new.check_updates;
@@ -2185,6 +2378,7 @@ impl App {
                 }
                 ui.separator();
                 if ui.button(tr!("Salir", "Exit")).clicked() {
+                    self.quitting = true;
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
@@ -2208,6 +2402,11 @@ impl App {
                     open_url(&crate::report::bug_report_url());
                     ui.close();
                 }
+                let hint = tr!("Muestra los detalles que ayudan a resolver un error, para copiarlos en un informe.", "Shows the details that help to solve a bug, to copy into a report.");
+                if ui.button(tr!("Diagnóstico…", "Diagnostics…")).on_hover_text(hint).clicked() {
+                    self.open_diagnostics(ui.ctx());
+                    ui.close();
+                }
                 ui.separator();
                 ui.label(RichText::new(concat!("Tinycorder ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
             });
@@ -2229,8 +2428,14 @@ impl App {
             })
     }
 
+    /// Tab stops at the preview only while Enter does something there: it places a vertical region.
+    fn preview_sense(&self) -> Sense {
+        if self.picking_region && self.picking_vertical { Sense::click_and_drag() } else { Sense::CLICK | Sense::DRAG }
+    }
+
     fn preview_area(&mut self, ui: &mut egui::Ui) {
-        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), self.preview_sense());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tr!("Vista previa", "Preview")));
         let (source, stretch) = {
             let session = self.active_session().or(self.preview.as_ref());
             let source = session.and_then(Session::source_size);
@@ -2336,9 +2541,10 @@ impl App {
     /// on the recorded `area` (pixels), drawn at `rect`; `scale` is pixels per point.
     fn move_camera(&mut self, ui: &egui::Ui, painter: &egui::Painter, rect: Rect, at: PixelRect, area: (u32, u32), scale: f32) {
         let id = ui.scope_id().with("camera overlay");
-        let body = ui.interact(rect, id, Sense::drag());
+        // Not `Sense::drag()`, which Tab stops at: only the mouse can move them.
+        let body = ui.interact(rect, id, Sense::DRAG);
         let handle = Rect::from_center_size(rect.max, vec2(12.0, 12.0));
-        let corner = ui.interact(handle, id.with("corner"), Sense::drag());
+        let corner = ui.interact(handle, id.with("corner"), Sense::DRAG);
         let resizing = corner.hovered() || corner.dragged();
         if body.drag_started() || corner.drag_started() {
             self.camera_drag = Some(CameraDrag { from: at, resize: corner.drag_started(), moved: egui::Vec2::ZERO });
@@ -2491,7 +2697,7 @@ impl App {
         icon_menu(ui, Icon::Window, tr!("Captura de ventana", "Window Capture"), |ui| {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 for s in self.sources.iter().filter(|s| matches!(s.id, SourceId::Window(_))) {
-                    if ui.add(egui::Button::new(&s.label).truncate()).on_hover_text(&s.label).clicked() {
+                    if called(ui.add(egui::Button::new(&s.label).truncate()).on_hover_text(&s.label), || s.label.clone(), "").clicked() {
                         chosen = Some(AddChoice::Source(s.id));
                     }
                 }
@@ -2502,7 +2708,7 @@ impl App {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 for app in &self.audio_apps {
                     let text = format!("{}  ·  {}", app.exe, app.title);
-                    if ui.add(egui::Button::new(&text).truncate()).on_hover_text(&text).clicked() {
+                    if called(ui.add(egui::Button::new(&text).truncate()).on_hover_text(&text), || text.clone(), "").clicked() {
                         chosen = Some(AddChoice::AppAudio(app.exe.clone()));
                     }
                 }
@@ -2639,7 +2845,9 @@ impl App {
             let below = tr!("Dispositivo de captura de vídeo", "Video Capture Device");
             let mut row = list_row(ui, Icon::Camera, &name, below, if only { ROW } else { CARD }, !recording);
             if let Some(e) = error {
-                row = row.on_hover_text(tr!("Error de la cámara: {}", "Camera error: {}", e));
+                let error = tr!("Error de la cámara: {}", "Camera error: {}", e);
+                describe(&row, &error);
+                row = row.on_hover_text(error);
             }
             if !recording {
                 row_menu(&row, |ui| {
@@ -2754,7 +2962,7 @@ impl App {
             ui.horizontal(|ui| {
                 let (place, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
                 paint_icon(ui.painter(), if i == 1 { Icon::Mic } else { Icon::Speaker }, place.center(), 6.5, TEXT_LIGHT);
-                ui.label(label);
+                ui.label(&label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if i == 1 {
                         switch_mic |= mic_switch(ui, true, session_active).clicked();
@@ -2769,9 +2977,9 @@ impl App {
             meter(ui, self.meter_db[i], self.meter_peak_db[i], *muted || waiting, numbers);
             ui.horizontal(|ui| {
                 let width = (ui.available_width() - 40.0).max(60.0);
-                let changed = volume_slider(ui, volume, *muted, width);
+                let changed = volume_slider(ui, &label, volume, *muted, width);
                 let tip = if *muted { tr!("Quitar silencio", "Unmute") } else { tr!("Silenciar", "Mute") };
-                let toggled = mute_button(ui, *muted).on_hover_text(tip).clicked();
+                let toggled = called(mute_button(ui, *muted).on_hover_text(tip), || format!("{tip}: {label}"), "").clicked();
                 if toggled {
                     *muted = !*muted;
                 }
@@ -2831,14 +3039,15 @@ impl App {
                 let (time, paused) = self.recorded().unwrap_or_default();
                 let text = format!("{}  {}", tr!("Detener", "Stop"), clock(time));
                 let stop = main_button(ui, Icon::Stop, &text, RECORDING, vec2(full - HEIGHT - ui.spacing().item_spacing.x, HEIGHT));
-                if stop.on_hover_text(format!("{} {hint}", tr!("Detener Grabación", "Stop Recording"))).clicked() {
+                let tip = tr!("Detener Grabación", "Stop Recording");
+                // Without the time: a screen reader would say the button again every second.
+                if called(stop.on_hover_text(format!("{tip} {hint}")), || tip.to_owned(), &hint).clicked() {
                     self.handle(&ctx, Action::ToggleRecording);
                 }
                 let tip = if paused { tr!("Reanudar Grabación", "Resume Recording") } else { tr!("Pausar Grabación", "Pause Recording") };
-                if icon_button(ui, if paused { Icon::Play } else { Icon::Pause }, vec2(HEIGHT, HEIGHT), self.is_live(), if paused { PRIMARY } else { GREY4 })
-                    .on_hover_text(format!("{tip} {}", hotkey_hint(&self.config.hotkeys.pause, &self.config.hotkeys.second.pause)))
-                    .clicked()
-                {
+                let hint = hotkey_hint(&self.config.hotkeys.pause, &self.config.hotkeys.second.pause);
+                let pause = icon_button(ui, if paused { Icon::Play } else { Icon::Pause }, vec2(HEIGHT, HEIGHT), self.is_live(), if paused { PRIMARY } else { GREY4 });
+                if called(pause.on_hover_text(format!("{tip} {hint}")), || tip.to_owned(), &hint).clicked() {
                     self.handle(&ctx, Action::TogglePause);
                 }
             }
@@ -2875,8 +3084,10 @@ impl App {
         }
         if save {
             let mut place = ui.new_child(egui::UiBuilder::new().max_rect(button));
-            let tip = format!("{} {}", tr!("Guardar repetición", "Save Replay"), hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay));
-            if icon_button(&mut place, Icon::Save, button.size(), true, PRIMARY).on_hover_text(tip.trim_end()).clicked() {
+            let name = tr!("Guardar repetición", "Save Replay");
+            let hint = hotkey_hint(&self.config.hotkeys.save_replay, &self.config.hotkeys.second.save_replay);
+            let save = icon_button(&mut place, Icon::Save, button.size(), true, PRIMARY).on_hover_text(format!("{name} {hint}").trim_end());
+            if called(save, || name.to_owned(), &hint).clicked() {
                 self.handle(&ctx, Action::SaveReplay);
             }
         }
@@ -2896,11 +3107,14 @@ impl App {
                         self.update_dialog = true;
                     }
                 }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                // The same id whatever is at its right, or a screen reader would say the text again as a
+                // new one each time that changes.
+                let place = egui::UiBuilder::new().scope_id(egui::Id::unique("status")).layout(Layout::left_to_right(Align::Center));
+                ui.scope_builder(place, |ui| {
                     let Some(status) = &self.status else { return };
                     let color = if status.error { ERROR_TEXT } else { TEXT_MUTED };
                     let Some(file) = status.file.as_ref().filter(|_| !status.error) else {
-                        ui.add(egui::Label::new(RichText::new(&status.text).small().color(color)).truncate());
+                        announced(&ui.add(egui::Label::new(RichText::new(&status.text).small().color(color)).truncate()));
                         return;
                     };
                     // A file was saved: a check mark, and links to it that are always in sight.
@@ -2915,7 +3129,9 @@ impl App {
                     ui.scope(|ui| {
                         ui.set_max_width(room.max(0.0));
                         let text = egui::Label::new(RichText::new(&status.text).small().color(TEXT_LIGHT)).truncate();
-                        ui.add(text).on_hover_text(crate::platform::sys::display_path(file).display().to_string());
+                        let text = ui.add(text);
+                        announced(&text);
+                        text.on_hover_text(crate::platform::sys::display_path(file).display().to_string());
                     });
                     let [open, show] = links.map(|link| clickable_text(ui, egui::Label::new(link)));
                     if open.clicked() {
@@ -3012,15 +3228,16 @@ impl App {
         // also close the dialog.
         let capturing = dialog.capturing.is_some();
         let mut decision = None;
+        let read = opens_for_a_screen_reader(ctx, "settings");
         let response = egui::Modal::new(egui::Id::unique("settings"))
             .frame(dialog_frame())
             .show(ctx, |ui| {
                 ui.set_width(SETTINGS_WIDTH);
-                ui.label(title_text(ui, tr!("Ajustes", "Settings"), 17.0));
+                dialog_title(ui, tr!("Ajustes", "Settings"));
                 ui.add_space(10.0);
                 // Fixed body size: a modal has unbounded height, so nothing may grow to fill it. What
                 // does not fit (second hotkeys, a small window) scrolls.
-                let body = (ctx.content_rect().height() - 170.0).clamp(200.0, 424.0);
+                let body = (ctx.content_rect().height() - 170.0).clamp(200.0, 468.0);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 16.0;
                     ui.allocate_ui_with_layout(vec2(144.0, body), Layout::top_down(Align::Min), |ui| {
@@ -3031,7 +3248,11 @@ impl App {
                             (SettingsPage::Audio, Icon::Speaker, tr!("Audio", "Audio")),
                             (SettingsPage::Hotkeys, Icon::Keyboard, tr!("Atajos", "Hotkeys")),
                         ] {
-                            if page_button(ui, icon, name, dialog.page == page).clicked() {
+                            let button = page_button(ui, icon, name, dialog.page == page);
+                            if read && dialog.page == page {
+                                button.request_focus();
+                            }
+                            if button.clicked() {
                                 // A hotkey wait only makes sense on its own page.
                                 (dialog.page, dialog.capturing) = (page, None);
                             }
@@ -3093,11 +3314,24 @@ impl App {
     }
 
     /// Closing the window while recording asks first, however it was closed (its button, Exit, the
-    /// tray). Signing out or shutting down does not come through here.
+    /// tray). With Close to the system tray on, its close button only hides it there. Signing out
+    /// or shutting down does not come through here.
     fn ask_before_exit(&mut self, ctx: &egui::Context) {
         // It may have stopped while the dialog was open: there is nothing left to ask.
-        self.exit_dialog &= self.is_recording();
-        if self.is_recording() && !self.exit_confirmed && ctx.input(|i| i.viewport().close_requested()) {
+        if self.exit_dialog && !self.is_recording() {
+            self.exit_dialog = false;
+            self.quitting = false;
+        }
+        if !ctx.input(|i| i.viewport().close_requested()) || self.exit_confirmed {
+            return;
+        }
+        // Hidden, it keeps recording (and its hotkeys and tray icon work) until Exit is picked.
+        if closes_to_tray(self.config.close_to_tray, self.tray.is_some(), self.quitting, self.exit_confirmed) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.hide_to_tray(ctx);
+            return;
+        }
+        if self.is_recording() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.exit_dialog = true;
             // Minimized or in the tray, the question would not be seen.
@@ -3105,49 +3339,163 @@ impl App {
         }
     }
 
+    /// Sends the window to the tray as its close button does: kept minimized and out of the
+    /// taskbar, the tray icon brings it back (see `poll`).
+    fn hide_to_tray(&mut self, ctx: &egui::Context) {
+        self.closed_to_tray = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+    }
+
     fn exit_dialog(&mut self, ctx: &egui::Context) {
         if !self.exit_dialog {
             return;
         }
+        let read = opens_for_a_screen_reader(ctx, "exit");
         let response = egui::Modal::new(egui::Id::unique("exit"))
             .frame(dialog_frame())
             .show(ctx, |ui| {
                 ui.set_max_width(MAX_DIALOG_WIDTH);
-                ui.label(title_text(ui, tr!("¿Salir mientras se graba?", "Exit while recording?"), 17.0));
+                dialog_title(ui, tr!("¿Salir mientras se graba?", "Exit while recording?"));
                 ui.add_space(8.0);
                 ui.label(tr!("La grabación se detendrá y se guardará.", "The recording will be stopped and saved."));
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     if ui.add(Button::new(tr!("Salir", "Exit")).min_size(vec2(92.0, 30.0))).clicked() {
                         self.exit_confirmed = true;
+                        self.quitting = true;
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     let stay = Button::new(RichText::new(tr!("Seguir grabando", "Keep Recording")).color(Color32::WHITE)).fill(PRIMARY);
-                    if ui.add(stay.min_size(vec2(92.0, 30.0))).clicked() {
+                    let stay = ui.add(stay.min_size(vec2(92.0, 30.0)));
+                    if read {
+                        stay.request_focus();
+                    }
+                    if stay.clicked() {
                         ui.close();
                     }
                 });
             });
         if response.should_close() {
             self.exit_dialog = false;
+            // Kept recording: the close button goes back to hiding the window in the tray.
+            self.quitting = false;
         }
     }
 
-    /// Waits for the settings dialog to close: OK there would save its older copy of the config.
+    /// What is captured, for the diagnostics.
+    fn source_kind(&self) -> &'static str {
+        match self.selected {
+            _ if self.config.camera_only() => "camera",
+            Some(SourceId::Monitor(_)) => "display",
+            Some(SourceId::Window(_)) => "window",
+            #[cfg(target_os = "linux")]
+            Some(SourceId::Portal) => "screen or window from the desktop's dialog",
+            None => "none",
+        }
+    }
+
+    /// How a recording or the replay buffer is going; its encoder is no longer in `shared` once the
+    /// capture has stopped.
+    fn session_report(&self, shared: &crate::platform::capture::Shared, encoder: Option<&Encoder>) -> SessionReport {
+        let sizes = *shared.sizes.lock().unwrap();
+        SessionReport {
+            source: self.source_kind(),
+            ended: None,
+            by_itself: false,
+            sizes,
+            fps: sizes.map_or(self.config.fps, |(_, output)| crate::config::fitting_fps(self.config.fps, output)),
+            encoder: encoder.map(|e| {
+                let (encoded, dropped) = e.stats();
+                (e.name().to_owned(), encoded, dropped)
+            }),
+            captured: shared.frames.load(Ordering::Relaxed),
+        }
+    }
+
+    fn open_diagnostics(&mut self, ctx: &egui::Context) {
+        let now = self.active_session().map(|session| {
+            let encoder = session.shared.encoder.lock().unwrap();
+            self.session_report(&session.shared, encoder.as_ref())
+        });
+        let text = crate::report::diagnostics(&Facts {
+            config: &self.config,
+            source: self.source_kind(),
+            source_size: self.active_session().or(self.preview.as_ref()).and_then(Session::source_size),
+            renderer: self.renderer.as_deref(),
+            scale: ctx.input(|i| i.viewport().native_pixels_per_point),
+            session: now.as_ref().or(self.last_session.as_ref()),
+            errors: &self.errors,
+        });
+        self.diagnostics = Some(DiagnosticsDialog { text, copied: false, opened: Instant::now() });
+    }
+
+    fn diagnostics_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &mut self.diagnostics else { return };
+        let field = egui::Id::unique("diagnostics text");
+        let read = opens_for_a_screen_reader(ctx, "diagnostics");
+        let response = egui::Modal::new(egui::Id::unique("diagnostics"))
+            .frame(dialog_frame())
+            .show(ctx, |ui| {
+                ui.set_width(MAX_DIALOG_WIDTH);
+                dialog_title(ui, tr!("Diagnóstico", "Diagnostics"));
+                ui.add_space(8.0);
+                ui.label(tr!(
+                    "Cópialo en tu informe de error. Tinycorder no lo guarda ni lo envía. Léelo antes y borra lo que no quieras compartir.",
+                    "Copy this into your bug report. Tinycorder does not save or send it. Read it first, and delete what you do not want to share."
+                ));
+                ui.add_space(8.0);
+                let height = (ctx.content_rect().height() - 260.0).clamp(120.0, 340.0);
+                egui::ScrollArea::vertical().id_salt(dialog.opened).max_height(height).show(ui, |ui| {
+                    let text = egui::TextEdit::multiline(&mut dialog.text).id(field).font(FontId::proportional(12.0)).desired_width(f32::INFINITY);
+                    if called(ui.add(text), || tr!("Diagnóstico", "Diagnostics").to_owned(), "").changed() {
+                        dialog.copied = false;
+                    }
+                });
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    let close = ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0)));
+                    if read {
+                        close.request_focus();
+                    }
+                    if close.clicked() {
+                        ui.close();
+                    }
+                    let text = if dialog.copied { tr!("Copiado", "Copied") } else { tr!("Copiar", "Copy") };
+                    let copy = Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY);
+                    let copy = ui.add(copy.min_size(vec2(92.0, 30.0)));
+                    if dialog.copied {
+                        announced(&copy);
+                    }
+                    if copy.clicked() {
+                        ui.ctx().copy_text(dialog.text.clone());
+                        dialog.copied = true;
+                    }
+                });
+            });
+        if response.should_close() {
+            self.diagnostics = None;
+            // What Ctrl+Z would bring back, with what the user deleted.
+            ctx.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(field));
+        }
+    }
+
+    /// Waits for the settings dialog to close: OK there would save its older copy of the config. And
+    /// for the diagnostics, which may be being edited.
     fn update_dialog(&mut self, ctx: &egui::Context) {
-        let Some(release) = self.update.as_ref().filter(|_| self.update_dialog && self.settings.is_none()) else { return };
+        let Some(release) = self.update.as_ref().filter(|_| self.update_dialog && self.settings.is_none() && self.diagnostics.is_none()) else { return };
         // An installed copy can update itself; a portable one, or after a failure, gets the website.
         let installer = release.installer.as_ref();
         let downloading = matches!(self.updating, Updating::Downloading(_));
         let busy = self.is_session_active();
         let mut skip = false;
         let mut start = None;
+        let read = opens_for_a_screen_reader(ctx, "update");
         let response = egui::Modal::new(egui::Id::unique("update"))
             .frame(dialog_frame())
             .show(ctx, |ui| {
                 // Long texts (an error from Windows) wrap instead of widening the dialog.
                 ui.set_max_width(MAX_DIALOG_WIDTH);
-                ui.label(title_text(ui, tr!("Nueva versión disponible", "New version available"), 17.0));
+                dialog_title(ui, tr!("Nueva versión disponible", "New version available"));
                 ui.add_space(8.0);
                 ui.label(tr!(
                     "Ya está disponible Tinycorder {}. Tienes la {}.",
@@ -3158,7 +3506,7 @@ impl App {
                 match &self.updating {
                     Updating::Failed(e) => {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(e).color(ERROR_TEXT));
+                        announced(&ui.label(RichText::new(e).color(ERROR_TEXT)));
                     }
                     _ if installer.is_some() => {
                         ui.add_space(6.0);
@@ -3174,7 +3522,11 @@ impl App {
                             skip = true;
                             ui.close();
                         }
-                        if ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0))).clicked() {
+                        let close = ui.add(Button::new(tr!("Cerrar", "Close")).min_size(vec2(92.0, 30.0)));
+                        if read {
+                            close.request_focus();
+                        }
+                        if close.clicked() {
                             ui.close();
                         }
                     });
@@ -3188,6 +3540,9 @@ impl App {
                                     "Detén la grabación y el búfer de repetición primero.",
                                     "Stop the recording and the replay buffer first."
                                 ));
+                            }
+                            if downloading {
+                                announced(&response);
                             }
                             if response.clicked() {
                                 start = Some(installer.clone());
@@ -3232,6 +3587,17 @@ impl App {
     }
 }
 
+/// The graphics card and driver that draw the window, for the diagnostics. Read as the app is made,
+/// when the window's OpenGL context is sure to be current.
+fn renderer(cc: &eframe::CreationContext<'_>) -> Option<String> {
+    use eframe::glow::{HasContext, RENDERER, VERSION};
+    let gl = cc.gl.as_ref()?;
+    let [card, version] = [RENDERER, VERSION].map(|name| unsafe { gl.get_parameter_string(name) });
+    // OpenGL ES says so itself.
+    let api = if version.starts_with("OpenGL") { "" } else { "OpenGL " };
+    Some(format!("{card}, {api}{version}"))
+}
+
 /// Opens a web page in the default browser.
 fn open_url(url: &str) {
     crate::platform::sys::open_url(url);
@@ -3249,7 +3615,7 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
     match page {
         SettingsPage::General => {
             card(ui, tr!("General", "General"), |ui| {
-                setting(ui, tr!("Idioma", "Language"), "", |ui| {
+                setting(ui, tr!("Idioma", "Language"), "", |ui, row| {
                     let options: Vec<_> = std::iter::once(None).chain(Language::ALL.map(Some)).collect();
                     // Japanese and Chinese names are boxes unless a font for them is loaded.
                     let body = egui::TextStyle::Body.resolve(ui.style());
@@ -3260,11 +3626,12 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         None => tr!("Automático (idioma del sistema)", "Automatic (system language)").to_owned(),
                         Some(l) => names[Language::ALL.iter().position(|&a| a == l).unwrap_or_default()].to_owned(),
                     };
-                    combo(ui, "language", &mut c.language, &options, name, 250.0);
+                    combo(ui, "language", row, &mut c.language, &options, name, 250.0);
                 });
                 // The taskbar button can be taken away only there.
                 if cfg!(windows) {
                     setting_switch(ui, tr!("Minimizar a la bandeja del sistema", "Minimize to the system tray"), "", &mut c.minimize_to_tray);
+                    setting_switch(ui, tr!("Cerrar a la bandeja del sistema", "Close to the system tray"), "", &mut c.close_to_tray);
                 }
                 setting_switch(ui, tr!("Mostrar notificaciones", "Show notifications"), "", &mut c.notifications);
                 // Not on Linux: the Flatpak has no network access.
@@ -3282,15 +3649,15 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     setting_switch(ui, tr!("Ocultar Tinycorder de la captura de pantalla", "Hide Tinycorder from screen capture"), "", &mut c.hide_from_capture);
                 }
                 let cost = tr!("Más FPS gastan más CPU. La grabación no cambia.", "More FPS use more CPU. The recording does not change.");
-                setting(ui, tr!("FPS de la vista previa", "Preview FPS"), cost, |ui| {
-                    combo(ui, "preview_fps", &mut c.preview_fps, &[5, 10, 15, 30], |f| f.to_string(), 90.0);
+                setting(ui, tr!("FPS de la vista previa", "Preview FPS"), cost, |ui, row| {
+                    combo(ui, "preview_fps", row, &mut c.preview_fps, &[5, 10, 15, 30], |f| f.to_string(), 90.0);
                 });
             });
         }
         SettingsPage::Recording => {
             let rate = source.map(|source| Rate::new(c, source));
             card(ui, tr!("Grabación", "Recording"), |ui| {
-                setting(ui, tr!("Ruta de grabación", "Recording Path"), "", |ui| {
+                setting(ui, tr!("Ruta de grabación", "Recording Path"), "", |ui, row| {
                     let shown = crate::platform::sys::display_path(&c.output_dir);
                     let mut path = shown.display().to_string();
                     // A folder granted through the folder picker (in the Linux sandbox) shows
@@ -3302,26 +3669,26 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         c.output_dir = dir;
                     }
                     let field = egui::TextEdit::singleline(&mut path).desired_width(fit(ui, 230.0, 100.0)).margin(Margin::symmetric(8, 5)).interactive(editable);
-                    if ui.add(field).on_hover_text(shown.display().to_string()).changed() {
+                    if row.names(ui.add(field).on_hover_text(shown.display().to_string())).changed() {
                         c.output_dir = PathBuf::from(path);
                     }
                 });
-                setting(ui, tr!("Resolución", "Resolution"), "", |ui| {
-                    combo(ui, "res", &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 90.0);
+                setting(ui, tr!("Resolución", "Resolution"), "", |ui, row| {
+                    combo(ui, "res", row, &mut c.resolution, &Resolution::ALL, |r| r.label().into(), 90.0);
                 });
-                setting(ui, "FPS", "", |ui| {
-                    combo(ui, "fps", &mut c.fps, &[30, 60, 120], |f| f.to_string(), 90.0);
+                setting(ui, "FPS", "", |ui, row| {
+                    combo(ui, "fps", row, &mut c.fps, &[30, 60, 120], |f| f.to_string(), 90.0);
                 });
                 let size = tr!("Lo que ocupa cada minuto si se mueve mucho", "What each minute takes with a lot of motion");
-                setting(ui, tr!("Calidad", "Quality"), if rate.is_some() { size } else { "" }, |ui| {
+                setting(ui, tr!("Calidad", "Quality"), if rate.is_some() { size } else { "" }, |ui, row| {
                     let label = |q: Quality| match &rate {
                         Some(rate) => format!("{}  ·  {}/min", q.label(), size_text(rate.bytes(q, 60))),
                         None => q.label().to_owned(),
                     };
-                    combo(ui, "quality", &mut c.quality, &Quality::ALL, label, 210.0);
+                    combo(ui, "quality", row, &mut c.quality, &Quality::ALL, label, 210.0);
                 });
-                setting(ui, tr!("Formato de grabación", "Recording Format"), tr!("H.264 por hardware (por software si la GPU no tiene)", "Hardware H.264 (software if the GPU has none)"), |ui| {
-                    ui.label(RichText::new("MP4").color(TEXT_SOFT));
+                setting(ui, tr!("Formato de grabación", "Recording Format"), tr!("H.264 por hardware (por software si la GPU no tiene)", "Hardware H.264 (software if the GPU has none)"), |ui, row| {
+                    describe(&ui.label(RichText::new("MP4").color(TEXT_SOFT)), row.hint);
                 });
                 let tracks = tr!("Cada fuente en su pista, además de la mezcla", "Each source on its own track, plus the mix");
                 setting_switch(ui, tr!("Pistas de audio separadas", "Separate Audio Tracks"), tracks, &mut c.separate_audio_tracks).on_hover_text(tr!(
@@ -3331,15 +3698,16 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
             });
             card(ui, tr!("Búfer de repetición", "Replay Buffer"), |ui| {
                 let memory = rate.map(|rate| tr!("Usa hasta unos {} de memoria", "Uses up to about {} of memory", size_text(rate.bytes(c.quality, c.replay_seconds.into()))));
-                setting(ui, tr!("Tiempo máximo de repetición", "Maximum Replay Time"), &memory.unwrap_or_default(), |ui| {
+                let name = tr!("Tiempo máximo de repetición", "Maximum Replay Time");
+                setting(ui, name, &memory.unwrap_or_default(), |ui, row| {
                     // Right to left: a click on either end steps it, and it can also be typed or dragged.
                     ui.spacing_mut().item_spacing.x = 4.0;
                     let range = 5..=600;
-                    if ui.add(Button::new("+").min_size(vec2(28.0, 28.0))).clicked() {
+                    if called(ui.add(Button::new("+").min_size(vec2(28.0, 28.0))), || format!("{name}: +5 s"), "").clicked() {
                         c.replay_seconds = (c.replay_seconds / 5 * 5 + 5).min(*range.end());
                     }
-                    ui.add_sized([70.0, 28.0], egui::DragValue::new(&mut c.replay_seconds).range(range.clone()).suffix(" s"));
-                    if ui.add(Button::new("−").min_size(vec2(28.0, 28.0))).clicked() {
+                    row.names(ui.add_sized([70.0, 28.0], egui::DragValue::new(&mut c.replay_seconds).range(range.clone()).suffix(" s")));
+                    if called(ui.add(Button::new("−").min_size(vec2(28.0, 28.0))), || format!("{name}: −5 s"), "").clicked() {
                         c.replay_seconds = (c.replay_seconds.div_ceil(5) * 5).saturating_sub(5).max(*range.start());
                     }
                 });
@@ -3347,8 +3715,8 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
         }
         SettingsPage::Audio => {
             card(ui, tr!("Dispositivos de audio", "Audio Devices"), |ui| {
-                setting(ui, tr!("Audio del escritorio", "Desktop Audio"), "", |ui| device_combo(ui, "sysdev", &mut c.system_audio, &mut c.system_device, system));
-                setting(ui, microphone(), "", |ui| device_combo(ui, "micdev", &mut c.mic, &mut c.mic_device, mic));
+                setting(ui, tr!("Audio del escritorio", "Desktop Audio"), "", |ui, row| device_combo(ui, "sysdev", row, &mut c.system_audio, &mut c.system_device, system));
+                setting(ui, microphone(), "", |ui, row| device_combo(ui, "micdev", row, &mut c.mic, &mut c.mic_device, mic));
                 setting_switch(ui, tr!("Supresión de ruido del micrófono (RNNoise)", "Microphone noise suppression (RNNoise)"), "", &mut c.mic_denoise);
             });
         }
@@ -3371,9 +3739,9 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                     let more = i + HOTKEY_ACTIONS;
                     let shown = second.is_some() || *capturing == Some(more);
                     let mut add = false;
-                    setting(ui, name, "", |ui| {
+                    setting(ui, name, "", |ui, _| {
                         let now_set;
-                        (now_set, add) = hotkey_field(ui, i, first, capturing, alone, first.is_some() && !shown);
+                        (now_set, add) = hotkey_field(ui, i, name, first, capturing, alone, first.is_some() && !shown);
                         if now_set {
                             set = Some(i);
                         }
@@ -3382,8 +3750,8 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
                         wait_for_key(ui, capturing, more);
                     }
                     if shown || add {
-                        setting(ui, "", "", |ui| {
-                            if hotkey_field(ui, more, second, capturing, alone, false).0 {
+                        setting(ui, "", "", |ui, _| {
+                            if hotkey_field(ui, more, name, second, capturing, alone, false).0 {
                                 set = Some(more);
                             }
                         });
@@ -3415,8 +3783,16 @@ fn settings_page(ui: &mut egui::Ui, dialog: &mut SettingsDialog, system: &[Devic
 /// less memory). A preview wider than this is not asked for.
 const MAX_TEXTURE_SIDE: usize = 4096;
 
+/// Whether the window's close button hides the window in the tray instead of closing it: Close to
+/// the system tray is on, there is a tray icon to come back from, and Exit was not picked (File ›
+/// Exit, the tray's Exit, an update, or the exit dialog's Exit). Only Windows has the setting.
+fn closes_to_tray(close_to_tray: bool, has_tray: bool, quitting: bool, exit_confirmed: bool) -> bool {
+    cfg!(windows) && close_to_tray && has_tray && !quitting && !exit_confirmed
+}
+
 impl eframe::App for App {
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        drop_requests_out_of_reach(ctx, &mut raw_input.events);
         raw_input.max_texture_side = Some(raw_input.max_texture_side.map_or(MAX_TEXTURE_SIDE, |side| side.min(MAX_TEXTURE_SIDE)));
     }
 
@@ -3503,6 +3879,7 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(GREY8).inner_margin(Margin::same(6)))
             .show(ui, |ui| self.preview_area(ui));
         self.settings_dialog(&ctx, frame);
+        self.diagnostics_dialog(&ctx);
         self.update_dialog(&ctx);
         self.exit_dialog(&ctx);
         // The meters were just updated: a sound that woke the window keeps it drawing.
@@ -3532,7 +3909,7 @@ impl eframe::App for App {
 }
 
 /// "01:02:03".
-fn clock(time: Duration) -> String {
+pub fn clock(time: Duration) -> String {
     let secs = time.as_secs();
     format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
@@ -3694,13 +4071,8 @@ fn preview_interval(fps: u32) -> Duration {
     Duration::from_secs(1) / fps.max(1)
 }
 
-/// A file in `dir` named after the current time (after `prefix`): never one that exists or was
-/// named before this run, since two saves can come in the same second and files are written
-/// in the background.
-fn new_output(dir: &Path, prefix: Option<&str>, ext: &str, named: &mut HashSet<PathBuf>) -> PathBuf {
-    let time = time_stamp(crate::platform::sys::local_time());
-    let stem = prefix.map_or_else(|| time.clone(), |p| format!("{p} {time}"));
-    unused_name(dir, &stem, ext, named)
+fn waiting_for_the_folder() -> &'static str {
+    tr!("Esperando a que responda la carpeta de grabaciones…", "Waiting for the recordings folder to answer…")
 }
 
 /// A local time (year, month, day, hour, minute, second) as file names show it:
@@ -3709,14 +4081,15 @@ fn time_stamp([year, month, day, hour, minute, second]: [u32; 6]) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}-{minute:02}-{second:02}")
 }
 
-/// `dir/stem.ext`, or `dir/stem (2).ext` and so on if that is taken.
-fn unused_name(dir: &Path, stem: &str, ext: &str, named: &mut HashSet<PathBuf>) -> PathBuf {
-    let path = (1..)
+/// `dir/stem.ext`, or `dir/stem (2).ext` and so on if that is taken: never one that exists or was
+/// named before this run, since two saves can come in the same second and files are written
+/// in the background.
+fn unused_name(dir: &Path, stem: &str, ext: &str, named: &Mutex<HashSet<PathBuf>>) -> PathBuf {
+    (1..)
         .map(|n| dir.join(if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") }))
-        .find(|p| !named.contains(p) && !p.exists())
-        .expect("an unused name");
-    named.insert(path.clone());
-    path
+        // Not locked while the drive is asked: another save, in another folder, need not wait for it.
+        .find(|p| !named.lock().unwrap().contains(p) && !p.exists() && named.lock().unwrap().insert(p.clone()))
+        .expect("an unused name")
 }
 
 /// A typed recording path that is empty or relative would put recordings wherever Tinycorder was
@@ -3737,8 +4110,9 @@ const VOLUME_HANDLE_RADIUS: f32 = 7.0;
 /// a mark at 100 %. Drawn here rather than with egui's slider, which jumps to any click: this one
 /// moves only when dragged by its handle, so a stray click changes nothing, and a double click
 /// goes back to 100 %. Only the handle lights up, under the pointer or dragged; the cursor stays
-/// the same. With focus (Tab) the arrow keys step it. Whether it changed.
-fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -> bool {
+/// the same. With focus (Tab) the arrow keys step it, and a screen reader, which calls it `name`,
+/// can step or set it in percent. Whether it changed.
+fn volume_slider(ui: &mut egui::Ui, name: &str, volume: &mut f32, muted: bool, width: f32) -> bool {
     const STEP: f32 = 0.05;
     let old = *volume;
     let (rect, mut response) = ui.allocate_exact_size(vec2(width, ui.spacing().interact_size.y), egui::Sense::click_and_drag());
@@ -3762,20 +4136,50 @@ fn volume_slider(ui: &mut egui::Ui, volume: &mut f32, muted: bool, width: f32) -
     if response.double_clicked() {
         *volume = 1.0;
     }
+    let (mut steps, percent) = ui.input(|i| {
+        use egui::accesskit::{Action, ActionData};
+        let steps = i.num_accesskit_action_requests(response.id, Action::Increment) as f32 - i.num_accesskit_action_requests(response.id, Action::Decrement) as f32;
+        let percent = i.accesskit_action_requests(response.id, Action::SetValue).filter_map(|request| match &request.data {
+            Some(ActionData::NumericValue(percent)) => Some(*percent as f32),
+            Some(ActionData::Value(text)) => text.trim_end_matches([' ', '%']).trim().parse().ok(),
+            _ => None,
+        });
+        (steps, percent.filter(|percent: &f32| percent.is_finite()).last())
+    });
+    if let Some(percent) = percent {
+        *volume = (percent / 100.0).clamp(0.0, MAX_VOLUME);
+    }
     if response.has_focus() {
         // The arrows step the volume instead of moving the focus.
         let filter = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
         ui.memory_mut(|m| m.set_focus_lock_filter(response.id, filter));
-        let steps = ui.input(|i| i.num_presses(egui::Key::ArrowRight) as f32 - i.num_presses(egui::Key::ArrowLeft) as f32);
-        if steps != 0.0 {
-            // On whole steps, so that 100 % stays exactly 100 %.
-            *volume = ((*volume / STEP).round() + steps).clamp(0.0, MAX_VOLUME / STEP) * STEP;
-        }
+        steps += ui.input(|i| i.num_presses(egui::Key::ArrowRight) as f32 - i.num_presses(egui::Key::ArrowLeft) as f32);
+    }
+    if steps != 0.0 {
+        // On whole steps, so that 100 % stays exactly 100 %.
+        *volume = ((*volume / STEP).round() + steps).clamp(0.0, MAX_VOLUME / STEP) * STEP;
     }
     if *volume != old {
         response.mark_changed();
     }
-    response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(*volume), ""));
+    let percent = f64::from(*volume * 100.0).round();
+    response.widget_info(|| egui::WidgetInfo::slider(true, percent, name));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        use egui::accesskit::Action;
+        node.set_value(format!("{percent} %"));
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(f64::from(MAX_VOLUME * 100.0));
+        node.set_numeric_value_step(f64::from(STEP * 100.0));
+        node.add_action(Action::SetValue);
+        // A click by itself does nothing here.
+        node.remove_action(Action::Click);
+        if *volume < MAX_VOLUME {
+            node.add_action(Action::Increment);
+        }
+        if *volume > 0.0 {
+            node.add_action(Action::Decrement);
+        }
+    });
 
     let x = handle_x(*volume);
     let on_handle = response.hover_pos().is_some_and(|p| (p.x - x).abs() <= radius + 2.0);
@@ -3978,6 +4382,7 @@ fn dock(ui: &mut egui::Ui, title: &str, size: Vec2, app: &mut App, beside: impl 
 fn list_row(ui: &mut egui::Ui, icon: Icon, name: &str, below: &str, fill: Color32, menu: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, menu, name));
+    describe(&response, below);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let painter = ui.painter();
     painter.rect_filled(rect, CORNER, if menu && (open || response.hovered()) { fill.lerp_to_gamma(PRIMARY_LIGHT, 0.25) } else { fill });
@@ -4014,7 +4419,87 @@ fn icon_menu(ui: &mut egui::Ui, icon: Icon, text: &str, content: impl FnOnce(&mu
 /// A text that does something when clicked, such as a link: it shows the pointing hand, as links
 /// do, not the I-beam of a text that can be selected.
 fn clickable_text(ui: &mut egui::Ui, label: egui::Label) -> egui::Response {
-    ui.add(label.selectable(false).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand)
+    let response = ui.add(label.selectable(false).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+    // A link to a screen reader too, which reads a link's name, not its value as a text's.
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(egui::Role::Link);
+        if let Some(text) = node.value().map(str::to_owned) {
+            node.set_label(text);
+            node.clear_value();
+        }
+    });
+    response
+}
+
+/// Has a screen reader say this text when it appears or changes, wherever the focus is.
+fn announced(text: &egui::Response) {
+    text.ctx.accesskit_node_builder(text.id, |node| node.set_live(egui::accesskit::Live::Polite));
+}
+
+/// Gives a screen reader `hint` to say after the name of a control, instead of its tooltip.
+fn describe(control: &egui::Response, hint: &str) {
+    control.ctx.accesskit_node_builder(control.id, |node| if hint.is_empty() { node.clear_description() } else { node.set_description(hint) });
+}
+
+/// Has a screen reader call a button `name`, for one whose drawing or text does not say enough, with
+/// `hint` after it. Its tooltip goes first: it would say the name twice.
+fn called(button: egui::Response, name: impl FnOnce() -> String, hint: &str) -> egui::Response {
+    button.ctx.accesskit_node_builder(button.id, |node| node.set_label(name()));
+    describe(&button, hint);
+    button
+}
+
+/// The name of a `setting`, for its control: both are only drawn there, so a screen reader is told.
+#[derive(Clone, Copy)]
+struct RowName<'a> {
+    id: egui::Id,
+    hint: &'a str,
+}
+
+impl RowName<'_> {
+    /// Calls `control` as the row is called, with the row's hint.
+    fn names(self, control: egui::Response) -> egui::Response {
+        describe(&control, self.hint);
+        control.labelled_by(self.id)
+    }
+}
+
+/// Whether something reads the window: a screen reader, or another program that asks the system
+/// what it shows.
+fn read_aloud(ctx: &egui::Context) -> bool {
+    ctx.has_accesskit_node(egui::accesskit_root_id())
+}
+
+/// Whether the dialog `id` opens now and is read aloud: a screen reader says nothing of it until the
+/// focus is in it. Otherwise the focus stays out, as a control would light up for nothing.
+fn opens_for_a_screen_reader(ctx: &egui::Context, id: &str) -> bool {
+    let layer = egui::Modal::default_area(egui::Id::unique(id)).layer();
+    read_aloud(ctx) && !ctx.memory(|m| m.areas().visible_last_frame(&layer))
+}
+
+/// Drops what a screen reader asks of the controls behind a dialog and of the disabled ones, which the
+/// mouse and the keyboard cannot use either: egui lets it through, and it could stop a recording that
+/// Exit asks about, or change a setting that is locked while recording. A disabled one can still be
+/// scrolled to, to be read.
+fn drop_requests_out_of_reach(ctx: &egui::Context, events: &mut Vec<egui::Event>) {
+    events.retain(|event| {
+        let egui::Event::AccessKitActionRequest(request) = event else { return true };
+        let target = ctx.viewport(|v| {
+            let mut widgets = v.prev_pass.widgets.layers().flat_map(|(_, widgets)| widgets);
+            widgets.find(|w| w.id.accesskit_id() == request.target_node).map(|w| (w.layer_id, w.enabled))
+        });
+        target.is_none_or(|(layer, enabled)| {
+            (enabled || request.action == egui::accesskit::Action::ScrollIntoView) && ctx.memory(|m| m.is_above_modal_layer(layer))
+        })
+    });
+}
+
+/// The title at the top of a dialog, which a screen reader calls the dialog by.
+fn dialog_title(ui: &mut egui::Ui, text: &str) {
+    let title = ui.label(title_text(ui, text, 17.0));
+    if let Some(dialog) = ui.stack().iter().find(|ui| ui.kind() == Some(egui::UiKind::Modal)) {
+        ui.ctx().accesskit_node_builder(dialog.unique_id, |node| node.push_labelled_by(title.id.accesskit_id()));
+    }
 }
 
 /// The frame of the window's dialogs.
@@ -4065,17 +4550,20 @@ fn row_line(ui: &egui::Ui) {
 
 /// A row of a `card`: `control` at its right, laid out from there, and `name` in the room left, with
 /// `hint` below. A row without a name goes on with the one above.
-fn setting(ui: &mut egui::Ui, name: &str, hint: &str, control: impl FnOnce(&mut egui::Ui)) {
+fn setting(ui: &mut egui::Ui, name: &str, hint: &str, control: impl FnOnce(&mut egui::Ui, RowName)) {
     if !name.is_empty() {
         row_line(ui);
     }
     let size = vec2(ui.available_width(), if name.is_empty() { 34.0 } else { row_height(hint) });
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (rect, row) = ui.allocate_exact_size(size, Sense::hover());
+    if !name.is_empty() {
+        row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+    }
     let inner = rect.shrink2(vec2(ROW_MARGIN, 0.0));
     let place = egui::UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(if name.is_empty() { Align::Min } else { Align::Center }));
     let mut place = ui.new_child(place);
     place.spacing_mut().item_spacing.x = 8.0;
-    control(&mut place);
+    control(&mut place, RowName { id: row.id, hint });
     row_text(ui, inner.left_center(), place.min_rect().left() - 12.0 - inner.left(), name, hint);
 }
 
@@ -4089,6 +4577,7 @@ fn setting_switch(ui: &mut egui::Ui, name: &str, hint: &str, on: &mut bool) -> e
     }
     let enabled = ui.is_enabled();
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, enabled, *on, name));
+    describe(&response, hint);
     let inner = rect.shrink2(vec2(ROW_MARGIN, 0.0));
     let switch = Rect::from_center_size(pos2(inner.right() - SWITCH.x / 2.0, rect.center().y), SWITCH);
     if response.hovered() {
@@ -4529,16 +5018,18 @@ fn mute_button(ui: &mut egui::Ui, muted: bool) -> egui::Response {
 fn combo<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id: &str,
+    row: RowName,
     value: &mut T,
     options: &[T],
     label: impl Fn(T) -> String,
     width: f32,
 ) {
-    ComboBox::from_id_salt(id).width(fit(ui, width, 0.0)).selected_text(label(*value)).show_ui(ui, |ui| {
+    let combo = ComboBox::from_id_salt(id).width(fit(ui, width, 0.0)).selected_text(label(*value)).show_ui(ui, |ui| {
         for &option in options {
             ui.selectable_value(value, option, label(option));
         }
     });
+    row.names(combo.response);
 }
 
 /// `wanted` wide, or less when the row has no room for it and for `then` after it: a long label
@@ -4549,7 +5040,7 @@ fn fit(ui: &egui::Ui, wanted: f32, then: f32) -> f32 {
 }
 
 /// Device picker: "(Por defecto)", "Deshabilitado" or a specific device.
-fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Option<String>, devices: &[Device]) {
+fn device_combo(ui: &mut egui::Ui, id: &str, row: RowName, enabled: &mut bool, device: &mut Option<String>, devices: &[Device]) {
     let default = tr!("(Por defecto)", "Default");
     let disabled = tr!("Deshabilitado", "Disabled");
     let current = if !*enabled {
@@ -4560,7 +5051,7 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
             .and_then(|id| devices.iter().find(|d| &d.id == id))
             .map_or(default.to_owned(), |d| d.name.clone())
     };
-    ComboBox::from_id_salt(id).width(fit(ui, 270.0, 0.0)).truncate().selected_text(current).show_ui(ui, |ui| {
+    let combo = ComboBox::from_id_salt(id).width(fit(ui, 270.0, 0.0)).truncate().selected_text(current).show_ui(ui, |ui| {
         if ui.selectable_label(*enabled && device.is_none(), default).clicked() {
             (*enabled, *device) = (true, None);
         }
@@ -4574,6 +5065,7 @@ fn device_combo(ui: &mut egui::Ui, id: &str, enabled: &mut bool, device: &mut Op
             }
         }
     });
+    row.names(combo.response);
 }
 
 /// The font in the program, for what the system's do not have. Not egui's own set: its font for
@@ -4676,8 +5168,8 @@ fn hotkey_hint(first: &Option<String>, second: &Option<String>) -> String {
 /// `add` shows a + that asks for a second combination. Whether a new combination was just set,
 /// and whether + was clicked.
 /// `alone`: a key that can be a hotkey by itself (Ctrl, Alt, Shift, Caps Lock), pressed and let go
-/// alone, is taken too (push-to-talk).
-fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool, add: bool) -> (bool, bool) {
+/// alone, is taken too (push-to-talk). `name`: what it does, for a screen reader.
+fn hotkey_field(ui: &mut egui::Ui, row: usize, name: &str, slot: &mut Option<String>, capturing: &mut Option<usize>, alone: bool, add: bool) -> (bool, bool) {
     let mut set = false;
     let mut added = false;
     // Right to left: the field in the same place in every row, then × and +.
@@ -4688,18 +5180,27 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
             ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
         }
         ui.spacing_mut().item_spacing.x = 4.0;
-        if key_button(ui, slot.as_deref(), waiting).clicked() {
+        let field = key_button(ui, name, slot.as_deref(), waiting);
+        if waiting && read_aloud(ui.ctx()) && ui.data(|d| d.get_temp::<KeyWait>(waited_on)).is_none_or(|wait| wait.row != row) {
+            // It begins to wait: the focus comes from the + that asked for it, to hear here what to do.
+            field.request_focus();
+        }
+        if field.clicked() {
             wait_for_key(ui, capturing, row);
         }
         let small = |text| Button::new(text).fill(Color32::TRANSPARENT).min_size(vec2(26.0, 28.0));
-        if slot.is_some() && ui.add(small("×")).on_hover_text(tr!("Quitar", "Clear")).clicked() {
+        let clear = tr!("Quitar", "Clear");
+        if let Some(keys) = slot.as_deref()
+            && called(ui.add(small("×")).on_hover_text(clear), || format!("{clear}: {name}: {keys}"), "").clicked()
+        {
             *slot = None;
             if waiting {
                 *capturing = None;
                 ui.data_mut(|d| d.remove::<KeyWait>(waited_on));
             }
         }
-        if add && ui.add(small("+")).on_hover_text(tr!("Añadir otra combinación", "Add another combination")).clicked() {
+        let another = tr!("Añadir otra combinación", "Add another combination");
+        if add && called(ui.add(small("+")).on_hover_text(another), || format!("{another}: {name}"), "").clicked() {
             added = true;
         }
         if waiting && *capturing == Some(row) {
@@ -4728,6 +5229,9 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
                 if text.is_some() {
                     *slot = text;
                     set = true;
+                } else if read_aloud(ui.ctx()) {
+                    // egui takes the focus away with Escape: a screen reader would be back at the start.
+                    field.request_focus();
                 }
                 *capturing = None;
             }
@@ -4737,9 +5241,10 @@ fn hotkey_field(ui: &mut egui::Ui, row: usize, slot: &mut Option<String>, captur
 }
 
 /// The field of a hotkey: its keys, each drawn as one, or what to do.
-fn key_button(ui: &mut egui::Ui, keys: Option<&str>, waiting: bool) -> egui::Response {
+fn key_button(ui: &mut egui::Ui, name: &str, keys: Option<&str>, waiting: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(200.0, 30.0), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, keys.unwrap_or(tr!("Asignar", "Set"))));
+    let shown = if waiting { tr!("Pulsa una combinación…", "Press a combination…") } else { keys.unwrap_or(tr!("Asignar", "Set")) };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}: {shown}")));
     let painter = ui.painter();
     painter.rect_filled(rect, CORNER, button_fill(if waiting { PRIMARY } else { CARD }, &response));
     focus_ring(painter, rect, &response);
@@ -4748,11 +5253,11 @@ fn key_button(ui: &mut egui::Ui, keys: Option<&str>, waiting: bool) -> egui::Res
         painter.galley(rect.center() - galley.size() / 2.0, galley, color);
     };
     if waiting {
-        centered(tr!("Pulsa una combinación…", "Press a combination…"), Color32::WHITE);
+        centered(shown, Color32::WHITE);
         return response;
     }
     let Some(keys) = keys else {
-        centered(tr!("Asignar", "Set"), TEXT_SOFT);
+        centered(shown, TEXT_SOFT);
         return response;
     };
     const PADDING: f32 = 7.0;
@@ -5076,7 +5581,6 @@ fn stop_message(why: &StopReason, capture_error: Option<&str>, recording: bool) 
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
 
     use super::*;
     use crate::config::Unfinished;
@@ -5151,6 +5655,10 @@ mod tests {
             region_drag: None,
             camera_drag: None,
             status: None,
+            errors: Errors::default(),
+            last_session: None,
+            renderer: None,
+            diagnostics: None,
             title: "Tinycorder".to_owned(),
             settings: None,
             cpu: CpuMeter { last: None, percent: 0.0 },
@@ -5164,10 +5672,14 @@ mod tests {
             talking: [false; 2],
             talk_bindings: Vec::new(),
             native_window: None,
+            #[cfg(windows)]
+            screen: None,
             window_place: None,
             tray: None,
             tray_commands: Arc::new(Mutex::new(Vec::new())),
             hidden: false,
+            closed_to_tray: false,
+            quitting: false,
             update: None,
             update_check: None,
             update_dialog: false,
@@ -5178,7 +5690,8 @@ mod tests {
             repairing: None,
             jobs: Vec::new(),
             folder_error: None,
-            named: HashSet::new(),
+            starting: None,
+            named: Arc::default(),
         };
         // Tests leave the clipboard of whoever runs them alone.
         app.config.copy_screenshots = false;
@@ -5295,6 +5808,30 @@ mod tests {
     }
 
     #[test]
+    fn the_keyboard_places_the_vertical_region_and_otherwise_skips_the_preview() {
+        let ctx = test_context();
+        let mut app = test_app();
+        let canvas = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 540.0));
+        let press = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        for picking in [false, true] {
+            (app.picking_region, app.picking_vertical) = (picking, picking);
+            for events in [vec![], vec![press(egui::Key::Tab)], vec![press(egui::Key::Enter)]] {
+                let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(canvas), events, ..Default::default() }, |ui| {
+                    let response = ui.allocate_rect(canvas, app.preview_sense());
+                    let painter = ui.painter().clone();
+                    if app.picking_region {
+                        app.pick_region(ui, &response, &painter, canvas, (1920, 1080));
+                    }
+                });
+                output.textures_delta.clear();
+            }
+            assert_eq!(app.config.region.is_some(), picking);
+            assert_eq!(ctx.memory(|m| m.focused()).is_some(), picking);
+        }
+        assert!(!app.picking_region, "still choosing");
+    }
+
+    #[test]
     fn exit_waits_for_the_screenshot_being_written() {
         let dir = std::env::temp_dir().join(format!("tinycorder-shot-{}", std::process::id()));
         let mut app = test_app();
@@ -5310,6 +5847,125 @@ mod tests {
         assert!(!status.error, "{}", status.text);
         assert_eq!(status.file.as_deref(), Some(png.as_path()));
         assert_eq!(decoded.unwrap().info().width, 2);
+    }
+
+    /// Polls until no recording waits for its folder and nothing is being saved.
+    fn poll_until_done(app: &mut App, ctx: &egui::Context) {
+        let until = Instant::now() + Duration::from_secs(30);
+        while app.starting.is_some() || !app.jobs.is_empty() {
+            assert!(Instant::now() < until, "still waiting");
+            thread::sleep(Duration::from_millis(5));
+            app.poll(ctx);
+        }
+    }
+
+    #[test]
+    fn the_window_does_not_wait_for_a_folder_that_does_not_answer() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tinycorder-slow-{}", std::process::id()));
+        let ctx = test_context();
+        let mut app = test_app();
+        app.config.output_dir = dir.clone();
+        // While this is held, no file gets its name, as on a drive that does not answer.
+        let named = app.named.clone();
+        let (answer, answered) = mpsc::channel::<()>();
+        let (held, is_held) = mpsc::channel();
+        let drive = thread::spawn({
+            let named = named.clone();
+            move || {
+                let _held = named.lock().unwrap();
+                held.send(()).unwrap();
+                let _ = answered.recv_timeout(Duration::from_secs(20));
+            }
+        });
+        is_held.recv().unwrap();
+        app.save_screenshot(&ctx, 2, 2, vec![255; 2 * 2 * 4]);
+        // The first time too, a hotkey or the tray says why nothing started yet.
+        for _ in 0..2 {
+            let (text, on) = app.handle_hotkey(&ctx, Action::ToggleRecording).expect("nothing said");
+            assert!(!on && text == waiting_for_the_folder(), "{text}");
+            assert!(app.status.as_ref().is_some_and(|s| !s.error && s.text == text));
+        }
+        app.poll(&ctx);
+        assert!(app.starting.is_some() && app.jobs.len() == 1, "the window waited");
+        drop(answer);
+        drive.join().unwrap();
+        poll_until_done(&mut app, &ctx);
+        let names = named.lock().unwrap().len();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, 2, "a recording and a screenshot");
+    }
+
+    #[test]
+    fn a_recording_that_waited_for_its_folder_starts_only_as_it_should() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tinycorder-late-{}", std::process::id()));
+        let ctx = test_context();
+        let mut app = test_app();
+        app.config.output_dir = dir.clone();
+        let waiting = |app: &mut App, dir: &Path| {
+            let (tx, rx) = mpsc::channel();
+            app.starting = Some(Starting { dir: dir.to_owned(), file: rx });
+            tx
+        };
+        // What the status bar says in the end. Without a source, a recording that may start says
+        // that it needs one.
+        let said = |app: &mut App| {
+            poll_until_done(app, &ctx);
+            assert!(matches!(app.rec, RecState::Idle));
+            app.status.take().filter(|s| s.error).expect("nothing said").text
+        };
+        let file = || Ok(dir.join("1.mp4"));
+
+        let answer = waiting(&mut app, &dir);
+        app.poll(&ctx);
+        assert!(app.starting.is_some(), "the folder has not answered yet");
+        answer.send(file()).unwrap();
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        let text = said(&mut app);
+        assert!(text.starts_with("No se puede usar la ruta") && text.contains("no such server"), "{text}");
+
+        // Asked for again from the tray just as the folder answers: that did not stop it, nor
+        // start another.
+        waiting(&mut app, &dir).send(file()).unwrap();
+        app.tray_commands.lock().unwrap().push(TrayCommand::ToggleRecording);
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        assert!(app.named.lock().unwrap().is_empty() && !dir.exists(), "started twice");
+
+        // A file saved at the same moment does not hide why it did not start.
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        app.spawn_job(&ctx, || saved("replay saved".into(), PathBuf::from("replay.mp4")));
+        while !app.jobs.iter().all(JoinHandle::is_finished) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(said(&mut app).contains("no such server"));
+
+        // Settings would undo what a session started now changes in the config.
+        app.open_settings();
+        waiting(&mut app, &dir).send(file()).unwrap();
+        assert!(said(&mut app).starts_with("Cierra los ajustes"));
+        waiting(&mut app, &dir).send(Err(std::io::Error::other("no such server"))).unwrap();
+        assert!(said(&mut app).contains("no such server"));
+        app.settings = None;
+
+        // Start Recording is being pressed again: let go, it would be Stop.
+        waiting(&mut app, &dir).send(file()).unwrap();
+        let pass = |app: &mut App, pressed: Option<bool>| {
+            let button = |pressed| egui::Event::PointerButton { pos: pos2(5.0, 5.0), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let events = pressed.map(button).into_iter().collect();
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.poll(ui.ctx()));
+            output.textures_delta.clear(); // No renderer in this test.
+            app.starting.is_some()
+        };
+        assert!([Some(true), None, Some(false)].map(|pressed| pass(&mut app, pressed)) == [true; 3], "started while pressed");
+        assert!(!pass(&mut app, None), "still waiting once let go");
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+
+        // Another folder was chosen meanwhile: that one is asked, and the first no longer waited for.
+        let _answer = waiting(&mut app, Path::new("elsewhere"));
+        assert!(said(&mut app).starts_with("Añade una fuente"));
+        assert!(std::fs::remove_dir(&dir).is_ok(), "the new folder was not asked");
     }
 
     #[test]
@@ -5746,9 +6402,11 @@ mod tests {
         session(&mut app);
         app.stop_replay(&ctx);
         assert!(!app.can_save_replay());
+        assert!(!app.last_session.take().unwrap().by_itself);
         // The game crashed.
         session(&mut app);
         app.stop_session(&ctx, StopReason::Ended);
+        assert!(app.last_session.take().unwrap().by_itself, "the diagnostics say so");
         assert!(!app.is_replaying() && app.can_save_replay());
         let status = app.status.take().expect("told").text;
         assert!(status.ends_with("Aún puedes guardar la repetición."), "{status}");
@@ -5782,6 +6440,11 @@ mod tests {
             app.poll(&test_context());
             let status = app.status.take().expect("a status");
             assert!(status.text.starts_with(expected) && status.file.is_some(), "{}", status.text);
+            // It is no error on the status bar, but the diagnostics have it, once and without the file.
+            app.open_diagnostics(&test_context());
+            let text = app.diagnostics.take().unwrap().text;
+            assert_eq!(text.matches("the screen was rotated\n").count(), 1, "{text}");
+            assert!(!text.contains("rec.mp4"), "{text}");
         }
     }
 
@@ -6510,7 +7173,7 @@ mod tests {
                 apply_language(&ctx, Some(language), fonts, crate::platform::sys::cjk_font);
                 let mut app = test_app();
                 // Its save button takes room from the replay buffer's name.
-                app.kept_replay = Some(KeptReplay { outputs: Arc::default(), path: None });
+                app.kept_replay = Some(KeptReplay { outputs: Arc::default(), saved: Arc::default() });
                 let shapes = drawn(&ctx, vec2(width, DOCK_HEIGHT), |ui| {
                     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(Margin::same(4))).show(ui, |ui| app.docks(ui));
                 });
@@ -6620,6 +7283,135 @@ mod tests {
         i18n::set(Language::Spanish);
     }
 
+    #[test]
+    fn the_diagnostics_dialog_fits_in_every_language() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        for language in Language::ALL {
+            i18n::set(language);
+            for copied in [false, true] {
+                let mut app = test_app();
+                let text = "a long line about the system ".repeat(12) + &"line\n".repeat(60);
+                app.diagnostics = Some(DiagnosticsDialog { text, copied, opened: Instant::now() });
+                // The smallest the window gets.
+                let flat = drawn(&test_context(), vec2(900.0, 620.0), |ui| app.diagnostics_dialog(ui.ctx()));
+                assert_dialog_fits(language, tr!("Diagnóstico", "Diagnostics"), &flat);
+                let button = if copied { tr!("Copiado", "Copied") } else { tr!("Copiar", "Copy") };
+                let bottom = flat.iter().find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text() == button => Some(t.visual_bounding_rect().max.y),
+                    _ => None,
+                });
+                assert!(bottom.is_some_and(|y| y < 610.0), "{language:?}: the button ends at {bottom:?}");
+            }
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn copy_takes_the_diagnostics_as_the_user_left_them() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let (mut app, ctx) = (test_app(), test_context());
+        app.set_status("Could not start recording: no GPU", None, true);
+        app.open_diagnostics(&ctx);
+        let dialog = app.diagnostics.as_mut().unwrap();
+        assert!(dialog.text.contains("Could not start recording: no GPU"), "{}", dialog.text);
+        dialog.text = "what the user left".into();
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        let button = |flat: &[egui::Shape], text: &str| {
+            flat.iter().find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == text => Some(t.visual_bounding_rect().center()),
+                _ => None,
+            })
+        };
+        let at = button(&flat, "Copy").expect("the button");
+        let mut copied = Vec::new();
+        for pressed in [true, false] {
+            let events = vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
+            ];
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| app.diagnostics_dialog(ui.ctx()));
+            output.textures_delta.clear(); // no renderer
+            copied.extend(output.platform_output.commands);
+        }
+        assert!(matches!(&copied[..], [egui::OutputCommand::CopyText(text)] if text == "what the user left"), "{copied:?}");
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        assert!(button(&flat, "Copied").is_some(), "it says so");
+        // Changed by the user, it is no longer what was copied.
+        let press = |app: &mut App, events| {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), events, ..Default::default() };
+            ctx.run_ui(input, |ui| app.diagnostics_dialog(ui.ctx())).textures_delta.clear(); // no renderer
+        };
+        let key = |key, modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let field = button(&flat, "what the user left").expect("the text");
+        for pressed in [true, false] {
+            press(&mut app, vec![egui::Event::PointerMoved(field), egui::Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
+        }
+        press(&mut app, vec![egui::Event::Text("X".into())]);
+        let dialog = app.diagnostics.as_ref().unwrap();
+        assert!(dialog.text.contains('X') && !dialog.copied, "{}", dialog.text);
+        press(&mut app, vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(app.diagnostics.is_none(), "Escape closes it");
+        assert!(egui::TextEdit::load_state(&ctx, egui::Id::unique("diagnostics text")).is_none(), "nothing of it stays");
+        // Opened again, Ctrl+Z does not bring back what was there before.
+        app.open_diagnostics(&ctx);
+        app.diagnostics.as_mut().unwrap().text = "the next one".into();
+        let flat = dialog_shapes(&ctx, |ctx| app.diagnostics_dialog(ctx));
+        let field = button(&flat, "the next one").expect("the text");
+        for pressed in [true, false] {
+            press(&mut app, vec![egui::Event::PointerMoved(field), egui::Event::PointerButton { pos: field, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
+        }
+        press(&mut app, vec![key(egui::Key::Z, egui::Modifiers::COMMAND)]);
+        assert_eq!(app.diagnostics.as_ref().unwrap().text, "the next one");
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn errors_stay_in_the_diagnostics_once_the_status_bar_shows_something_else() {
+        let mut app = test_app();
+        app.config.app_audio = Some("Secret.exe".into());
+        app.set_status("Sin sonido de Secret.exe: device gone", None, true);
+        // The folder was changed while a file was being saved in the one before.
+        let before = std::env::temp_dir().join("Secret folder");
+        let file = unused_name(&before, "a", "mp4", &app.named);
+        app.announce(failed(format!("disk full (it is in '{}')", file.parent().unwrap().display())));
+        app.announce(saved("Recording saved: private name.mp4".into(), PathBuf::from("private name.mp4")));
+        app.open_diagnostics(&test_context());
+        let text = app.diagnostics.unwrap().text;
+        assert!(text.contains("Sin sonido de <application>: device gone\n") && text.contains("disk full (it is in '<recordings folder>')\n"), "{text}");
+        assert!(!text.contains("private name") && !text.contains("Secret"), "{text}");
+    }
+
+    /// A session with nothing to capture: no such window.
+    #[cfg(windows)]
+    #[test]
+    fn the_diagnostics_tell_of_the_last_recording_once_it_has_ended() {
+        let (mut app, ctx) = (test_app(), test_context());
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        app.rec = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: None, replay: true };
+        app.open_diagnostics(&ctx);
+        assert!(app.diagnostics.take().unwrap().text.contains("Recording or replay buffer now:\n  Source: none\n  Encoder: none started\n"));
+        app.stop_session(&ctx, StopReason::User);
+        app.open_diagnostics(&ctx);
+        let text = app.diagnostics.take().unwrap().text;
+        assert!(text.contains("Last recording or replay buffer, ended at ") && text.contains("  Encoder: none started\n"), "{text}");
+        // A recording that cannot be written stops by itself.
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        let session = Session::start(opts, None).unwrap();
+        {
+            let mut outputs = session.shared.outputs.lock().unwrap();
+            outputs.start_file(std::env::current_exe().unwrap().join("rec.mp4"));
+            let packet = crate::media::Packet { data: vec![0; 8].into(), time: 0, duration: 333_333, key: true, track: 0 };
+            outputs.video(packet, || Ok(crate::fmp4::Format::Video { width: 64, height: 64, avcc: vec![1; 16] }));
+        }
+        app.rec = RecState::Active { session, mixer: None, recording: Some(Recording), replay: false };
+        app.poll(&ctx);
+        app.open_diagnostics(&ctx);
+        let text = app.diagnostics.take().unwrap().text;
+        assert!(text.contains("Last recording or replay buffer, ended by itself at "), "{text}");
+    }
+
     #[cfg(windows)]
     #[test]
     fn closing_the_window_while_recording_asks_first() {
@@ -6649,8 +7441,10 @@ mod tests {
         // It stops (a hotkey) with the question still open.
         app.exit_confirmed = false;
         assert!(close(&mut app));
+        app.quitting = true; // Exit was picked
         app.rec = RecState::Idle;
         assert!(!close(&mut app) && !app.exit_dialog, "nothing left to ask");
+        assert!(!app.quitting, "the close button hides the window in the tray again");
     }
 
     /// What a dialog draws, once the first passes have sized it.
@@ -7280,18 +8074,48 @@ mod tests {
     }
 
     #[test]
+    fn the_close_button_hides_the_window_only_when_close_to_tray_is_on() {
+        assert_eq!(closes_to_tray(true, true, false, false), cfg!(windows), "on with a tray icon: the close button hides it");
+        assert!(!closes_to_tray(false, true, false, false), "off: the close button quits");
+        assert!(!closes_to_tray(true, false, false, false), "no tray icon to come back from: it quits");
+        assert!(!closes_to_tray(true, true, true, false), "File › Exit, the tray's Exit and an update quit");
+        assert!(!closes_to_tray(true, true, false, true), "Exit in the exit dialog quits");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn closing_with_close_to_tray_and_no_tray_icon_still_asks_while_recording() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = test_app();
+        app.config.close_to_tray = true;
+        app.rec = RecState::Active {
+            session: Session::start(SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None }, None).unwrap(),
+            mixer: None,
+            recording: Some(Recording),
+            replay: true,
+        };
+        let mut input = egui::RawInput::default();
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+        let mut output = test_context().run_ui(input, |ui| app.ask_before_exit(ui.ctx()));
+        output.textures_delta.clear(); // no renderer
+        assert!(output.viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::CancelClose));
+        assert!(app.exit_dialog, "without a tray icon the window must still ask before quitting");
+        assert!(!app.closed_to_tray);
+    }
+
+    #[test]
     fn outputs_named_in_the_same_second_get_different_names() {
         let dir = std::env::temp_dir().join(format!("tinycorder-names-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let name = |n: &str| dir.join(n);
-        let mut named = HashSet::new();
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut named), name("Replay 1.mp4"));
+        let named = Mutex::default();
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &named), name("Replay 1.mp4"));
         // The first is still being written in the background: its name is taken anyway.
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut named), name("Replay 1 (2).mp4"));
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &named), name("Replay 1 (2).mp4"));
         // Files from another run.
         std::fs::write(name("Replay 1.mp4"), b"").unwrap();
         std::fs::write(name("Replay 1 (2).mp4"), b"").unwrap();
-        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &mut HashSet::new()), name("Replay 1 (3).mp4"));
+        assert_eq!(unused_name(&dir, "Replay 1", "mp4", &Mutex::default()), name("Replay 1 (3).mp4"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -7486,7 +8310,7 @@ mod tests {
             };
             let mut rect = Rect::NOTHING;
             let mut output = ctx.run_ui(input, |ui| {
-                volume_slider(ui, volume, false, 200.0);
+                volume_slider(ui, "Microphone", volume, false, 200.0);
                 rect = ui.min_rect();
             });
             output.textures_delta.clear(); // no renderer
@@ -7552,6 +8376,321 @@ mod tests {
         frame(vec![left.clone()], &mut volume);
         frame(vec![left], &mut volume);
         assert_eq!(volume, 1.0, "two steps down again: exactly 100 %");
+    }
+
+    /// What a screen reader is told of what `draw` draws once it is laid out: each part, its name
+    /// and the rest.
+    fn read_out(ctx: &egui::Context, mut draw: impl FnMut(&mut egui::Ui)) -> Vec<(egui::accesskit::NodeId, String, egui::accesskit::Node)> {
+        ctx.enable_accesskit();
+        for _ in 0..3 {
+            read_pass(ctx, vec![], &mut draw);
+        }
+        read_pass(ctx, vec![], &mut draw)
+    }
+
+    /// The same for one pass, which `events` come in.
+    fn read_pass(ctx: &egui::Context, events: Vec<egui::Event>, draw: impl FnMut(&mut egui::Ui)) -> Vec<(egui::accesskit::NodeId, String, egui::accesskit::Node)> {
+        let screen_rect = Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1180.0, 800.0)));
+        let mut output = ctx.run_ui(egui::RawInput { screen_rect, events, ..Default::default() }, draw);
+        output.textures_delta.clear(); // no renderer
+        let nodes = output.platform_output.accesskit_update.expect("a tree").nodes;
+        let own = |node: &egui::accesskit::Node| node.label().or(node.value().filter(|_| node.role() == egui::Role::Label)).unwrap_or_default().to_owned();
+        let name = |node: &egui::accesskit::Node| match node.labelled_by() {
+            [] => own(node),
+            by => nodes.iter().filter(|(id, _)| by.contains(id)).map(|(_, node)| own(node)).collect(),
+        };
+        nodes.iter().map(|(id, node)| (*id, name(node), node.clone())).collect()
+    }
+
+    /// The whole window as a screen reader is told of it.
+    fn read_window(ctx: &egui::Context, app: &mut App) -> Vec<(egui::accesskit::NodeId, String, egui::accesskit::Node)> {
+        let mut frame = eframe::Frame::_new_kittest();
+        read_out(ctx, |ui| eframe::App::ui(app, ui, &mut frame))
+    }
+
+    /// What a screen reader asks of the control `name`, among those it `read`.
+    fn request(
+        read: &[(egui::accesskit::NodeId, String, egui::accesskit::Node)],
+        action: egui::accesskit::Action,
+        name: &str,
+        data: Option<egui::accesskit::ActionData>,
+    ) -> egui::Event {
+        let target_node = read.iter().find(|(_, n, node)| n == name && node.role() != egui::Role::Label).expect(name).0;
+        egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest { action, target_tree: egui::accesskit::TreeId::ROOT, target_node, data })
+    }
+
+    /// The window in the pass that gets `requests`, handed over as eframe does.
+    fn ask_window(ctx: &egui::Context, app: &mut App, requests: Vec<egui::Event>) -> Vec<(egui::accesskit::NodeId, String, egui::accesskit::Node)> {
+        let mut input = egui::RawInput { events: requests, ..Default::default() };
+        eframe::App::raw_input_hook(app, ctx, &mut input);
+        let mut frame = eframe::Frame::_new_kittest();
+        read_pass(ctx, input.events, |ui| eframe::App::ui(app, ui, &mut frame))
+    }
+
+    fn settings_on(page: SettingsPage) -> Option<SettingsDialog> {
+        Some(SettingsDialog { draft: Config::default(), page, capturing: None })
+    }
+
+    #[test]
+    fn a_screen_reader_has_a_name_for_every_control() {
+        use egui::accesskit::{Action, Live};
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut read = Vec::new();
+        for page in [None, Some(SettingsPage::General), Some(SettingsPage::Recording), Some(SettingsPage::Audio), Some(SettingsPage::Hotkeys)] {
+            let mut app = test_app();
+            app.system = Some(Input::idle(InputKind::System));
+            app.mic = Some(Input::idle(InputKind::Microphone));
+            app.kept_replay = Some(KeptReplay { outputs: Arc::default(), saved: Arc::default() });
+            app.status = Some(saved("Recording saved: rec.mp4".into(), PathBuf::from("rec.mp4")));
+            app.settings = page.and_then(settings_on);
+            if let Some(dialog) = &mut app.settings {
+                dialog.draft.hotkeys.second.record = Some("F9".into());
+                dialog.capturing = Some(3);
+            }
+            for (_, name, node) in read_window(&test_context(), &mut app) {
+                if node.supports_action(Action::Focus) || node.supports_action(Action::Click) {
+                    assert!(!name.trim().is_empty() && node.role() != egui::Role::Unknown, "{:?}: {node:?}", app.settings.as_ref().map(|s| s.page as u8));
+                }
+                assert!(node.description().is_none_or(|hint| hint != name), "said twice: {name:?}");
+                read.push((name, node));
+            }
+        }
+        let find = |role: egui::Role, name: &str| {
+            let found = read.iter().find(|(n, node)| node.role() == role && n == name);
+            &found.unwrap_or_else(|| panic!("no {role:?} {name:?} in {:?}", read.iter().map(|(n, node)| (node.role(), n)).collect::<Vec<_>>())).1
+        };
+        // Which of the two channels, which setting and which hotkey, not only what is drawn on them.
+        assert_eq!(find(egui::Role::Slider, "Microphone").value(), Some("100 %"));
+        assert_eq!(find(egui::Role::Button, "Mute: Desktop Audio").description(), None);
+        find(egui::Role::Button, "Save Replay");
+        assert_eq!(find(egui::Role::ComboBox, "Resolution").value(), Some("Native"));
+        assert_eq!(find(egui::Role::ComboBox, "Preview FPS").description(), Some("More FPS use more CPU. The recording does not change."));
+        find(egui::Role::SpinButton, "Maximum Replay Time");
+        find(egui::Role::Button, "Start / Stop Recording: Ctrl+Alt+R");
+        find(egui::Role::Button, "Clear: Start / Stop Recording: Ctrl+Alt+R");
+        find(egui::Role::Button, "Clear: Start / Stop Recording: F9");
+        find(egui::Role::Button, "Save Replay: Press a combination…");
+        find(egui::Role::Link, "Show in folder");
+        assert_eq!(find(egui::Role::Label, "Recording saved: rec.mp4").live(), Some(Live::Polite));
+        i18n::set(Language::Spanish);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_screen_reader_is_not_told_the_time_with_the_stop_button() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        // No such window: a session with nothing to capture.
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        app.rec = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: Some(Recording), replay: false };
+        let read = read_window(&test_context(), &mut app);
+        for (name, hint) in [("Stop Recording", "(Ctrl+Alt+R)"), ("Pause Recording", "(Ctrl+Alt+P)")] {
+            let button = read.iter().find(|(_, n, node)| n == name && node.role() == egui::Role::Button);
+            assert_eq!(button.unwrap_or_else(|| panic!("no {name}")).2.description(), Some(hint));
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_status_is_announced_once_whatever_appears_beside_it() {
+        use egui::accesskit::Live;
+        let file = || saved("Screenshot saved: shot.png".into(), PathBuf::from("shot.png"));
+        for status in [file(), Status { file: None, error: true, ..file() }] {
+            let mut app = test_app();
+            app.status = Some(status);
+            let ctx = test_context();
+            let live = |app: &mut App| {
+                let read = read_out(&ctx, |ui| app.status_bar(ui));
+                let live: Vec<_> = read.into_iter().filter(|(_, _, node)| node.live() == Some(Live::Polite)).map(|(id, name, _)| (id, name)).collect();
+                assert!(matches!(&live[..], [(_, name)] if name == "Screenshot saved: shot.png"), "{live:?}");
+                live
+            };
+            let before = live(&mut app);
+            app.update = Some(update::Release { version: "99.0.0".into(), installer: None });
+            assert_eq!(live(&mut app), before, "as new, it is said again");
+        }
+    }
+
+    #[test]
+    fn a_dialog_takes_the_focus_only_when_it_is_read_aloud() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        for (first, title) in [("Hotkeys", "Settings"), ("Close", "New version available"), ("Close", "Diagnostics"), ("Keep Recording", "Exit while recording?")] {
+            let mut app = test_app();
+            match first {
+                "Hotkeys" => app.settings = settings_on(SettingsPage::Hotkeys),
+                "Close" if title == "Diagnostics" => app.open_diagnostics(&test_context()),
+                "Close" => (app.update, app.update_dialog) = (Some(update::Release { version: "99.0.0".into(), installer: None }), true),
+                _ => app.exit_dialog = true,
+            }
+            let ctx = test_context();
+            let read = read_window(&ctx, &mut app);
+            let focused = ctx.memory(|m| m.focused()).expect("a focus").accesskit_id();
+            assert!(read.iter().any(|(id, name, _)| *id == focused && name == first), "{first}");
+            assert!(read.iter().any(|(_, name, node)| node.role() == egui::Role::Dialog && name == title), "{title}");
+
+            let ctx = test_context();
+            let mut frame = eframe::Frame::_new_kittest();
+            drawn(&ctx, vec2(1180.0, 800.0), |ui| eframe::App::ui(&mut app, ui, &mut frame));
+            assert_eq!(ctx.memory(|m| m.focused()), None, "{first}");
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_screen_reader_cannot_use_what_is_behind_a_dialog() {
+        use egui::accesskit::{Action, ActionData};
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.system = Some(Input::idle(InputKind::System));
+        let ctx = test_context();
+        let read = read_window(&ctx, &mut app);
+        let behind = [
+            request(&read, Action::Click, "Mute: Desktop Audio", None),
+            request(&read, Action::SetValue, "Desktop Audio", Some(ActionData::NumericValue(50.0))),
+        ];
+        for (settings, expected) in [(settings_on(SettingsPage::General), (false, 1.0)), (None, (true, 0.5))] {
+            app.settings = settings;
+            read_window(&ctx, &mut app);
+            ask_window(&ctx, &mut app, behind.to_vec());
+            assert_eq!((app.config.system_muted, app.config.system_volume), expected);
+        }
+        // What is in the dialog can be used.
+        app.settings = settings_on(SettingsPage::General);
+        let read = read_window(&ctx, &mut app);
+        ask_window(&ctx, &mut app, vec![request(&read, Action::Click, "Recording", None)]);
+        assert!(app.settings.as_ref().unwrap().page == SettingsPage::Recording);
+        i18n::set(Language::Spanish);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_screen_reader_cannot_change_a_setting_locked_while_recording() {
+        use egui::accesskit::{Action, ActionData};
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.settings = settings_on(SettingsPage::Recording);
+        let ctx = test_context();
+        let opts = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record: None };
+        let recording = RecState::Active { session: Session::start(opts, None).unwrap(), mixer: None, recording: Some(Recording), replay: false };
+        for (rec, expected) in [(recording, Config::default().replay_seconds), (RecState::Idle, 60)] {
+            app.rec = rec;
+            let read = read_window(&ctx, &mut app);
+            ask_window(&ctx, &mut app, vec![request(&read, Action::SetValue, "Maximum Replay Time", Some(ActionData::NumericValue(60.0)))]);
+            assert_eq!(app.settings.as_ref().unwrap().draft.replay_seconds, expected);
+        }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_screen_reader_is_told_that_an_update_downloads() {
+        use egui::accesskit::Live;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        let installer = Some(update::Installer { url: String::new(), sha256: String::new() });
+        (app.update, app.update_dialog) = (Some(update::Release { version: "99.0.0".into(), installer }), true);
+        let ctx = test_context();
+        read_window(&ctx, &mut app);
+        // The button that had the focus is disabled now.
+        app.updating = Updating::Downloading(std::sync::mpsc::channel().1);
+        let read = read_window(&ctx, &mut app);
+        let button = &read.iter().find(|(_, name, _)| name == "Downloading…").expect("the button").2;
+        assert_eq!(button.live(), Some(Live::Polite));
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn cancelling_a_hotkey_leaves_a_screen_reader_on_it() {
+        use egui::accesskit::Action;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.settings = settings_on(SettingsPage::Hotkeys);
+        let ctx = test_context();
+        let read = read_window(&ctx, &mut app);
+        ask_window(&ctx, &mut app, vec![request(&read, Action::Click, "Start / Stop Recording: Ctrl+Alt+R", None)]);
+        read_window(&ctx, &mut app);
+        let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        ask_window(&ctx, &mut app, vec![escape]);
+        let read = read_window(&ctx, &mut app);
+        assert_eq!(app.settings.as_ref().unwrap().capturing, None);
+        let focused = ctx.memory(|m| m.focused()).expect("a focus").accesskit_id();
+        assert!(read.iter().any(|(id, name, _)| *id == focused && name == "Start / Stop Recording: Ctrl+Alt+R"));
+        i18n::set(Language::Spanish);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_screen_reader_says_a_window_to_add_once() {
+        use egui::accesskit::Action;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        let ctx = test_context();
+        let mut read = read_window(&ctx, &mut app);
+        for menu in ["+  Add Source", "Window Capture"] {
+            ask_window(&ctx, &mut app, vec![request(&read, Action::Click, menu, None)]);
+            // Opening the menu lists the windows there are.
+            app.sources = vec![Source { id: SourceId::Window(1), label: "Notes".into() }];
+            read = read_window(&ctx, &mut app);
+        }
+        let window = &read.iter().find(|(_, name, _)| name == "Notes").expect("the window").2;
+        assert_eq!(window.description(), None);
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn asking_for_another_hotkey_leaves_a_screen_reader_on_it() {
+        use egui::accesskit::Action;
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let mut app = test_app();
+        app.settings = settings_on(SettingsPage::Hotkeys);
+        let ctx = test_context();
+        let read = read_window(&ctx, &mut app);
+        // Pressed by the screen reader, with the focus still on the page's button.
+        let read = ask_window(&ctx, &mut app, vec![request(&read, Action::Click, "Add another combination: Start / Stop Recording", None)]);
+        assert_eq!(app.settings.as_ref().unwrap().capturing, Some(HOTKEY_ACTIONS));
+        let focused = ctx.memory(|m| m.focused()).expect("a focus").accesskit_id();
+        assert!(read.iter().any(|(id, name, _)| *id == focused && name == "Start / Stop Recording: Press a combination…"));
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn a_screen_reader_steps_and_sets_the_volume() {
+        use egui::accesskit::{Action, ActionData, ActionRequest, TreeId};
+        let ctx = test_context();
+        let (mut volume, mut id): (f32, Option<egui::Id>) = (1.0, None);
+        let mut ask = |request: Option<(Action, Option<ActionData>)>| {
+            let events = request.zip(id).map(|((action, data), id)| {
+                egui::Event::AccessKitActionRequest(ActionRequest { action, target_tree: TreeId::ROOT, target_node: id.accesskit_id(), data })
+            });
+            ctx.enable_accesskit();
+            let read = read_pass(&ctx, events.into_iter().collect(), |ui| {
+                id = Some(ui.next_auto_id());
+                volume_slider(ui, "Microphone", &mut volume, false, 200.0);
+            });
+            let slider = read.into_iter().find(|(_, name, _)| name == "Microphone").expect("the slider").2;
+            assert_eq!(slider.numeric_value(), Some(f64::from(volume * 100.0).round()));
+            assert!(slider.supports_action(Action::SetValue) && !slider.supports_action(Action::Click));
+            assert_eq!((slider.supports_action(Action::Decrement), slider.supports_action(Action::Increment)), (volume > 0.0, volume < MAX_VOLUME));
+            (volume, slider.value().unwrap_or_default().to_owned())
+        };
+        assert_eq!(ask(None), (1.0, "100 %".to_owned()));
+        assert_eq!(ask(Some((Action::Increment, None))).1, "105 %");
+        assert_eq!(ask(Some((Action::Decrement, None))), (1.0, "100 %".to_owned()));
+        assert_eq!(ask(Some((Action::SetValue, Some(ActionData::NumericValue(50.0))))), (0.5, "50 %".to_owned()));
+        assert_eq!(ask(Some((Action::SetValue, Some(ActionData::NumericValue(900.0))))).0, MAX_VOLUME);
+        assert_eq!(ask(Some((Action::SetValue, Some(ActionData::NumericValue(f64::NAN))))).0, MAX_VOLUME);
+        // Typed: Windows has a way to set it as text too.
+        for (text, expected) in [("50", 0.5), ("75 %", 0.75), ("loud", 0.75), ("NaN", 0.75), ("0", 0.0)] {
+            assert_eq!(ask(Some((Action::SetValue, Some(ActionData::Value(text.into()))))).0, expected, "{text}");
+        }
     }
 
     #[test]

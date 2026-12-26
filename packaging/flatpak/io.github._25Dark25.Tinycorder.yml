@@ -28,6 +28,8 @@ finish-args:
   - --filesystem=xdg-videos
   # The tray icon.
   - --talk-name=org.kde.StatusNotifierWatcher
+  # Whether a screen reader is on: without it the window never tells it anything.
+  - --talk-name=org.a11y.Bus
 modules:
   - name: tinycorder
     buildsystem: simple

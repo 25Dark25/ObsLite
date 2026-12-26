@@ -5,8 +5,8 @@ edition = "2024"
 rust-version = "1.95"
 description = "Lightweight screen recorder for Windows and Linux, with experimental macOS support"
 license = "MIT"
-homepage = "https://25dark25.github.io/ObsLite/"
-repository = "https://github.com/25Dark25/ObsLite"
+homepage = "https://25dark25.github.io/Tinycorder/"
+repository = "https://github.com/25Dark25/Tinycorder"
 keywords = ["screen-recorder", "screen-recording", "screen-capture", "replay-buffer", "video"]
 categories = ["multimedia::video"]
 # What crates.io gets: what the build needs, and the texts. build.rs reads the Info.plist on macOS.
@@ -16,7 +16,8 @@ include = ["/src", "/build.rs", "/packaging/macos/Info.plist", "/README.md", "/C
 # Already used by the window (egui) for text; named here to copy screenshots off its thread.
 arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 dirs = "7.0.0"
-eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow"] }
+# accesskit: what the window shows, for screen readers.
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "glow"] }
 # The fonts egui would bundle, one by one: only one of them is used (see `apply_language`).
 epaint_default_fonts = "0.38.0"
 nnnoiseless = { version = "0.5.2", default-features = false }
@@ -32,7 +33,7 @@ parking_lot = "0.12.5"
 raw-window-handle = "0.6.2"
 tray-icon = { version = "0.28.0", default-features = false }
 wasapi = "0.28.0"
-windows = { version = "0.62.2", features = ["Data_Xml_Dom", "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "UI_Notifications", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Storage_Streams", "System", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Web_Http", "Web_Http_Headers"] }
+windows = { version = "0.62.2", features = ["Data_Xml_Dom", "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "UI_Notifications", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Storage_Streams", "System", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Web_Http", "Web_Http_Headers"] }
 windows-capture = "2.0.1"
 windows-future = "0.3.2"
 

@@ -1,7 +1,7 @@
 # Tinycorder
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17716/badge)](https://www.bestpractices.dev/projects/17716)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/25Dark25/ObsLite/badge)](https://scorecard.dev/viewer/?uri=github.com/25Dark25/ObsLite)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/25Dark25/Tinycorder/badge)](https://scorecard.dev/viewer/?uri=github.com/25Dark25/Tinycorder)
 
 Lightweight screen recorder for Windows and Linux (macOS experimental): on Windows a single ~8 MB
 `.exe`, on Linux a ~4 MB Flatpak, with no bundled browser. It does one thing, record, and leaves out
@@ -10,7 +10,7 @@ streaming, scenes and plugins, which would need a much larger program.
 On Windows, recording 1080p60 with audio takes about 200 MB of memory and 1.5 % of the CPU
 ([how it was measured](#resource-use)).
 
-**Website and downloads: <https://25dark25.github.io/ObsLite/>** (in the same 11 languages as the
+**Website and downloads: <https://25dark25.github.io/Tinycorder/>** (in the same 11 languages as the
 app)
 
 <img src="docs/images/main-window.png" alt="Tinycorder recording: the preview, the Sources, Audio Mixer and Controls docks, and the timer" width="838">
@@ -35,7 +35,7 @@ app)
 
 ## Quick start
 
-1. Download Tinycorder from [Releases](https://github.com/25Dark25/ObsLite/releases) (see
+1. Download Tinycorder from [Releases](https://github.com/25Dark25/Tinycorder/releases) (see
    [Requirements](#requirements)):
    - **Windows, installer**: `tinycorder-X.Y.Z-windows-x64.msi`. It needs no administrator rights,
      installs to `%LOCALAPPDATA%\Programs\tinycorder` and adds *Tinycorder* to the Start menu and, if
@@ -47,7 +47,7 @@ app)
      `flatpak install --user tinycorder-X.Y.Z-linux-x86_64.flatpak` (it fetches the runtime from
      Flathub the first time). `flatpak update` keeps it up to date. Without
      downloading it first:
-     `flatpak install --user https://25dark25.github.io/ObsLite/flatpak/tinycorder.flatpakref`.
+     `flatpak install --user https://25dark25.github.io/Tinycorder/flatpak/tinycorder.flatpakref`.
    - **Arch Linux**: an unofficial community package, which can be some versions behind. Follow
      the steps in [obslite-arch](https://github.com/jaweed3/obslite-arch): they add its signing
      key and its repository to `pacman`. To record it also needs an H.264 encoder, from
@@ -132,7 +132,7 @@ General*):
   asks first; the recording is then stopped and saved.
 - **Settings**:
   - *General*: language, notifications, copying screenshots to the clipboard, preview FPS and, on
-    Windows, minimize to tray, hide Tinycorder from capture and update check at start-up.
+    Windows, minimize or close to tray, hide Tinycorder from capture and update check at start-up.
   - *Recording*: folder, resolution, FPS and quality, with how much a minute takes; replay buffer
     time, with the memory it needs; separate audio tracks.
   - *Audio*: devices, microphone noise suppression.
@@ -142,7 +142,8 @@ General*):
   yellow below 5 GB. The window title shows the elapsed time too.
 - **File** menu: *Take Screenshot*, *Show Recordings*, *Export Settings* (see
   [Configuration](#configuration)) and *Exit*. **Help** menu: *Check for updates…* (Windows),
-  *Report a bug* and the version.
+  *Report a bug*, *Diagnostics…* (what helps to solve a bug, to read and copy into a report) and the
+  version.
 - **System tray icon**: grey when idle, in colour while recording, half transparent while only the
   replay buffer runs. Its menu has the recording, replay and screenshot actions; a left click shows
   the window.
@@ -219,7 +220,7 @@ General*):
   - *Update now*, in a copy installed with the installer, downloads the new installer, checks it
     against its SHA-256 published by GitHub, closes, installs it and opens again. Not while
     recording or while the replay buffer runs.
-  - The portable version links to the [website](https://25dark25.github.io/ObsLite/), to download
+  - The portable version links to the [website](https://25dark25.github.io/Tinycorder/), to download
     the new zip.
   - *Don't remind me* stops the dialog until the next release; *Help › Check for updates…* checks
     again at any time.
@@ -244,7 +245,7 @@ The same interface and recordings, with what Linux desktops allow:
 - **Encoding** with GStreamer: VA-API (Intel/AMD) or NVENC if the GPU has them, otherwise x264.
   With VA-API the desktop's frames go to the encoder without leaving the GPU, the region and the
   webcam included.
-- **Not on Linux**: application audio, minimizing to the tray, hiding Tinycorder from capture (Wayland
+- **Not on Linux**: application audio, minimizing or closing to the tray, hiding Tinycorder from capture (Wayland
   cannot keep a window out of a capture) and the update notice. So a capture of the whole screen
   shows Tinycorder, with its preview inside itself; capture a window instead, or minimize Tinycorder
   while recording. Screenshots are copied to the clipboard on X11 only.
@@ -265,7 +266,7 @@ first) and Rust when they are missing, builds the latest release (about 5 to 15 
 3 GB of free disk space) and puts *Tinycorder* in *Applications*. Run it again to update:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/25Dark25/ObsLite/main/packaging/macos/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/25Dark25/Tinycorder/main/packaging/macos/install.sh | sh
 ```
 
 Built on the Mac itself, the app is not quarantined, so it opens without a Gatekeeper warning
@@ -287,7 +288,7 @@ repaired after a crash.
   versions.
 - **Permissions**: the first capture asks for *Screen Recording* (*System Settings › Privacy &
   Security*); macOS then wants Tinycorder opened again.
-- **Not on macOS yet**: *Stretch to 16:9*, minimizing to the tray, hiding Tinycorder from capture (a
+- **Not on macOS yet**: *Stretch to 16:9*, minimizing or closing to the tray, hiding Tinycorder from capture (a
   capture of the whole display shows Tinycorder; capture a window instead, or minimize it),
   push-to-talk on a key alone and the update notice.
 
@@ -368,7 +369,7 @@ of the interface.
   the application captured on its own, so that application is heard twice. The application is
   chosen among applications with a window and found again by executable name; if it starts after
   Tinycorder, its audio is picked up when the recording starts.
-- Minimize to tray keeps the window minimized and removes its taskbar button (a hidden window would
+- Minimize or close to tray keeps the window minimized and removes its taskbar button (a hidden window would
   stop handling hotkeys); it still appears in Alt+Tab.
 - Neither the executable nor the installer has an Authenticode signature (they are signed with
   OpenPGP instead), so Windows SmartScreen may warn before running them the first time and the
@@ -430,8 +431,11 @@ that the file was built by this repository's *Release build* workflow, and from 
 the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify tinycorder-<version>-portable-windows-x64.zip -R 25Dark25/ObsLite
+gh attestation verify tinycorder-<version>-portable-windows-x64.zip --owner 25Dark25
 ```
+
+It names the repository each file was built in: up to 1.3.0 by the name it had then,
+`25Dark25/ObsLite`.
 
 Releases after 0.9.9 also have that attestation as a file, `tinycorder-<version>.sigstore.json`,
 to verify without asking GitHub for it (add `--bundle tinycorder-<version>.sigstore.json` to the
@@ -470,12 +474,13 @@ GitHub, in these cases:
   *Settings › General* turns it off. *Help › Check for updates…* makes the same request when you
   choose it.
 - ***Update now***, only when you click it: it downloads the new installer from
-  `github.com/25Dark25/ObsLite/releases`.
+  `github.com/25Dark25/Tinycorder/releases`.
 
 Those requests carry nothing but the program's name and version (`tinycorder/<version>`); GitHub sees
 your IP address like for any web page, under the [GitHub Privacy
 Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
-Links in the app (the website, a release page) open in your browser. For no network at all on
+Links in the app (the website, a release page) open in your browser. *Help › Diagnostics…* shows text
+for you to copy into a bug report; it is made when you open it, and neither saved nor sent. For no network at all on
 Windows, turn the update check off, or block Tinycorder in Windows Firewall. On Linux and macOS,
 Tinycorder makes no network requests, and the Flatpak has no network access at all: `flatpak
 update`, or your desktop, asks GitHub Pages for its new versions, not Tinycorder.

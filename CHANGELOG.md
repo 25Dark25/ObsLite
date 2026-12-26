@@ -11,8 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Windows: *Record Only the Camera*, in the camera's options, records a webcam or a USB capture card
   by itself, in place of the screen, at up to 1080p and 60 fps.
+- Tinycorder can be used with a screen reader: buttons, settings and dialogs have names, and messages
+  are read when they appear. Tried with NVDA on Windows. Thanks to @LoganHCDE.
+- *Help › Diagnostics…* shows what a bug report needs (versions, graphics drivers, settings, how the
+  last recording went and the last errors), to read, edit and copy. It is not saved or sent. Thanks to
+  @LoganHCDE.
+- Windows: *Close to the system tray*, in *Settings › General*. With it on, the window's close button
+  leaves Tinycorder running in the tray, recording if it was; *Exit*, in the *File* or the tray's menu,
+  closes it. Thanks to @tabortao.
 - A lower recording quality, *Low*, in Settings › Recording, for smaller files: 3 Mbit/s at 1080p60, half
   of *Standard*. Fast motion looks worse with it. Thanks to @louisdibiasi.
+
+### Changed
+
+- The project is now at <https://github.com/25Dark25/Tinycorder>, and its website at
+  <https://25dark25.github.io/Tinycorder/>. The old addresses lead to the new ones.
+- Windows: recordings of a screen that hardly moves are much smaller with the graphics card's encoder.
+  In tests of a still desktop, 3.1 Mbit/s instead of 23.9 on an AMD card, and less than half the size
+  on an Intel one. Thanks to @LoganHCDE.
 
 ### Fixed
 
@@ -21,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Windows: recording at a lower *Resolution* than the screen's no longer fails with "the graphics driver
   cannot convert the video" on a PC whose driver cannot make the picture smaller. Tinycorder then does
   it itself on the graphics card.
+- Windows: the screen no longer turns off by itself during a recording or while the replay buffer is
+  on, which left the rest of the video frozen. Thanks to @LoganHCDE.
+- Windows: with *Hide Tinycorder from screen capture* on, the window could not be seen in a remote
+  desktop session or on a virtual display. It is now shown there. Thanks to @tabortao.
+- The window no longer freezes when the recordings folder is on a network drive that does not answer.
+  Thanks to @LoganHCDE.
 
 ## [1.3.0] - 2026-12-24
 
@@ -893,7 +915,7 @@ faults; most of the fixes below come from that.
 
 ### Changed
 
-- The new-version notice links to the [website](https://25dark25.github.io/ObsLite/) instead of
+- The new-version notice links to the [website](https://25dark25.github.io/Tinycorder/) instead of
   the release page on GitHub. The website offers the same kind of file as the copy that opened
   it, the installer or the portable zip, and says what to do once it is downloaded.
 - The new-version notice's "Don't remind me of this version" is now "Don't remind me", so the
@@ -908,7 +930,7 @@ faults; most of the fixes below come from that.
   the four corners and three sizes; a webcam already in a corner stays where it was.
 - Each release file has a build provenance attestation from GitHub, which shows that it was built
   by this repository's *Release build* workflow and from which commit
-  (`gh attestation verify <file> -R 25Dark25/ObsLite`).
+  (`gh attestation verify <file> --owner 25Dark25`).
 
 ### Changed
 
@@ -1323,32 +1345,32 @@ changes.
 - Minimum supported Rust version: 1.95.
 - Releases ship `THIRD-PARTY-LICENSES.html` with the licenses of the bundled crates.
 
-[Unreleased]: https://github.com/25Dark25/ObsLite/compare/v1.3.0...HEAD
-[1.3.0]: https://github.com/25Dark25/ObsLite/compare/v1.2.0...v1.3.0
-[1.2.0]: https://github.com/25Dark25/ObsLite/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/25Dark25/ObsLite/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/25Dark25/ObsLite/compare/v0.9.13...v1.0.0
-[0.9.13]: https://github.com/25Dark25/ObsLite/compare/v0.9.12...v0.9.13
-[0.9.12]: https://github.com/25Dark25/ObsLite/compare/v0.9.11...v0.9.12
-[0.9.11]: https://github.com/25Dark25/ObsLite/compare/v0.9.10...v0.9.11
-[0.9.10]: https://github.com/25Dark25/ObsLite/compare/v0.9.9...v0.9.10
-[0.9.9]: https://github.com/25Dark25/ObsLite/compare/v0.9.8...v0.9.9
-[0.9.8]: https://github.com/25Dark25/ObsLite/compare/v0.9.7...v0.9.8
-[0.9.7]: https://github.com/25Dark25/ObsLite/compare/v0.9.6...v0.9.7
-[0.9.6]: https://github.com/25Dark25/ObsLite/compare/v0.9.5...v0.9.6
-[0.9.5]: https://github.com/25Dark25/ObsLite/compare/v0.9.4...v0.9.5
-[0.9.4]: https://github.com/25Dark25/ObsLite/compare/v0.9.3...v0.9.4
-[0.9.3]: https://github.com/25Dark25/ObsLite/compare/v0.9.2...v0.9.3
-[0.9.2]: https://github.com/25Dark25/ObsLite/compare/v0.9.1...v0.9.2
-[0.9.1]: https://github.com/25Dark25/ObsLite/compare/v0.9.0...v0.9.1
-[0.9.0]: https://github.com/25Dark25/ObsLite/compare/v0.8.0...v0.9.0
-[0.8.0]: https://github.com/25Dark25/ObsLite/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/25Dark25/ObsLite/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/25Dark25/ObsLite/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/25Dark25/ObsLite/compare/v0.4.1...v0.5.0
-[0.4.1]: https://github.com/25Dark25/ObsLite/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/25Dark25/ObsLite/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/25Dark25/ObsLite/compare/v0.2.1...v0.3.0
-[0.2.1]: https://github.com/25Dark25/ObsLite/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/25Dark25/ObsLite/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/25Dark25/ObsLite/releases/tag/v0.1.0
+[Unreleased]: https://github.com/25Dark25/Tinycorder/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/25Dark25/Tinycorder/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/25Dark25/Tinycorder/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/25Dark25/Tinycorder/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/25Dark25/Tinycorder/compare/v0.9.13...v1.0.0
+[0.9.13]: https://github.com/25Dark25/Tinycorder/compare/v0.9.12...v0.9.13
+[0.9.12]: https://github.com/25Dark25/Tinycorder/compare/v0.9.11...v0.9.12
+[0.9.11]: https://github.com/25Dark25/Tinycorder/compare/v0.9.10...v0.9.11
+[0.9.10]: https://github.com/25Dark25/Tinycorder/compare/v0.9.9...v0.9.10
+[0.9.9]: https://github.com/25Dark25/Tinycorder/compare/v0.9.8...v0.9.9
+[0.9.8]: https://github.com/25Dark25/Tinycorder/compare/v0.9.7...v0.9.8
+[0.9.7]: https://github.com/25Dark25/Tinycorder/compare/v0.9.6...v0.9.7
+[0.9.6]: https://github.com/25Dark25/Tinycorder/compare/v0.9.5...v0.9.6
+[0.9.5]: https://github.com/25Dark25/Tinycorder/compare/v0.9.4...v0.9.5
+[0.9.4]: https://github.com/25Dark25/Tinycorder/compare/v0.9.3...v0.9.4
+[0.9.3]: https://github.com/25Dark25/Tinycorder/compare/v0.9.2...v0.9.3
+[0.9.2]: https://github.com/25Dark25/Tinycorder/compare/v0.9.1...v0.9.2
+[0.9.1]: https://github.com/25Dark25/Tinycorder/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/25Dark25/Tinycorder/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/25Dark25/Tinycorder/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/25Dark25/Tinycorder/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/25Dark25/Tinycorder/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/25Dark25/Tinycorder/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/25Dark25/Tinycorder/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/25Dark25/Tinycorder/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/25Dark25/Tinycorder/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/25Dark25/Tinycorder/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/25Dark25/Tinycorder/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/25Dark25/Tinycorder/releases/tag/v0.1.0

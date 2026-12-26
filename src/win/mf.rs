@@ -21,7 +21,7 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FO
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIDevice, IDXGIFactory1};
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount,
-    CODECAPI_AVEncMPVGOPSize,
+    CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoMinQP,
     CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode, MFT_ENUM_HARDWARE_VENDOR_ID_Attribute, ICodecAPI, IMF2DBuffer, IMFActivate,
     IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform,
     MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_EVENT_FLAG_NONE, MF_MT_AAC_PAYLOAD_TYPE,
@@ -391,17 +391,26 @@ impl H264 {
         let hardware = lent.0.as_ref().map(|listed| listed.encoders.clone()).unwrap_or_default();
         let software = unsafe { software_encoders() }.map_err(|e| e.to_string())?;
         let mut last_error = "no H.264 encoder".to_owned();
+        let mut hardware_error = None;
         let candidates = hardware.into_iter().map(|a| (a, true)).chain(software.into_iter().map(|a| (a, false)));
         for (activate, hardware) in candidates {
             match unsafe { Self::open(device, &activate, hardware, size, fps, bitrate) } {
-                Ok(encoder) => return Ok(Self { _lent: lent, ..encoder }),
+                Ok(encoder) => {
+                    // Why it is not the graphics card's.
+                    let name = match hardware_error {
+                        Some(e) if !hardware => format!("{} (hardware failed: {e})", encoder.name),
+                        _ => encoder.name,
+                    };
+                    return Ok(Self { _lent: lent, name, ..encoder });
+                }
                 Err(e) => {
+                    last_error = e.to_string();
                     // The list may be out of date (a new graphics driver): not given back, so the
                     // next recording lists them again.
                     if hardware {
+                        hardware_error = Some(last_error.clone());
                         lent.0 = None;
                     }
-                    last_error = e.to_string();
                 }
             }
         }
@@ -431,7 +440,8 @@ impl H264 {
         bitrate: u32,
     ) -> Result<Self> {
         unsafe {
-            let name = string_attribute(activate, &MFT_FRIENDLY_NAME_Attribute).unwrap_or_else(|| "H.264 (software)".to_owned());
+            let name = string_attribute(activate, &MFT_FRIENDLY_NAME_Attribute)
+                .unwrap_or_else(|| if hardware { "H.264 (hardware)" } else { "H.264 (software)" }.to_owned());
             let mft: IMFTransform = activate.ActivateObject()?;
             // Shuts it down also if setting it up fails below.
             let activated = Activated(activate.clone());
@@ -454,6 +464,9 @@ impl H264 {
                 let set = |key: &GUID, value: u32| codec.SetValue(key, &VARIANT::from(value));
                 let _ = set(&CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32);
                 let _ = set(&CODECAPI_AVEncCommonMeanBitRate, bitrate);
+                // Finer than this can hardly be seen, but AMD's encoder went on: it spent the whole
+                // bitrate on a screen where nothing moves, 9 GB an hour at 1440p.
+                let _ = set(&CODECAPI_AVEncVideoMinQP, 18);
                 // A keyframe every 2 s: where a replay or a new recording can start.
                 let _ = set(&CODECAPI_AVEncMPVGOPSize, fps * 2);
                 // Frames come out in the order they are shown: the MP4 writer gives them no
@@ -1397,6 +1410,35 @@ pub mod tests {
             assert_eq!(encode(&first, &small, 30, 60).len(), 30, "ended with the other");
             drop((first, media));
             assert!(LISTED.lock().unwrap().is_some(), "not given back: the next recording lists them again");
+        }
+    }
+
+    /// A picture that does not change takes a fraction of the bitrate. Needs a GPU with a hardware
+    /// H.264 encoder: `cargo test --release -- --ignored`.
+    #[test]
+    #[ignore]
+    fn a_still_picture_does_not_take_the_whole_bitrate() {
+        const SIZE: (u32, u32) = (1280, 720);
+        const BITRATE: u32 = 12_000_000;
+        let _alone = HARDWARE.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let media = Media::start().unwrap();
+            let Some((device, canvas, converter)) = gpu(SIZE) else { return };
+            // The hardest one there is to keep.
+            let picture = super::super::nv12::noise(SIZE);
+            device.GetImmediateContext().unwrap().UpdateSubresource(&canvas, 0, None, picture.as_ptr().cast(), SIZE.0 * 4, 0);
+            let h264 = H264::new(&device, SIZE, 60, BITRATE).unwrap();
+            if h264.events.is_none() {
+                return eprintln!("skipped, no hardware H.264 encoder");
+            }
+            let packets = encode(&h264, &converter, 360, 60);
+            assert_eq!(packets.len(), 360);
+            // After the first two seconds, in which the picture gets its detail.
+            // Without the limit AMD takes 9.5 of the 12 Mbit/s and Intel 10.6; with it, 3.6 and 7.4.
+            let rate = packets[120..].iter().map(|p| p.data.len() * 8).sum::<usize>() / 4;
+            eprintln!("{}: {rate} of {BITRATE} bits a second", h264.name);
+            assert!(rate < BITRATE as usize * 7 / 10, "{rate} of {BITRATE} bits a second");
+            drop((h264, converter, media));
         }
     }
 
