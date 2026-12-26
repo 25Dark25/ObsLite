@@ -2394,18 +2394,12 @@ impl App {
                         ui.close();
                     }
                 }
-                let hint = tr!(
-                    "Abre un informe nuevo en GitHub con la versión y el sistema ya escritos.",
-                    "Opens a new report on GitHub with the version and system already filled in."
-                );
-                if ui.button(tr!("Reportar un error", "Report a bug")).on_hover_text(hint).clicked() {
-                    open_url(&crate::report::bug_report_url());
-                    ui.close();
-                }
-                let hint = tr!("Muestra los detalles que ayudan a resolver un error, para copiarlos en un informe.", "Shows the details that help to solve a bug, to copy into a report.");
-                if ui.button(tr!("Diagnóstico…", "Diagnostics…")).on_hover_text(hint).clicked() {
-                    self.open_diagnostics(ui.ctx());
-                    ui.close();
+                // Both open the same dialog, whose button goes on to the report.
+                for name in [tr!("Reportar un error", "Report a bug"), tr!("Diagnóstico…", "Diagnostics…")] {
+                    if ui.button(name).on_hover_text(diagnostics_hint()).clicked() {
+                        self.open_diagnostics(ui.ctx());
+                        ui.close();
+                    }
                 }
                 ui.separator();
                 ui.label(RichText::new(concat!("Tinycorder ", env!("CARGO_PKG_VERSION"))).small().color(TEXT_MUTED));
@@ -3228,6 +3222,7 @@ impl App {
         // also close the dialog.
         let capturing = dialog.capturing.is_some();
         let mut decision = None;
+        let mut reporting = false;
         let read = opens_for_a_screen_reader(ctx, "settings");
         let response = egui::Modal::new(egui::Id::unique("settings"))
             .frame(dialog_frame())
@@ -3286,18 +3281,15 @@ impl App {
                         // Drawn as the status bar's update link is.
                         let text = RichText::new(tr!("Reportar un error", "Report a bug")).small().color(LINK).underline();
                         let report = clickable_text(ui, egui::Label::new(text));
-                        let hint = tr!(
-                            "Abre un informe nuevo en GitHub con la versión y el sistema ya escritos.",
-                            "Opens a new report on GitHub with the version and system already filled in."
-                        );
-                        if report.on_hover_text(hint).clicked() {
-                            open_url(&crate::report::bug_report_url());
-                        }
+                        reporting = report.on_hover_text(diagnostics_hint()).clicked();
                     });
                 });
             });
         if response.should_close() && decision.is_none() && !capturing {
             decision = Some(false);
+        }
+        if reporting {
+            self.open_diagnostics(ctx); // over Settings, which stays open
         }
         match decision {
             Some(true) => {
@@ -3461,12 +3453,17 @@ impl App {
                         ui.close();
                     }
                     let text = if dialog.copied { tr!("Copiado", "Copied") } else { tr!("Copiar", "Copy") };
-                    let copy = Button::new(RichText::new(text).color(Color32::WHITE)).fill(PRIMARY);
-                    let copy = ui.add(copy.min_size(vec2(92.0, 30.0)));
+                    let copy = ui.add(Button::new(text).min_size(vec2(92.0, 30.0)));
                     if dialog.copied {
                         announced(&copy);
                     }
-                    if copy.clicked() {
+                    let report = Button::new(RichText::new(tr!("Reportar un error", "Report a bug")).color(Color32::WHITE)).fill(PRIMARY);
+                    let hint = tr!("Copia este texto y abre un informe nuevo en GitHub, donde lo pegas.", "Copies this text and opens a new report on GitHub, where you paste it.");
+                    let report = ui.add(report.min_size(vec2(92.0, 30.0))).on_hover_text(hint).clicked();
+                    if report {
+                        open_url(&crate::report::bug_report_url());
+                    }
+                    if report || copy.clicked() {
                         ui.ctx().copy_text(dialog.text.clone());
                         dialog.copied = true;
                     }
@@ -3596,6 +3593,11 @@ fn renderer(cc: &eframe::CreationContext<'_>) -> Option<String> {
     // OpenGL ES says so itself.
     let api = if version.starts_with("OpenGL") { "" } else { "OpenGL " };
     Some(format!("{card}, {api}{version}"))
+}
+
+/// What *Diagnostics…* and *Report a bug* show.
+fn diagnostics_hint() -> &'static str {
+    tr!("Muestra los detalles que ayudan a resolver un error, para copiarlos en un informe.", "Shows the details that help to solve a bug, to copy into a report.")
 }
 
 /// Opens a web page in the default browser.
@@ -7303,6 +7305,44 @@ mod tests {
                 assert!(bottom.is_some_and(|y| y < 610.0), "{language:?}: the button ends at {bottom:?}");
             }
         }
+        i18n::set(Language::Spanish);
+    }
+
+    #[test]
+    fn report_a_bug_in_settings_shows_the_diagnostics_first() {
+        let _language = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        i18n::set(Language::English);
+        let (mut app, ctx, frame) = (test_app(), test_context(), eframe::Frame::_new_kittest());
+        app.settings = Some(SettingsDialog { draft: Config::default(), page: SettingsPage::General, capturing: None });
+        let pass = |app: &mut App, events| {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 720.0))), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                app.settings_dialog(ui.ctx(), &frame);
+                app.diagnostics_dialog(ui.ctx());
+            });
+            output.textures_delta.clear(); // no renderer
+        };
+        for _ in 0..3 {
+            pass(&mut app, Vec::new());
+        }
+        let flat = dialog_shapes(&ctx, |ctx| app.settings_dialog(ctx, &frame));
+        let link = flat.iter().find_map(|s| match s {
+            egui::Shape::Text(t) if t.galley.text() == "Report a bug" => Some(t.visual_bounding_rect().center()),
+            _ => None,
+        });
+        let pos = link.expect("the link");
+        for pressed in [true, false] {
+            pass(&mut app, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
+        }
+        assert!(app.diagnostics.is_some() && app.settings.is_some(), "over Settings");
+        pass(&mut app, Vec::new());
+        // Escape closes the one on top, and the next one Settings.
+        let escape = || vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }];
+        pass(&mut app, escape());
+        assert!(app.diagnostics.is_none() && app.settings.is_some(), "only the diagnostics");
+        pass(&mut app, Vec::new());
+        pass(&mut app, escape());
+        assert!(app.settings.is_none());
         i18n::set(Language::Spanish);
     }
 

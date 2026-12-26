@@ -298,7 +298,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("there is no display", "ディスプレイがありません"),
     ("there is no microphone", "マイクがありません"),
     ("Report a bug", "不具合を報告"),
-    ("Opens a new report on GitHub with the version and system already filled in.", "バージョンとシステムが入力済みの新しい報告を GitHub で開きます。"),
+    ("Copies this text and opens a new report on GitHub, where you paste it.", "このテキストをコピーし、GitHub で新しい報告を開きます。そこに貼り付けてください。"),
     ("Diagnostics…", "診断情報…"),
     ("Diagnostics", "診断情報"),
     ("Copy", "コピー"),

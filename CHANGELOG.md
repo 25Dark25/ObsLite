@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tinycorder can be used with a screen reader: buttons, settings and dialogs have names, and messages
   are read when they appear. Tried with NVDA on Windows. Thanks to @LoganHCDE.
 - *Help › Diagnostics…* shows what a bug report needs (versions, graphics drivers, settings, how the
-  last recording went and the last errors), to read, edit and copy. It is not saved or sent. Thanks to
+  last recording went and the last errors), to read, edit and copy. It is not saved or sent.
+  *Report a bug* opens it first, and from there the report on GitHub, to paste it into. Thanks to
   @LoganHCDE.
 - Windows: *Close to the system tray*, in *Settings › General*. With it on, the window's close button
   leaves Tinycorder running in the tray, recording if it was; *Exit*, in the *File* or the tray's menu,
