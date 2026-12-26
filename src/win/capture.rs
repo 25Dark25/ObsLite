@@ -16,9 +16,13 @@ use windows_capture::settings::{
     SecondaryWindowSettings, Settings,
 };
 use windows::System::DispatcherQueueController;
-use windows::Win32::Foundation::{CloseHandle, E_INVALIDARG, HWND, LPARAM, RECT, TRUE, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, E_INVALIDARG, HANDLE, HWND, LPARAM, RECT, TRUE, WPARAM};
 use windows::Win32::Graphics::Dxgi::DXGI_ERROR_UNSUPPORTED;
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows::Win32::System::Power::{PowerCreateRequest, PowerRequestDisplayRequired, PowerRequestSystemRequired, PowerSetRequest};
+use windows::Win32::System::Threading::{
+    GetCurrentProcessId, GetCurrentThreadId, OpenProcess, POWER_REQUEST_CONTEXT_SIMPLE_STRING, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, REASON_CONTEXT, REASON_CONTEXT_0,
+};
 use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EnumChildWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetMessageW, GetWindow, GetWindowLongPtrW,
@@ -35,7 +39,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
     D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
 };
-use windows::core::{BOOL, Interface, PCWSTR};
+use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 use windows_capture::window::Window;
 
 use super::duplication::{Duplication, OnFrame, Screen, device_for};
@@ -1002,11 +1006,14 @@ impl CameraPictures {
 pub struct Session {
     control: Option<Control>,
     pub shared: Arc<Shared>,
+    /// While it records, or keeps the replay buffer.
+    _awake: Option<Awake>,
 }
 
 impl Session {
     pub fn start(opts: SessionOptions, repaint: Option<eframe::egui::Context>) -> Result<Self, String> {
         let shared = Arc::new(Shared::new(repaint));
+        let awake = opts.record.is_some().then(Awake::new).flatten();
         // A screen is duplicated: Windows Graphics Capture shows a game in
         // exclusive full screen as one frozen picture. It is used where duplication cannot start.
         if let SourceId::Monitor(monitor) = opts.source {
@@ -1019,22 +1026,23 @@ impl Session {
                 }
             });
             if let Ok(d) = Duplication::start(monitor, opts.fps, opts.cursor, on_frame, on_end) {
-                return Ok(Self { control: Some(Control::Duplication(d)), shared });
+                return Ok(Self { control: Some(Control::Duplication(d)), shared, _awake: awake });
             }
         }
         if let SourceId::Window(window) = opts.source {
             let options = WindowOptions { fps: opts.fps, cursor: opts.cursor };
             let capture = WindowCapture::start(window, options, flags(&opts, &shared))?;
-            return Ok(Self { control: Some(Control::Window(capture)), shared });
+            return Ok(Self { control: Some(Control::Window(capture)), shared, _awake: awake });
         }
         let control = start_wgc(&opts, &shared)?;
-        Ok(Self { control: Some(Control::Wgc(control)), shared })
+        Ok(Self { control: Some(Control::Wgc(control)), shared, _awake: awake })
     }
 
     /// Captures `camera`'s pictures in place of a screen's. One that stops (unplugged, say) leaves
     /// its last picture until it sends one again.
     pub fn of_camera(camera: Arc<CameraShared>, fps: u32, preview_fps: u32, record: Option<RecordConfig>, repaint: Option<eframe::egui::Context>) -> Result<Self, String> {
         let shared = Arc::new(Shared::new(repaint));
+        let awake = record.is_some().then(Awake::new).flatten();
         let (device, context) = create_d3d_device().map_err(|e| e.to_string())?;
         // The encoder, the screenshot and the window use the device from other threads.
         let _ = unsafe { context.cast::<ID3D11Multithread>().map_err(|e| e.to_string())?.SetMultithreadProtected(true) };
@@ -1054,7 +1062,7 @@ impl Session {
                 }
             }
         }));
-        Ok(Self { control: Some(Control::Camera(CameraCapture { camera, failed })), shared })
+        Ok(Self { control: Some(Control::Camera(CameraCapture { camera, failed })), shared, _awake: awake })
     }
 
     /// The capture thread exited (source closed or handler error), or no more pictures can come.
@@ -1140,6 +1148,34 @@ impl Drop for Session {
         if let Some(control) = self.control.take() {
             let _ = control.stop();
         }
+    }
+}
+
+/// Keeps the screen on, and the PC from sleeping, while it lives: Windows turns both off when nobody
+/// touches them, and a screen that is off is recorded as a frozen picture. `powercfg /requests`
+/// lists it.
+struct Awake(HANDLE);
+
+impl Awake {
+    fn new() -> Option<Self> {
+        let mut reason: Vec<u16> = "Recording the screen\0".encode_utf16().collect();
+        let context = REASON_CONTEXT {
+            Version: 0, // POWER_REQUEST_CONTEXT_VERSION
+            Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+            Reason: REASON_CONTEXT_0 { SimpleReasonString: PWSTR(reason.as_mut_ptr()) },
+        };
+        let request = Self(unsafe { PowerCreateRequest(&context) }.ok()?);
+        for what in [PowerRequestDisplayRequired, PowerRequestSystemRequired] {
+            let _ = unsafe { PowerSetRequest(request.0, what) };
+        }
+        Some(request)
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        // Windows takes back what was asked with it.
+        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -1314,6 +1350,55 @@ mod tests {
         assert!(window_owner(desktop.0 as isize).is_some());
     }
 
+    /// Held by the tests that keep the screen on: one looks at what all programs keep on.
+    static KEPT_ON: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// What programs have asked Windows to keep on: 1 the PC, 2 the screen.
+    fn kept_on() -> u32 {
+        use windows::Win32::System::Power::{CallNtPowerInformation, SystemExecutionState};
+        let mut state = 0u32;
+        let size = size_of::<u32>() as u32;
+        unsafe { CallNtPowerInformation(SystemExecutionState, None, 0, Some((&raw mut state).cast()), size) }.ok().unwrap();
+        state & 3
+    }
+
+    #[test]
+    fn recording_keeps_the_screen_on_and_lets_it_turn_off_again() {
+        let _alone = KEPT_ON.lock().unwrap_or_else(|e| e.into_inner());
+        let before = kept_on();
+        if before == 3 {
+            return eprintln!("skipped, another program keeps the screen on");
+        }
+        let awake = Awake::new().expect("a power request");
+        assert_eq!(kept_on(), 3);
+        drop(awake);
+        assert_eq!(kept_on(), before);
+    }
+
+    #[test]
+    fn only_a_session_that_records_keeps_the_screen_on() {
+        let _alone = KEPT_ON.lock().unwrap_or_else(|e| e.into_inner());
+        let record = RecordConfig {
+            quality: crate::config::Quality::Low,
+            resolution: crate::config::Resolution::Native,
+            stretch_16_9: false,
+            audio_tracks: 0,
+            region: None,
+            overlay: None,
+            camera: None,
+        };
+        for record in [None, Some(record)] {
+            let records = record.is_some();
+            // A window that is gone: its capture ends at once, but the session is there.
+            let options = SessionOptions { source: SourceId::Window(0), fps: 30, cursor: false, preview_fps: 5, record };
+            let session = match Session::start(options, None) {
+                Ok(session) => session,
+                Err(e) => return eprintln!("skipped, no graphics device: {e}"),
+            };
+            assert_eq!(session._awake.is_some(), records);
+        }
+    }
+
     #[test]
     fn the_executable_of_a_process_is_named() {
         let exe = std::env::current_exe().unwrap();
@@ -1340,7 +1425,7 @@ mod tests {
             texture.unwrap()
         };
         let shared = Arc::new(Shared::new(None));
-        let session = Session { control: None, shared: shared.clone() };
+        let session = Session { control: None, shared: shared.clone(), _awake: None };
         let mut sink = Sink::new(Flags { shared: shared.clone(), record: None, fps: 15, preview_interval: Some(Duration::from_millis(67)) });
         let color = || shared.preview.lock().unwrap().as_ref().map(|p| p.rgba.clone());
 
@@ -1389,7 +1474,7 @@ mod tests {
             texture.unwrap()
         };
         let shared = Arc::new(Shared::new(None));
-        let session = Session { control: None, shared: shared.clone() };
+        let session = Session { control: None, shared: shared.clone(), _awake: None };
         let mut sink = Sink::new(Flags { shared: shared.clone(), record: None, fps: 15, preview_interval: None });
         let kept = || shared.last_frame.lock().unwrap().as_ref().map(|l| l.0.texture.clone());
 
@@ -1720,6 +1805,7 @@ mod tests {
             Ok(session) => session,
             Err(e) => return eprintln!("skipped, no graphics device: {e}"),
         };
+        assert!(session._awake.is_none(), "a preview keeps the screen on");
         wait_for("no preview", &|| session.shared.preview.lock().unwrap().is_some());
         let before = session.shared.frames.load(Ordering::Relaxed);
         thread::sleep(Duration::from_millis(500));
@@ -1732,6 +1818,7 @@ mod tests {
         assert!(camera.shared.sink.lock().unwrap().is_none(), "the camera still feeds a session that ended");
 
         // Recorded, its picture changing size meanwhile.
+        let _alone = KEPT_ON.lock().unwrap_or_else(|e| e.into_inner());
         let record = RecordConfig {
             quality: crate::config::Quality::Low,
             resolution: crate::config::Resolution::Native,
@@ -1742,6 +1829,7 @@ mod tests {
             camera: None,
         };
         let session = Session::of_camera(camera.shared.clone(), 30, 5, Some(record), None).unwrap();
+        assert!(session._awake.is_some(), "the screen can turn off while it records");
         let path = std::env::temp_dir().join(format!("tinycorder-test-camera-{}.mp4", std::process::id()));
         session.shared.outputs.lock().unwrap().start_file(path.clone());
         let encoded = || session.shared.encoder.lock().unwrap().as_ref().map_or(0, |e| e.stats().0);
