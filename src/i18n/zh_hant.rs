@@ -24,6 +24,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Capture stopped: {}. Recording saved: {}", "擷取已停止：{}。錄影已儲存：{}"),
     ("Could not capture the source: {}", "無法擷取來源：{}"),
     ("Cannot use the recording path: {}", "無法使用錄影路徑：{}"),
+    ("Waiting for the recordings folder to answer…", "正在等待錄影資料夾回應…"),
     (
         "The recording path is not shared with Tinycorder: anything saved there would be lost when it closes. Choose the folder with Browse.",
         "錄影路徑未與 Tinycorder 共用：儲存在那裡的內容會在關閉時遺失。請用「瀏覽」選擇資料夾。",
