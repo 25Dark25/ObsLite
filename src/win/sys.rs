@@ -82,9 +82,55 @@ pub fn set_taskbar_button(window: isize, visible: bool) {
 /// Keeps the window out of screen captures (ours and other programs').
 pub fn exclude_from_capture(window: isize, exclude: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
-    let affinity = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    // Kept out of captures, the window is missing from every picture of the desktop. Where that
+    // picture is all anyone sees (a remote session, a virtual display), the window would not be
+    // seen at all: there it stays capturable.
+    let affinity = if exclude && !seen_through_captures(window) { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
     // Fails before Windows 10 2004; the window then simply stays capturable.
     let _ = unsafe { SetWindowDisplayAffinity(HWND(window as *mut _), affinity) };
+}
+
+/// The screen the window is on, and whether this is a remote desktop session: when either changes,
+/// so may what `exclude_from_capture` does.
+pub fn screen_of(window: isize) -> (isize, bool) {
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+    unsafe { (MonitorFromWindow(HWND(window as *mut _), MONITOR_DEFAULTTONEAREST).0 as isize, GetSystemMetrics(SM_REMOTESESSION) != 0) }
+}
+
+/// Whether the window's screen reaches whoever is looking at it only as captured pictures. Another
+/// screen that does changes nothing: the window is still kept out of a recording of this one.
+fn seen_through_captures(window: isize) -> bool {
+    use windows::Win32::Graphics::Gdi::{DISPLAY_DEVICEW, EnumDisplayDevicesW, GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW};
+    let (screen, remote) = screen_of(window);
+    if remote {
+        return true;
+    }
+    let mut info = MONITORINFOEXW { monitorInfo: MONITORINFO { cbSize: size_of::<MONITORINFOEXW>() as u32, ..Default::default() }, ..Default::default() };
+    if !unsafe { GetMonitorInfoW(HMONITOR(screen as *mut _), &mut info.monitorInfo) }.as_bool() {
+        return false;
+    }
+    for index in 0.. {
+        let mut device = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+        if !unsafe { EnumDisplayDevicesW(None, index, &mut device, 0) }.as_bool() {
+            break;
+        }
+        if device.DeviceName == info.szDevice {
+            let len = device.DeviceString.iter().position(|&c| c == 0).unwrap_or(device.DeviceString.len());
+            return only_captured(device.StateFlags.0, &String::from_utf16_lossy(&device.DeviceString[..len]));
+        }
+    }
+    false
+}
+
+/// Whether a display adapter has no screen of its own: a mirroring driver, a remote session's, or a
+/// virtual one (a remote-control tool, a headless display), which only its name tells. Whole words:
+/// a VirtualBox adapter's picture is shown as it is.
+fn only_captured(flags: u32, adapter: &str) -> bool {
+    const MIRRORING_DRIVER: u32 = 0x8;
+    const REMOTE: u32 = 0x0400_0000;
+    flags & (MIRRORING_DRIVER | REMOTE) != 0
+        || adapter.split(|c: char| !c.is_alphanumeric()).any(|word| ["virtual", "indirect", "remote", "mirror"].iter().any(|w| word.eq_ignore_ascii_case(w)))
 }
 
 /// CPU time used by this process so far, in 100 ns units.
@@ -789,6 +835,17 @@ fn system_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_virtual_screen_is_told_from_a_real_one() {
+        for name in ["GameViewer Virtual Display Adapter", "Microsoft Remote Display Adapter", "Virtual Display Driver"] {
+            assert!(only_captured(0x5, name), "{name}");
+        }
+        for name in ["Intel(R) UHD Graphics", "NVIDIA GeForce RTX 3050 Laptop GPU", "VirtualBox Graphics Adapter (WDDM)", ""] {
+            assert!(!only_captured(0x5, name), "{name}");
+        }
+        assert!(only_captured(0x5 | 0x8, "a mirroring driver") && only_captured(0x5 | 0x0400_0000, "a remote session's"));
+    }
 
     #[test]
     fn a_known_error_is_said_plainly_with_its_code() {
