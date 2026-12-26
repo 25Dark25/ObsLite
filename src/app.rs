@@ -3036,7 +3036,7 @@ impl App {
                 ui.add_space(10.0);
                 // Fixed body size: a modal has unbounded height, so nothing may grow to fill it. What
                 // does not fit (second hotkeys, a small window) scrolls.
-                let body = (ctx.content_rect().height() - 170.0).clamp(200.0, 424.0);
+                let body = (ctx.content_rect().height() - 170.0).clamp(200.0, 468.0);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 16.0;
                     ui.allocate_ui_with_layout(vec2(144.0, body), Layout::top_down(Align::Min), |ui| {
