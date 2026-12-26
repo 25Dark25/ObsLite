@@ -372,11 +372,23 @@ pub fn system_name() -> String {
     if build > 0 {
         name += &format!(" (build {build})");
     }
-    let cards = graphics_cards();
+    let cards: Vec<String> = graphics_cards().into_iter().map(|(card, _)| card).collect();
     if !cards.is_empty() {
         name += &format!(", {}", cards.join(" + "));
     }
     name
+}
+
+/// Each graphics card with its driver's version as Device Manager shows it, such as
+/// "Intel(R) UHD Graphics 32.0.101.7076".
+pub fn graphics_drivers() -> Vec<String> {
+    graphics_cards().into_iter().filter_map(|(card, driver)| Some(format!("{card} {}", driver_version(driver?)))).collect()
+}
+
+/// A driver's version, 16 bits for each part.
+fn driver_version(version: i64) -> String {
+    let part = |n: u32| (version >> (16 * n)) & 0xFFFF;
+    format!("{}.{}.{}.{}", part(3), part(2), part(1), part(0))
 }
 
 /// A text value of HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion.
@@ -395,25 +407,28 @@ fn windows_version_value(value: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&text[..len])).filter(|t| !t.is_empty())
 }
 
-/// The names of the graphics cards, without Windows' software renderer.
-fn graphics_cards() -> Vec<String> {
-    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
+/// The names of the graphics cards and their drivers' versions, without Windows' software renderer.
+fn graphics_cards() -> Vec<(String, Option<i64>)> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIDevice, IDXGIFactory1};
+    use windows::core::Interface;
     let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return Vec::new() };
-    let mut names: Vec<String> = Vec::new();
+    let mut cards: Vec<(String, Option<i64>)> = Vec::new();
     // Listing stops at the first index with no card.
     for index in 0.. {
-        let Ok(desc) = (unsafe { factory.EnumAdapters1(index).and_then(|a| a.GetDesc1()) }) else { break };
+        let Ok(adapter) = (unsafe { factory.EnumAdapters1(index) }) else { break };
+        let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { break };
         if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
             continue;
         }
         let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
         let name = String::from_utf16_lossy(&desc.Description[..len]).trim().to_owned();
         // A card is listed once per screen output group; the same name twice says nothing more.
-        if !name.is_empty() && !names.contains(&name) {
-            names.push(name);
+        if !name.is_empty() && !cards.iter().any(|(card, _)| *card == name) {
+            let driver = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }.ok();
+            cards.push((name, driver));
         }
     }
-    names
+    cards
 }
 
 /// The path as the user should see it; on Windows, the path itself.
@@ -835,6 +850,12 @@ fn system_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_driver_version_reads_as_in_device_manager() {
+        assert_eq!(driver_version((30 << 48) | (101 << 16) | 1298), "30.0.101.1298");
+        assert_eq!(driver_version(i64::from_be_bytes([0, 32, 0, 0, 0, 15, 0x17, 0xCE])), "32.0.15.6094");
+    }
 
     #[test]
     fn a_virtual_screen_is_told_from_a_real_one() {

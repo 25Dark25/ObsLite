@@ -142,7 +142,8 @@ General*):
   yellow below 5 GB. The window title shows the elapsed time too.
 - **File** menu: *Take Screenshot*, *Show Recordings*, *Export Settings* (see
   [Configuration](#configuration)) and *Exit*. **Help** menu: *Check for updates…* (Windows),
-  *Report a bug* and the version.
+  *Report a bug*, *Diagnostics…* (what helps to solve a bug, to read and copy into a report) and the
+  version.
 - **System tray icon**: grey when idle, in colour while recording, half transparent while only the
   replay buffer runs. Its menu has the recording, replay and screenshot actions; a left click shows
   the window.
@@ -478,7 +479,8 @@ GitHub, in these cases:
 Those requests carry nothing but the program's name and version (`tinycorder/<version>`); GitHub sees
 your IP address like for any web page, under the [GitHub Privacy
 Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
-Links in the app (the website, a release page) open in your browser. For no network at all on
+Links in the app (the website, a release page) open in your browser. *Help › Diagnostics…* shows text
+for you to copy into a bug report; it is made when you open it, and neither saved nor sent. For no network at all on
 Windows, turn the update check off, or block Tinycorder in Windows Firewall. On Linux and macOS,
 Tinycorder makes no network requests, and the Flatpak has no network access at all: `flatpak
 update`, or your desktop, asks GitHub Pages for its new versions, not Tinycorder.
