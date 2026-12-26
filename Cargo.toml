@@ -16,7 +16,8 @@ include = ["/src", "/build.rs", "/packaging/macos/Info.plist", "/README.md", "/C
 # Already used by the window (egui) for text; named here to copy screenshots off its thread.
 arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 dirs = "7.0.0"
-eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow"] }
+# accesskit: what the window shows, for screen readers.
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "glow"] }
 # The fonts egui would bundle, one by one: only one of them is used (see `apply_language`).
 epaint_default_fonts = "0.38.0"
 nnnoiseless = { version = "0.5.2", default-features = false }

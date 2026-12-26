@@ -277,6 +277,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "Impossibile esportare le impostazioni: {}"),
     ("Show notifications", "Mostra notifiche"),
     ("Copy screenshots to the clipboard", "Copia gli screenshot negli appunti"),
+    ("Preview", "Anteprima"),
     ("Enable Preview", "Abilita anteprima"),
     ("Preview disabled · right-click to enable it", "Anteprima disattivata · clic destro per attivarla"),
 

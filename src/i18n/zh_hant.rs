@@ -256,6 +256,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Could not export the settings: {}", "無法匯出設定：{}"),
     ("Show notifications", "顯示通知"),
     ("Copy screenshots to the clipboard", "將截圖複製到剪貼簿"),
+    ("Preview", "預覽"),
     ("Enable Preview", "啟用預覽"),
     ("Preview disabled · right-click to enable it", "預覽已停用 · 按右鍵以啟用"),
 
