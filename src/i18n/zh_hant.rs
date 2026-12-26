@@ -158,6 +158,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Language", "語言"),
     ("Automatic (system language)", "自動（系統語言）"),
     ("Minimize to the system tray", "最小化至系統匣"),
+    ("Close to the system tray", "關閉時最小化至系統匣"),
     ("Check for new versions at startup", "啟動時檢查新版本"),
     ("Screenshots and Preview", "截圖與預覽"),
     ("Hide Tinycorder from screen capture", "在螢幕擷取中隱藏 Tinycorder"),

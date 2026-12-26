@@ -170,6 +170,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Language", "言語"),
     ("Automatic (system language)", "自動 (システムの言語)"),
     ("Minimize to the system tray", "システムトレイに最小化"),
+    ("Close to the system tray", "閉じるときはシステムトレイにしまう"),
     ("Check for new versions at startup", "起動時に新しいバージョンを確認"),
     ("Screenshots and Preview", "スクリーンショットとプレビュー"),
     ("Hide Tinycorder from screen capture", "画面キャプチャに Tinycorder を映さない"),

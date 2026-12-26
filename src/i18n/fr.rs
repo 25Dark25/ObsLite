@@ -173,6 +173,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("Language", "Langue"),
     ("Automatic (system language)", "Automatique (langue du système)"),
     ("Minimize to the system tray", "Réduire dans la zone de notification"),
+    ("Close to the system tray", "Fermer vers la zone de notification"),
     ("Check for new versions at startup", "Rechercher de nouvelles versions au démarrage"),
     ("Screenshots and Preview", "Captures et aperçu"),
     ("Hide Tinycorder from screen capture", "Masquer Tinycorder des captures d'écran"),
