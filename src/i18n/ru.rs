@@ -301,7 +301,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("there is no display", "нет ни одного экрана"),
     ("there is no microphone", "нет ни одного микрофона"),
     ("Report a bug", "Сообщить об ошибке"),
-    ("Opens a new report on GitHub with the version and system already filled in.", "Открывает новый отчёт на GitHub, где версия и система уже указаны."),
+    ("Copies this text and opens a new report on GitHub, where you paste it.", "Копирует этот текст и открывает новый отчёт на GitHub, куда его нужно вставить."),
     ("Diagnostics…", "Диагностика…"),
     ("Diagnostics", "Диагностика"),
     ("Copy", "Копировать"),

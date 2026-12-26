@@ -298,7 +298,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("there is no display", "es gibt keinen Bildschirm"),
     ("there is no microphone", "es gibt kein Mikrofon"),
     ("Report a bug", "Fehler melden"),
-    ("Opens a new report on GitHub with the version and system already filled in.", "Öffnet einen neuen Bericht auf GitHub, in dem Version und System schon eingetragen sind."),
+    ("Copies this text and opens a new report on GitHub, where you paste it.", "Kopiert diesen Text und öffnet einen neuen Bericht auf GitHub, in den du ihn einfügst."),
     ("Diagnostics…", "Diagnose…"),
     ("Diagnostics", "Diagnose"),
     ("Copy", "Kopieren"),

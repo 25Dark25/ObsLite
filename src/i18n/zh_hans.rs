@@ -280,7 +280,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("there is no display", "没有显示器"),
     ("there is no microphone", "没有麦克风"),
     ("Report a bug", "报告问题"),
-    ("Opens a new report on GitHub with the version and system already filled in.", "在 GitHub 上打开新的报告，版本和系统已填好。"),
+    ("Copies this text and opens a new report on GitHub, where you paste it.", "复制此文本并在 GitHub 上打开新的报告，粘贴到其中即可。"),
     ("Diagnostics…", "诊断信息…"),
     ("Diagnostics", "诊断信息"),
     ("Copy", "复制"),
