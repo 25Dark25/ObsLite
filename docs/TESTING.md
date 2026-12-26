@@ -57,9 +57,12 @@ cargo test --locked
 | `win::capture::a_preview_shows_the_frame_captured_while_hidden_even_if_no_more_frames_arrive` | Windows only, skipped without a D3D11 device: a blue preview is hidden, the capture gets a single green frame, and the shown preview turns green even though no more frames arrive. A frame that comes before the next picture is due is shown too once no more have come for that long, and not before. |
 | `win::capture::a_lasting_picture_is_kept_without_a_copy_and_never_copied_into` | Windows only, skipped without a D3D11 device: a duplication's picture is kept for screenshots as it is, without a copy; a Windows Graphics Capture frame after it (a window that stopped filling its screen) gets a copy of its own, and the duplication's picture is left unchanged. |
 | `win::capture::the_executable_of_a_process_is_named` | Windows: the executable name of a process is read with the least access a process can be asked for (so also for a game behind an anti-cheat), and a process that does not exist has none. |
+| `win::capture::recording_keeps_the_screen_on_and_lets_it_turn_off_again` | Windows, skipped while another program keeps the screen on: Windows is asked to keep the screen and the PC on, and the request is gone once the recording ends. |
+| `win::capture::only_a_session_that_records_keeps_the_screen_on` | Windows, skipped without a graphics device: a recording or the replay buffer asks for it, a preview does not. |
 | `win::mf::hardware_encoders_give_their_memory_back` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release -- --ignored`): five rounds of a new D3D device and a hardware encoder on it, 30 frames each, then everything dropped; the process's GPU memory must not grow. |
 | `win::mf::a_list_lent_to_a_recording_comes_back_for_the_next` | Windows: the list of hardware encoders is lent to one recording at a time, comes back when that recording's encoder is gone, and does not after an encoder that failed. |
 | `win::mf::two_recordings_at_once_have_an_encoder_each` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder): two hardware encoders open at once, of 1280×720 and 1920×1080: the second encodes 30 frames and is shut down, and the first still encodes its 30. Before, the first failed with "Shutdown() has been called" (seen with Quick Sync). |
+| `win::mf::a_still_picture_does_not_take_the_whole_bitrate` | Windows, ignored by default (needs a GPU with a hardware H.264 encoder; `cargo test --release a_still_picture -- --ignored`): a 720p picture of noise that does not change, encoded for 6 s at 12 Mbit/s, takes less than 70 % of it after the first two seconds: 3.6 Mbit/s on an AMD RX 7900 XT and 7.4 with Quick Sync, 9.5 and 10.6 without the limit. |
 | `win::mf::start_codes_become_lengths` | Windows: H.264 from the encoder, NAL units after 3- and 4-byte start codes and zeros at the end, becomes each NAL unit after its length, as MP4 keeps it; data that does not start with a start code is not taken apart. |
 | `win::mf::a_windows_without_media_foundation_says_what_to_install` | Windows: a DLL Windows does not have is told as missing, and the error for a Windows without Media Foundation (N, KN) names the Media Feature Pack. |
 | `win::mf::a_smaller_recording_needs_no_video_processor` | Windows: on Windows' software device, which has no video processor, a 640×360 canvas is converted at 320×180 and encoded by the software H.264 encoder, 10 frames. Before, the converter failed with 0x80004002. |
@@ -288,11 +291,18 @@ cargo test --locked
 | `update::an_installer_is_offered_only_from_this_repository_with_a_valid_sha256` | No installer is offered for another version's file, a link outside this repository's release downloads (another site, plain http), or a missing, non-SHA-256, short or uppercase digest. |
 | `update::the_latest_installer_is_downloaded_and_checked` | Windows, ignored by default (needs the network; `cargo test the_latest_installer -- --ignored`): the latest release's installer is downloaded and matches its SHA-256; with a wrong SHA-256 it is refused and no file is left to run. |
 | `report::the_link_fills_in_the_forms_fields` | The *Report a bug* link opens the bug report form with the version, how it was installed and the system as URL values: anything but letters, digits and `-._~` is written as %XX of its UTF-8 bytes, so spaces, parentheses, commas, `+`, `&`, `=` and letters of other scripts reach the form as they are. |
+| `report::the_diagnostics_have_what_a_report_is_asked_for` | The text of *Help › Diagnostics…* has the version, system, drivers, scaling, settings, last recording and errors. |
+| `report::the_diagnostics_name_no_device_window_program_or_folder` | The folder, the application, the devices, the window's title and the camera are not in the text. |
+| `report::errors_lose_the_folders_and_the_program_in_them` / `report::errors_lose_the_folder_a_file_was_saved_in_before_it_was_changed` | In the errors, the recordings' folder (also one changed since), the home folder and the recorded application are replaced, whatever their case, and longer names that contain them are left. |
+| `report::repeated_errors_are_counted_and_only_the_last_ones_kept` | An error that repeats is listed once with how many times, and only the last 20 are kept. |
+| `report::a_session_whose_encoder_never_started_says_so` / `report::settings_are_named_as_in_the_english_interface` | A recording without an encoder says so; quality and resolution are named as in the English window. |
 | `report::the_form_has_the_fields_and_names_every_install_kind` | The bug report form has the version, install and system fields as text fields (GitHub fills only those from a link), and its install field names every kind the app can give, this copy's included. |
 | `update::installed_copies_are_told_apart_from_portable_ones` | A copy in `%LOCALAPPDATA%\Programs\tinycorder` (in any letter case) counts as installed, so the update link offers the installer; anywhere else, a subfolder there included, counts as portable. |
 | `update::a_copy_under_the_former_name_opens_the_installed_one` | Only the executable the installer leaves at the former path hands over to the installed program; a portable copy called `obs-lite.exe` does not. |
 | `win::sys::a_mapped_file_reads_as_its_bytes` | Windows only: a file mapped into memory reads as its bytes, and can be deleted once unmapped; an empty or missing file is not mapped. |
 | `win::sys::a_second_start_shows_the_first_window_until_it_closes` | Windows only: a second start with the same settings (any case of the path) does not run and asks the first to show its window; once the first is closing, a start runs and the closing one is not asked; a portable copy with other settings runs beside it. |
+| `win::sys::a_virtual_screen_is_told_from_a_real_one` | Windows: virtual, remote and mirroring display adapters are told from real ones and from a virtual machine's, by their flags and the words of their name. |
+| `win::sys::a_driver_version_reads_as_in_device_manager` | Windows: a graphics driver's version is written as Device Manager shows it. |
 | `win::sys::explorer_is_started_from_the_windows_folder_with_the_path_in_quotes` | Windows only: Explorer is started by its full path in the Windows folder, and paths are given to it in quotes, so a comma in a folder name does not cut it, and with every "/" as a backslash, as Explorer opens another folder otherwise. |
 | `win::sys::sha256_matches_the_standard_test_vector` | Windows only: SHA-256 from Windows' own cryptography gives the standard result for "abc". |
 | `win::sys::the_installer_is_not_run_from_a_path_cmd_would_change` | Windows only: a path with `%` or a quote is refused rather than given to cmd, and `cmd.exe` and `msiexec.exe` are taken from the system folder. |
@@ -309,6 +319,18 @@ cargo test --locked
 | `app::the_controls_fit_in_every_language` | In every language, with the bundled font and, on Windows, with the system's, at the minimum and default window widths, no text of the docks is cut short or leaves the window, with a replay waiting to be saved (its button takes room from the replay buffer's name). |
 | `app::closing_the_window_while_recording_asks_first` | Windows only: closing the window while recording is called off and opens the question, each time; not when nothing is recorded, only the replay buffer runs or Exit was chosen in it; a recording that stops meanwhile takes the question away. |
 | `app::the_exit_dialog_fits_in_every_language` | In every language, nothing in the question asked when closing during a recording starts left of its title or ends beyond the dialog's maximum width (440 points). |
+| `app::the_close_button_hides_the_window_only_when_close_to_tray_is_on` / `app::closing_with_close_to_tray_and_no_tray_icon_still_asks_while_recording` | The close button hides the window only with *Close to the system tray* on, on Windows, with a tray icon and when *Exit* was not chosen; without a tray icon, closing while recording still asks. |
+| `app::the_window_does_not_wait_for_a_folder_that_does_not_answer` | With a folder that does not answer, starting a recording, a replay and a screenshot return at once and the status bar says that it waits. |
+| `app::a_recording_that_waited_for_its_folder_starts_only_as_it_should` | A recording that waited starts once, not while the mouse button is held or Settings is open, uses a folder chosen meanwhile, and says why it could not start. |
+| `app::the_diagnostics_dialog_fits_in_every_language` / `app::copy_takes_the_diagnostics_as_the_user_left_them` | In every language the diagnostics fit in the smallest window; *Copy* takes the text as edited, and nothing of it stays once closed. |
+| `app::errors_stay_in_the_diagnostics_once_the_status_bar_shows_something_else` / `app::the_diagnostics_tell_of_the_last_recording_once_it_has_ended` | The diagnostics keep an error after another message took its place, without private names, and tell how the last recording ended, also by itself. |
+| `app::a_screen_reader_has_a_name_for_every_control` | Every control of the window and of Settings that can be focused or clicked has a name and a role, none said twice. |
+| `app::a_screen_reader_steps_and_sets_the_volume` / `app::a_screen_reader_is_not_told_the_time_with_the_stop_button` / `app::a_screen_reader_says_a_window_to_add_once` | The volume is read and set in percent; the stop button is not read again every second; a window in the menu is named once. |
+| `app::a_status_is_announced_once_whatever_appears_beside_it` / `app::a_screen_reader_is_told_that_an_update_downloads` | A message is announced once, also when something else appears next to it, and so is the download of an update. |
+| `app::a_dialog_takes_the_focus_only_when_it_is_read_aloud` | The focus moves into a dialog that opens only when something reads the window. |
+| `app::a_screen_reader_cannot_use_what_is_behind_a_dialog` / `app::a_screen_reader_cannot_change_a_setting_locked_while_recording` | Requests to controls behind a dialog or disabled are dropped. |
+| `app::cancelling_a_hotkey_leaves_a_screen_reader_on_it` / `app::asking_for_another_hotkey_leaves_a_screen_reader_on_it` | The focus stays on a hotkey's field when a change is cancelled or asked for. |
+| `app::the_keyboard_places_the_vertical_region_and_otherwise_skips_the_preview` | Tab stops at the preview only while a vertical region is being placed. |
 | `app::the_microphone_is_turned_on_from_the_mixer` | In every language, with the microphone off the mixer draws its name and its switch side by side within the dock of the smallest window, without overlap; once it is on, it is a channel like the others, with its volume in dB. |
 | `app::three_channels_fit_in_the_mixer_without_scrolling` | With desktop audio, the microphone and an application, the three channels fit in the height of the mixer without scrolling. |
 | `app::a_saved_screenshot_says_whether_it_was_copied` | The message of a saved screenshot says whether it was copied to the clipboard and, if it could not be, why; the link to the file is there in every case. |
@@ -351,6 +373,23 @@ cargo test --locked
 
 Capture and encoding need a GPU and a desktop session, which CI runners do not have, so they were
 checked on real machines. What was checked, and what was not:
+
+2026-12-26, changes by contributors together (#477, #479, #480, #482, #486, #487, #488), Windows 11,
+Intel UHD with Quick Sync, 1920x1080, a release build next to the published 1.3.0:
+
+| Check | 1.3.0 | The changes |
+|---|---|---|
+| A still desktop recorded for 8 s, High quality, 2 runs each | 2.53, 2.51 MB | 0.99, 0.99 MB, no frames lost |
+| A page of text in several sizes recorded, the same frame of both decoded | | PSNR 58 dB between them, the letters look the same enlarged four times |
+| Window open, preview at 30 fps, 3 runs each in turn: CPU / private memory | 62, 39, 44 ms a second / 90-92 MB | 36, 36, 29 ms / 90-92 MB |
+| `tinycorder.exe` | 8,095,744 bytes | 8,540,160 bytes (most of it for screen readers) |
+| What programs ask Windows to keep on | | Nothing before a recording, the screen and the PC during it, nothing after |
+| *Start Recording* with the folder on a network address that does not answer | | The window answers in 7 ms at most during 22 s, then says that the path was not found |
+| *Close to the system tray* on, window closed while recording | | The recording goes on, the window comes back and the file is saved |
+
+Not verified here: the window on a virtual display or by Remote Desktop, a screen reader (tried by its
+author with NVDA), a screen left alone until it would turn off, NVIDIA's encoder, Linux and macOS
+(automated tests and clippy only).
 
 2026-12-25, Windows 11, a laptop's Integrated Camera (1280×720 at 30 fps at most) captured by
 itself, as *Record Only the Camera* does, by a test without a window in an optimized build. Two
