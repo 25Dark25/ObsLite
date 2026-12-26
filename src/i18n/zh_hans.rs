@@ -196,6 +196,7 @@ pub const TEXT: &[(&str, &str)] = &[
     ("The source is no longer available; replay buffer stopped.", "该来源已不可用；回放缓存已停止。"),
     ("the camera stopped sending pictures", "摄像头不再发送画面"),
     ("the audio input stopped sending sound", "音频输入不再发送声音"),
+    ("Low", "低"),
     ("Standard", "标准"),
     ("Good", "较好"),
     ("High", "高"),

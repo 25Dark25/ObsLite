@@ -13,6 +13,8 @@ use crate::i18n::{Language, tr};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Quality {
+    /// Shown as Low. An older version reads it as the default, Medium.
+    Smaller,
     Low,
     /// Added after the first three: an older Tinycorder reads it as the default, Medium.
     LowMedium,
@@ -22,10 +24,11 @@ pub enum Quality {
 }
 
 impl Quality {
-    pub const ALL: [Self; 5] = [Self::Low, Self::LowMedium, Self::Medium, Self::MediumHigh, Self::High];
+    pub const ALL: [Self; 6] = [Self::Smaller, Self::Low, Self::LowMedium, Self::Medium, Self::MediumHigh, Self::High];
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Smaller => tr!("Baja", "Low"),
             Self::Low => tr!("Estándar", "Standard"),
             Self::LowMedium => tr!("Buena", "Good"),
             Self::Medium => tr!("Alta", "High"),
@@ -37,6 +40,7 @@ impl Quality {
     /// Bitrate scaled from a 1080p60 reference by pixel rate.
     pub fn bitrate(self, width: u32, height: u32, fps: u32) -> u32 {
         let reference = match self {
+            Self::Smaller => 3_000_000.0,
             Self::Low => 6_000_000.0,
             Self::LowMedium => 9_000_000.0,
             Self::Medium => 12_000_000.0,
@@ -885,13 +889,25 @@ mod tests {
     }
 
     #[test]
+    fn smaller_quality_is_saved_and_reduces_the_1080p_bitrate() {
+        let config = Config { quality: Quality::Smaller, ..Config::default() };
+        let saved = serde_json::to_string(&config).unwrap();
+        let loaded = Config::parse(&saved).unwrap().within_range();
+        assert_eq!(loaded.quality, Quality::Smaller);
+        assert_eq!(loaded.quality.bitrate(1920, 1080, 60), 3_000_000);
+        assert_eq!(Quality::Low.bitrate(1920, 1080, 60), 6_000_000);
+        assert_eq!(loaded.quality.bitrate(1280, 720, 30), 1_500_000);
+        assert_eq!(Config::default().quality, Quality::Medium);
+    }
+
+    #[test]
     fn bitrate_scales_with_pixel_rate() {
         assert_eq!(Quality::Medium.bitrate(1920, 1080, 60), 12_000_000);
         assert_eq!(Quality::Medium.bitrate(1920, 1080, 30), 6_000_000);
         assert_eq!(Quality::High.bitrate(3840, 2160, 60), 80_000_000); // clamped
         assert_eq!(Quality::Low.bitrate(640, 360, 30), 1_500_000); // clamped
         let rates: Vec<u32> = Quality::ALL.iter().map(|q| q.bitrate(1920, 1080, 60)).collect();
-        assert_eq!(rates, [6_000_000, 9_000_000, 12_000_000, 18_000_000, 24_000_000], "the presets are not in order of size");
+        assert_eq!(rates, [3_000_000, 6_000_000, 9_000_000, 12_000_000, 18_000_000, 24_000_000], "the presets are not in order of size");
         assert_eq!(Quality::Medium.bitrate(1920, 1080, 120), 24_000_000);
     }
 

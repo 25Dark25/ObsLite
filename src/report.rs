@@ -190,6 +190,7 @@ fn text(facts: &Facts, system: &str, drivers: &[String]) -> String {
 /// As Settings names it in English.
 fn quality(quality: Quality) -> &'static str {
     match quality {
+        Quality::Smaller => "Low",
         Quality::Low => "Standard",
         Quality::LowMedium => "Good",
         Quality::Medium => "High",
