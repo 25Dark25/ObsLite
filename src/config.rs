@@ -334,6 +334,8 @@ pub struct Config {
     pub hide_from_capture: bool,
     /// Minimizing hides the window; the tray icon brings it back.
     pub minimize_to_tray: bool,
+    /// Closing the window hides it to the tray instead of quitting; Exit in the tray's menu quits.
+    pub close_to_tray: bool,
     /// A desktop notification when a recording, a replay or a screenshot has been saved, or failed.
     pub notifications: bool,
     /// A screenshot also goes to the clipboard (see `capture::can_copy_pictures`).
@@ -406,6 +408,7 @@ impl Default for Config {
             language: None,
             hide_from_capture: true,
             minimize_to_tray: false,
+            close_to_tray: false,
             notifications: false,
             copy_screenshots: true,
             preview: true,
