@@ -1424,9 +1424,10 @@ pub mod tests {
             let packets = encode(&h264, &converter, 360, 60);
             assert_eq!(packets.len(), 360);
             // After the first two seconds, in which the picture gets its detail.
+            // Without the limit AMD takes 9.5 of the 12 Mbit/s and Intel 10.6; with it, 3.6 and 7.4.
             let rate = packets[120..].iter().map(|p| p.data.len() * 8).sum::<usize>() / 4;
             eprintln!("{}: {rate} of {BITRATE} bits a second", h264.name);
-            assert!(rate < BITRATE as usize / 2, "{rate} of {BITRATE} bits a second");
+            assert!(rate < BITRATE as usize * 7 / 10, "{rate} of {BITRATE} bits a second");
             drop((h264, converter, media));
         }
     }
